@@ -409,6 +409,14 @@
             ".validate": false
           }
         }
+      },
+      "billing": {
+        ".read": "auth != null && root.child('PARADOSIS/admins').child(auth.uid).val() === true",
+        "$code": {
+          ".read": true,
+          ".write": "auth != null && root.child('PARADOSIS/admins').child(auth.uid).val() === true",
+          ".validate": "$code.matches(/^(RX|PD)-[A-Z0-9]{4}-[A-Z0-9]{4}$/)"
+        }
       }
     }
   }

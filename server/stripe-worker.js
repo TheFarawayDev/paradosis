@@ -3,8 +3,22 @@
  * The website is static (GitHub Pages), so anything that needs a secret runs here:
  *   POST /checkout        create a Checkout Session (Elements) for what a repair owes now
  *   GET  /session-status  tell the return page whether a Checkout Session was paid
- *   POST /invoice         (staff only) create and send a Stripe invoice for a repair
- *   POST /webhook         Stripe events: mark the repair paid in Firebase
+ *   POST /invoice         (staff) create a Stripe invoice now, or schedule it to email on a date
+ *   POST /invoice/plan    (staff) schedule one invoice per unpaid plan payment, emailed before each due date
+ *   POST /invoice/action  (staff) resend, send now, or cancel/void one invoice
+ *   POST /invoice/close   (staff) cancel whatever invoice is still out for a payment staff took in cash
+ *   GET  /invoices?code=  (staff) every Stripe invoice for a ticket, synced into Firebase
+ *   POST /webhook         Stripe events: mark it paid, and keep PARADOSIS/billing/{code} in step
+ *
+ * Invoices: each one is dressed for the hosted invoice page (ticket, device, which payment, a tracking
+ * link, the guarantee in the footer, US Letter PDF) and recorded under PARADOSIS/billing/{code}/{invoice id}
+ * so the Track page can show "Invoice emails Dec 13" or a Pay invoice button. Scheduled invoices are
+ * drafts with automatically_finalizes_at; Stripe finalizes and emails them on the day.
+ * Add these events to the webhook endpoint in Stripe: checkout.session.completed,
+ * checkout.session.async_payment_succeeded, invoice.finalized, invoice.sent, invoice.paid, invoice.overdue,
+ * invoice.voided, invoice.deleted, invoice.marked_uncollectible, invoice.finalization_failed, invoice.updated.
+ * For scheduled invoices to be emailed, turn on "Send finalized invoices to customers" in
+ * Stripe → Settings → Billing → Subscriptions and emails (live mode only), and set reminders there too.
  *
  * Amounts never come from the browser. They come from the repair's tracking record in
  * Firebase, and only when its lines add up to the price staff posted:
@@ -193,7 +207,7 @@ function planOf(tr) {
   const rows = Array.from({ length: n }, (_, i) => ({ i, amount: cents(p["a" + i]), date: String(p["d" + i] || ""), paid: !!p["p" + i] }));
   return { n, rows, next: rows.find(r => !r.paid) || null };
 }
-async function duePlan(env, code) {
+async function duePlan(env, code, want) {
   const isOrder = ORDER.test(code || "");
   if (typeof code !== "string" || !(isOrder || CODE.test(code))) throw new Error("That code isn't valid.");
   const tr = await db(env, `track/${code}`);
@@ -201,10 +215,16 @@ async function duePlan(env, code) {
   const pl = planOf(tr);
   if (!pl) throw new Error("There's no payment plan on this yet.");
   if (!pl.next) throw new Error("This plan is paid in full.");
+  if (want !== undefined && want !== null && want !== "") {
+    const row = pl.rows[Number(want)];
+    if (!row) throw new Error("That plan payment doesn't exist.");
+    if (row.paid) throw new Error(`Payment ${row.i + 1} is already paid.`);
+    pl.next = row;
+  }
   if (!(pl.next.amount > 0)) throw new Error("That payment amount isn't set.");
   if (isOrder ? !["new", "prep", "delivered"].includes(tr.status) : !["approved", "repairing", "ready", "returned"].includes(tr.status)) throw new Error("Nothing is due on this right now.");
   const what = isOrder ? "Laptop order" : "Repair";
-  return { tr, idx: pl.next.i, n: pl.n, label: `payment ${pl.next.i + 1} of ${pl.n}`,
+  return { tr, idx: pl.next.i, n: pl.n, date: pl.next.date, label: `payment ${pl.next.i + 1} of ${pl.n}`,
     lines: [{ kind: "plan", name: `${what} ${code}: payment ${pl.next.i + 1} of ${pl.n} (sales tax included)`, amount: pl.next.amount }] };
 }
 /* Return shipping for mailed repairs */
@@ -251,6 +271,7 @@ async function markPaid(env, code, stage, amount, ref, idx) {
   if (stage === "balance" || stage === "full") flags.balancePaid = true;
   const send = (method, b) => ({ method, headers: { "Content-Type": "application/json" }, body: JSON.stringify(b) });
   await db(env, `track/${code}`, send("PATCH", { ...flags, updatedAt: now }));
+  await closeOthers(env, code, stage, -1, ref).catch(() => {});
   if (tr.uid) {
     await db(env, `repairs/${tr.uid}`, send("PATCH", flags));
     await db(env, `payments/${tr.uid}/${ref.replace(/[.#$\[\]\/]/g, "")}`,
@@ -270,6 +291,7 @@ async function markPlanPaid(env, code, idx, amount, ref) {
   const isOrder = ORDER.test(code), full = !done ? {} : isOrder ? { paid: true } : { depositPaid: true, balancePaid: true };
   await db(env, `track/${code}/plan`, send("PATCH", { ["p" + idx]: true }));
   await db(env, `track/${code}`, send("PATCH", { ...full, updatedAt: now }));
+  await closeOthers(env, code, "plan", idx, ref).catch(() => {});
   if (tr.uid) {
     const col = isOrder ? "orders" : "repairs";
     const rec = await db(env, `${col}/${tr.uid}`);
@@ -287,6 +309,7 @@ async function markOrderPaid(env, code, amount, ref) {
   if (!tr || tr.kind !== "order") return;
   const now = new Date().toISOString(), send = (method, b) => ({ method, headers: { "Content-Type": "application/json" }, body: JSON.stringify(b) });
   await db(env, `track/${code}`, send("PATCH", { paid: true, updatedAt: now }));
+  await closeOthers(env, code, "order", -1, ref).catch(() => {});
   if (tr.uid) {
     const o = await db(env, `orders/${tr.uid}`);
     if (o && o.number === code) await db(env, `orders/${tr.uid}`, send("PATCH", { paid: true }));
@@ -305,6 +328,130 @@ async function noteAddress(env, code, sd, shipCents) {
     text: `Mail back to: ${line}${shipCents ? ` (shipping paid $${(shipCents / 100).toFixed(2)})` : ""}`.slice(0, 300) }]).slice(-50);
   await db(env, `repairs/${tr.uid}/log`, { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify(log) });
 }
+
+/* ---------- invoices ---------- */
+const TZ = "America/Indiana/Indianapolis";
+const isMail = v => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(String(v || "").trim());
+const json = (method, b) => ({ method, headers: { "Content-Type": "application/json" }, body: JSON.stringify(b) });
+const YMD = /^\d{4}-\d{2}-\d{2}$/;
+/* A wall-clock time in Fort Wayne (Eastern, with daylight saving) as a Unix timestamp. */
+function etTime(ymd, hour) {
+  const [y, m, d] = String(ymd).split("-").map(Number);
+  let t = Date.UTC(y, m - 1, d, hour + 5);
+  const h = Number(new Intl.DateTimeFormat("en-US", { timeZone: TZ, hour: "numeric", hourCycle: "h23" }).format(new Date(t)));
+  t -= (h - hour) * 3600e3;
+  return Math.round(t / 1000);
+}
+const etYmd = ts => new Intl.DateTimeFormat("en-CA", { timeZone: TZ, year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date(ts * 1000));
+const addYmd = (ymd, days) => { const [y, m, d] = ymd.split("-").map(Number); return new Date(Date.UTC(y, m - 1, d + days)).toISOString().slice(0, 10); };
+const LIVE = ["scheduled", "draft", "open", "overdue"];
+
+/* What the hosted invoice page and PDF show beside the lines */
+function dress(env, code, tr, payLabel, memo, plan) {
+  const isOrder = tr && tr.kind === "order";
+  const what = isOrder ? (Array.isArray(tr.items) ? tr.items : Object.values(tr.items || {})).map(i => (i && i.model) || i).filter(x => typeof x === "string").join(", ")
+    : [tr && tr.model, tr && tr.issue].filter(Boolean).join(" · ");
+  const site = SITE_URL(env).replace(/^https?:\/\//, "");
+  const fields = [{ name: isOrder ? "Order" : "Repair ticket", value: code }];
+  if (what) fields.push({ name: isOrder ? "Laptop" : "Device", value: what.slice(0, 140) });
+  fields.push({ name: "This invoice", value: payLabel.slice(0, 140) });
+  fields.push({ name: "Track it", value: `${site}/?track=${code}`.slice(0, 140) });
+  const note = String(memo || "").trim().slice(0, 500);
+  return {
+    custom_fields: fields,
+    description: `${note ? note + "\n\n" : ""}Thanks for choosing Paradosis. Pay securely online from this page. You can also pay in cash at the Commons at lunch; tell us and we'll cancel this invoice.`,
+    footer: `Paradosis is a Faros Technologies Inc. company. Parts are charged at exactly what we paid, plus our base fee, never anything more. Every repair is guaranteed for 30 days.${plan ? " Payment plans have no interest and no fees (Payment Plan Agreement, PD-04)." : ""} Questions: developer@farostechnologiesinc.com · 260-494-9344`,
+    rendering: { pdf: { page_size: "letter" } }
+  };
+}
+async function customerFor(env, email, name) {
+  const mail = isMail(email) ? String(email).trim() : "";
+  let cust = mail ? (await stripe(env, "GET", `/v1/customers?limit=1&email=${encodeURIComponent(mail)}`)).data[0] : null;
+  if (!cust) cust = await stripe(env, "POST", "/v1/customers", { email: mail || undefined, name: String(name || "").slice(0, 80) || undefined, metadata: { source: "paradosis" } });
+  return { cust, mail };
+}
+/* Finalize now and email it, then turn on Stripe's reminders for it (they follow the Dashboard's reminder settings). */
+async function finalizeAndSend(env, id, mail, send) {
+  let fin = await stripe(env, "POST", `/v1/invoices/${id}/finalize`, { auto_advance: "false" });
+  let emailed = false;
+  if (mail && send !== false) {
+    fin = await stripe(env, "POST", `/v1/invoices/${id}/send`, {}); emailed = true;
+    try { fin = await stripe(env, "POST", `/v1/invoices/${id}`, { auto_advance: "true" }); } catch (e) { /* reminders are a nice-to-have */ }
+  }
+  return { fin, emailed };
+}
+/* One invoice. o: { code, tr, stage, idx, lines, label, email, name, memo, send, sendAt (unix), due (unix), dueDays, shipOpt, taxed, plan } */
+async function createInvoice(env, o) {
+  const { cust, mail } = await customerFor(env, o.email, o.name);
+  const now = Math.floor(Date.now() / 1000);
+  const sched = !!o.sendAt && o.sendAt > now + 600;
+  const start = sched ? o.sendAt : now;
+  const days = Math.max(1, Math.min(30, Number(o.dueDays) || 3));
+  const due = o.due && o.due > start + 3600 ? o.due : (sched ? start + days * 86400 : 0);
+  const inv = await stripe(env, "POST", "/v1/invoices", {
+    customer: cust.id, collection_method: "send_invoice", pending_invoice_items_behavior: "exclude",
+    ...(due ? { due_date: due } : { days_until_due: days }),
+    automatic_tax: o.taxed && autoTax(env) ? { enabled: "true" } : undefined,
+    shipping_cost: o.shipOpt || undefined,
+    metadata: { code: o.code, stage: o.stage, idx: o.idx >= 0 ? String(o.idx) : undefined, src: "paradosis" },
+    ...dress(env, o.code, o.tr, o.label, o.memo, o.plan),
+    ...(sched ? { auto_advance: "true", automatically_finalizes_at: o.sendAt } : { auto_advance: "false" })
+  });
+  try {
+    for (const l of o.lines) await stripe(env, "POST", "/v1/invoiceitems", { customer: cust.id, invoice: inv.id, currency: "usd", amount: l.amount, description: l.name,
+      tax_code: o.taxed ? taxCode(env, l.kind) : undefined, tax_behavior: o.taxed && autoTax(env) ? "exclusive" : undefined });
+  } catch (e) { await stripe(env, "DELETE", `/v1/invoices/${inv.id}`).catch(() => {}); throw e; }
+  let fin, emailed = false;
+  if (sched) fin = await stripe(env, "GET", `/v1/invoices/${inv.id}`);
+  else ({ fin, emailed } = await finalizeAndSend(env, inv.id, mail, o.send));
+  const rec = await saveBill(env, fin, { emailed, emailTo: !!mail });
+  return { ...rec, url: fin.hosted_invoice_url || "", emailed, amount: (fin.amount_due || 0) / 100 };
+}
+/* The public record of an invoice for the Track page and the back office. No email or name in it. */
+function billOf(inv) {
+  const md = inv.metadata || {};
+  const late = inv.status === "open" && inv.due_date && inv.due_date * 1000 < Date.now();
+  const status = inv.status === "draft" ? (inv.automatically_finalizes_at ? "scheduled" : "draft") : late ? "overdue" : inv.status;
+  return { id: inv.id, stage: String(md.stage || ""), idx: md.idx !== undefined && md.idx !== "" ? Number(md.idx) : -1, status,
+    amount: (inv.status === "paid" ? inv.amount_paid : inv.amount_due || inv.total || 0) / 100,
+    due: inv.due_date ? etYmd(inv.due_date) : "", sendAt: inv.automatically_finalizes_at ? new Date(inv.automatically_finalizes_at * 1000).toISOString() : "",
+    url: inv.hosted_invoice_url || "", pdf: inv.invoice_pdf || "", number: inv.number || "",
+    at: new Date((inv.created || 0) * 1000).toISOString(), updatedAt: new Date().toISOString() };
+}
+async function saveBill(env, inv, extra) {
+  const code = (inv.metadata || {}).code || "";
+  const rec = { ...billOf(inv), ...(extra || {}) };
+  if (env.FIREBASE_DB_SECRET && (CODE.test(code) || ORDER.test(code)) && /^in_[A-Za-z0-9]+$/.test(inv.id || ""))
+    await db(env, `billing/${code}/${inv.id}`, json("PATCH", rec));
+  return rec;
+}
+const billsFor = async (env, code) => Object.values((await db(env, `billing/${code}`)) || {}).filter(b => b && b.id);
+const sameSlot = (b, stage, idx) => stage === "plan" ? b.stage === "plan" && Number(b.idx) === Number(idx)
+  : stage === "full" ? ["deposit", "balance", "full"].includes(b.stage)
+  : b.stage === stage || (b.stage === "full" && ["deposit", "balance"].includes(stage));
+/* Cancel a draft (it's deleted) or void an open invoice. Paid ones are left alone. */
+async function closeInvoice(env, id) {
+  const inv = await stripe(env, "GET", `/v1/invoices/${id}`);
+  if (inv.status === "draft") { await stripe(env, "DELETE", `/v1/invoices/${id}`); return saveBill(env, inv, { status: "cancelled" }); }
+  if (inv.status === "open") return saveBill(env, await stripe(env, "POST", `/v1/invoices/${id}/void`, {}));
+  return saveBill(env, inv);
+}
+/* After a payment comes in another way, cancel anything still out for that same payment. */
+async function closeOthers(env, code, stage, idx, keepId) {
+  if (!env.FIREBASE_DB_SECRET) return [];
+  const out = [];
+  for (const b of await billsFor(env, code)) {
+    if (b.id === keepId || !LIVE.includes(b.status) || !sameSlot(b, stage, idx)) continue;
+    try { out.push(await closeInvoice(env, b.id)); } catch (e) { /* already gone */ }
+  }
+  return out;
+}
+/* An open invoice for what the customer is about to pay on the site, so they aren't charged twice */
+async function openBill(env, code, stage, idx) {
+  if (!env.FIREBASE_DB_SECRET) return null;
+  return (await billsFor(env, code)).find(b => ["open", "overdue"].includes(b.status) && b.url && sameSlot(b, stage, idx)) || null;
+}
+const ownInvoice = inv => { const md = inv.metadata || {}; return md.src === "paradosis" || CODE.test(md.code || "") || ORDER.test(md.code || ""); };
 
 /* Stripe-Signature check (HMAC-SHA256, 5-minute tolerance) */
 async function verify(env, raw, header) {
@@ -367,8 +514,14 @@ async function handle(req, env) {
         await markPaid(env, md.code, md.stage, (o.amount_total || 0) / 100, o.id, md.idx);
         const sd = (o.collected_information && o.collected_information.shipping_details) || o.shipping_details;
         if (sd && sd.address) await noteAddress(env, md.code, sd, (o.shipping_cost && o.shipping_cost.amount_total) || 0);
-      } else if (ev.type === "invoice.paid") {
-        await markPaid(env, md.code, md.stage, (o.amount_paid || 0) / 100, o.id, md.idx);
+      } else if (ev.type && ev.type.startsWith("invoice.") && o.object === "invoice") {
+        if (ev.type === "invoice.paid") await markPaid(env, md.code, md.stage, (o.amount_paid || 0) / 100, o.id, md.idx);
+        const extra = ev.type === "invoice.deleted" ? { status: "cancelled" }
+          : ev.type === "invoice.overdue" ? { status: "overdue" }
+          : ev.type === "invoice.sent" ? { emailed: true }
+          : ev.type === "invoice.finalization_failed" ? { status: "failed", error: String((o.last_finalization_error && o.last_finalization_error.message) || "Stripe couldn't finalize it.").slice(0, 200) }
+          : {};
+        if (ownInvoice(o)) await saveBill(env, o, extra);
       }
       return new Response("ok");
     }
@@ -389,6 +542,8 @@ async function handle(req, env) {
         const { code, stage } = await req.json();
         if (stage === "plan") {
           const d = await duePlan(env, code);
+          const ob = await openBill(env, code, "plan", d.idx);
+          if (ob) return reply(409, { error: "We already sent an invoice for this payment. Pay it with the invoice so you aren't charged twice.", invoiceUrl: ob.url });
           const s = await stripe(env, "POST", "/v1/checkout/sessions", {
             mode: "payment", ui_mode: "elements",
             return_url: `${SITE_URL(env)}/?checkout={CHECKOUT_SESSION_ID}#track`,
@@ -401,6 +556,8 @@ async function handle(req, env) {
         }
         if (stage === "order") {
           const d = await dueOrder(env, code);
+          const ob = await openBill(env, code, "order", -1);
+          if (ob) return reply(409, { error: "We already sent an invoice for this order. Pay it with the invoice so you aren't charged twice.", invoiceUrl: ob.url });
           const email = /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(String(d.o.contact || "").trim()) ? String(d.o.contact).trim() : undefined;
           const ls = orderLines(env, d);
           const s = await stripe(env, "POST", "/v1/checkout/sessions", {
@@ -417,6 +574,8 @@ async function handle(req, env) {
         }
         if (stage !== "deposit" && stage !== "balance") throw new Error("Unknown payment step.");
         const d = await due(env, code, stage);
+        const ob = await openBill(env, code, stage, -1);
+        if (ob) return reply(409, { error: "We already sent an invoice for this payment. Pay it with the invoice so you aren't charged twice.", invoiceUrl: ob.url });
         const ship = stage === "balance" && (await isMailed(env, d.tr));
         const rep = d.tr.uid ? await db(env, `repairs/${d.tr.uid}`) : null;
         const email = rep && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(String(rep.contact || "").trim()) ? String(rep.contact).trim() : undefined;
@@ -439,54 +598,84 @@ async function handle(req, env) {
         const s = await stripe(env, "GET", `/v1/checkout/sessions/${id}`);
         return reply(200, { status: s.status, paymentStatus: s.payment_status, amount: (s.amount_total || 0) / 100, code: (s.metadata && s.metadata.code) || "" });
       }
+      if (url.pathname.startsWith("/invoice") && !(await isStaff(env, req))) return reply(401, { error: "Staff sign-in required." });
       if (url.pathname === "/invoice" && req.method === "POST") {
-        if (!(await isStaff(env, req))) return reply(401, { error: "Staff sign-in required." });
-        const { code, stage, email, name, send } = await req.json();
-        const sendIt = send !== false;
+        const b = await req.json();
+        const { code, stage, email, name, send, memo } = b;
+        const sendAt = YMD.test(b.sendOn || "") ? etTime(b.sendOn, 8) : 0;
+        if (sendAt && sendAt < Math.floor(Date.now() / 1000) - 86400) throw new Error("Pick a send date that hasn't passed.");
+        if (sendAt && sendAt > Math.floor(Date.now() / 1000) + 180 * 86400) throw new Error("Pick a send date within six months.");
+        const common = { code, email, name, memo, send, sendAt, dueDays: b.dueDays };
         if (stage === "plan") {
-          const d = await duePlan(env, code);
-          const mail = /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email || "") ? email.trim() : "";
-          let cust = mail ? (await stripe(env, "GET", `/v1/customers?limit=1&email=${encodeURIComponent(mail)}`)).data[0] : null;
-          if (!cust) cust = await stripe(env, "POST", "/v1/customers", { email: mail || undefined, name: String(name || "").slice(0, 80) || undefined, metadata: { source: "paradosis" } });
-          const inv = await stripe(env, "POST", "/v1/invoices", {
-            customer: cust.id, collection_method: "send_invoice", days_until_due: 3, pending_invoice_items_behavior: "exclude",
-            description: `Paradosis ${code}: ${d.label}`, metadata: { code, stage, idx: String(d.idx) }
-          });
-          for (const l of d.lines) await stripe(env, "POST", "/v1/invoiceitems", { customer: cust.id, invoice: inv.id, currency: "usd", amount: l.amount, description: l.name });
-          let fin = await stripe(env, "POST", `/v1/invoices/${inv.id}/finalize`, {});
-          if (mail && sendIt) fin = await stripe(env, "POST", `/v1/invoices/${inv.id}/send`, {});
-          return reply(200, { id: fin.id, url: fin.hosted_invoice_url, emailed: !!mail && sendIt, amount: (fin.amount_due || 0) / 100 });
+          const d = await duePlan(env, code, b.idx);
+          const due = YMD.test(d.date || "") ? etTime(d.date, 23) : 0;
+          return reply(200, await createInvoice(env, { ...common, tr: d.tr, stage, idx: d.idx, lines: d.lines, due, plan: true,
+            label: `Payment ${d.idx + 1} of ${d.n}${d.date ? `, due ${d.date}` : ""} (payment plan)` }));
         }
         if (stage === "order") {
           const d = await dueOrder(env, code, true);
-          const mail = /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email || "") ? email.trim() : "";
-          let cust = mail ? (await stripe(env, "GET", `/v1/customers?limit=1&email=${encodeURIComponent(mail)}`)).data[0] : null;
-          if (!cust) cust = await stripe(env, "POST", "/v1/customers", { email: mail || undefined, name: String(name || d.o.name || "").slice(0, 80) || undefined, metadata: { source: "paradosis" } });
-          const inv = await stripe(env, "POST", "/v1/invoices", {
-            customer: cust.id, collection_method: "send_invoice", days_until_due: 3, pending_invoice_items_behavior: "exclude",
-            description: `Paradosis laptop order ${code}`, automatic_tax: autoTax(env) ? { enabled: "true" } : undefined, metadata: { code, stage }
-          });
-          for (const l of orderLines(env, d)) await stripe(env, "POST", "/v1/invoiceitems", { customer: cust.id, invoice: inv.id, currency: "usd", amount: l.amount,
-            description: l.name, tax_code: taxCode(env, l.kind), tax_behavior: autoTax(env) ? "exclusive" : undefined });
-          let fin = await stripe(env, "POST", `/v1/invoices/${inv.id}/finalize`, {});
-          if (mail && sendIt) fin = await stripe(env, "POST", `/v1/invoices/${inv.id}/send`, {});
-          return reply(200, { id: fin.id, url: fin.hosted_invoice_url, emailed: !!mail && sendIt, amount: (fin.amount_due || 0) / 100 });
+          return reply(200, await createInvoice(env, { ...common, name: name || d.o.name, tr: d.tr, stage, idx: -1, lines: orderLines(env, d), taxed: true, label: "Laptop order, paid in full" }));
         }
         const d = await due(env, code, stage);
-        const mail = /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email || "") ? email.trim() : "";
-        let cust = mail ? (await stripe(env, "GET", `/v1/customers?limit=1&email=${encodeURIComponent(mail)}`)).data[0] : null;
-        if (!cust) cust = await stripe(env, "POST", "/v1/customers", { email: mail || undefined, name: String(name || "").slice(0, 80) || undefined, metadata: { source: "paradosis" } });
         const shipOpt = stage !== "deposit" && (await isMailed(env, d.tr)) ? shippingOptions(env)[0] : null;
-        const inv = await stripe(env, "POST", "/v1/invoices", {
-          customer: cust.id, collection_method: "send_invoice", days_until_due: 3, pending_invoice_items_behavior: "exclude",
-          description: `Paradosis repair ${code}`, automatic_tax: autoTax(env) ? { enabled: "true" } : undefined, metadata: { code, stage },
-          shipping_cost: shipOpt || undefined
-        });
-        for (const l of withTax(env, d.lines)) await stripe(env, "POST", "/v1/invoiceitems", { customer: cust.id, invoice: inv.id, currency: "usd", amount: l.amount,
-          description: l.name, tax_code: taxCode(env, l.kind), tax_behavior: autoTax(env) ? "exclusive" : undefined });
-        let fin = await stripe(env, "POST", `/v1/invoices/${inv.id}/finalize`, {});
-        if (mail && sendIt) fin = await stripe(env, "POST", `/v1/invoices/${inv.id}/send`, {});
-        return reply(200, { id: fin.id, url: fin.hosted_invoice_url, emailed: !!mail && sendIt, amount: (fin.amount_due || 0) / 100 });
+        return reply(200, await createInvoice(env, { ...common, tr: d.tr, stage, idx: -1, lines: withTax(env, d.lines), taxed: true, shipOpt,
+          label: stage === "deposit" ? "Down payment (the fees, due when you approve)" : stage === "balance" ? "Balance (the parts plus sales tax)" : "Repair, paid in full" }));
+      }
+      // Schedule every unpaid plan payment: each invoice emails itself `lead` days before its due date.
+      if (url.pathname === "/invoice/plan" && req.method === "POST") {
+        const b = await req.json();
+        const code = b.code, lead = Math.max(0, Math.min(7, Number(b.lead ?? 3)));
+        if (typeof code !== "string" || !(ORDER.test(code) || CODE.test(code))) throw new Error("That code isn't valid.");
+        const tr = await db(env, `track/${code}`), pl = planOf(tr);
+        if (!pl) throw new Error("There's no payment plan on this yet.");
+        const isOrder = ORDER.test(code);
+        if (isOrder ? !["new", "prep", "delivered"].includes(tr.status) : !["approved", "repairing", "ready", "returned"].includes(tr.status)) throw new Error("This plan isn't active right now.");
+        const have = await billsFor(env, code), made = [], skipped = [];
+        for (const row of pl.rows) {
+          if (row.paid || !(row.amount > 0)) continue;
+          if (have.some(x => LIVE.includes(x.status) && sameSlot(x, "plan", row.i))) { skipped.push(row.i + 1); continue; }
+          const dated = YMD.test(row.date);
+          const due = dated ? etTime(row.date, 23) : 0, sendAt = dated ? etTime(addYmd(row.date, -lead), 8) : 0;
+          made.push(await createInvoice(env, { code, tr, stage: "plan", idx: row.i, email: b.email, name: b.name, memo: b.memo, send: true, sendAt, due, plan: true,
+            lines: [{ kind: "plan", name: `${isOrder ? "Laptop order" : "Repair"} ${code}: payment ${row.i + 1} of ${pl.n} (sales tax included)`, amount: row.amount }],
+            label: `Payment ${row.i + 1} of ${pl.n}${dated ? `, due ${row.date}` : ""} (payment plan)` }));
+        }
+        return reply(200, { made, skipped });
+      }
+      // One invoice: resend the email, send a scheduled one now, or cancel (draft) / void (open) it.
+      if (url.pathname === "/invoice/action" && req.method === "POST") {
+        const { id, action } = await req.json();
+        if (!/^in_[A-Za-z0-9]+$/.test(id || "")) throw new Error("Unknown invoice.");
+        const inv = await stripe(env, "GET", `/v1/invoices/${id}`);
+        if (!ownInvoice(inv)) throw new Error("That invoice isn't from Paradosis.");
+        if (action === "close") return reply(200, await closeInvoice(env, id));
+        if (action === "remind") {
+          if (inv.status !== "open") throw new Error("Only a sent, unpaid invoice can be emailed again.");
+          if (!inv.customer_email) throw new Error("This customer has no email in Stripe. Copy the link and text it instead.");
+          const again = await stripe(env, "POST", `/v1/invoices/${id}/send`, {});
+          return reply(200, await saveBill(env, again, { emailed: true, remindedAt: new Date().toISOString() }));
+        }
+        if (action === "send-now") {
+          if (inv.status !== "draft") throw new Error("This invoice was already sent.");
+          const { fin, emailed } = await finalizeAndSend(env, id, inv.customer_email, true);
+          return reply(200, await saveBill(env, fin, { emailed }));
+        }
+        throw new Error("Unknown action.");
+      }
+      // Staff took this payment another way (cash, PayPal): cancel the invoice still out for it.
+      if (url.pathname === "/invoice/close" && req.method === "POST") {
+        const { code, stage, idx } = await req.json();
+        if (typeof code !== "string" || !(ORDER.test(code) || CODE.test(code))) throw new Error("That code isn't valid.");
+        return reply(200, { closed: await closeOthers(env, code, String(stage || ""), Number(idx ?? -1), null) });
+      }
+      // Every invoice Stripe has for a ticket (catches anything a missed webhook didn't record).
+      if (url.pathname === "/invoices" && req.method === "GET") {
+        const code = url.searchParams.get("code") || "";
+        if (!(ORDER.test(code) || CODE.test(code))) throw new Error("That code isn't valid.");
+        const found = await stripe(env, "GET", `/v1/invoices/search?limit=50&query=${encodeURIComponent(`metadata['code']:'${code}'`)}`);
+        const rows = [];
+        for (const inv of found.data || []) rows.push(await saveBill(env, inv));
+        return reply(200, { invoices: rows.sort((a, b) => String(b.at).localeCompare(String(a.at))) });
       }
       return reply(404, { error: "Not found." });
     } catch (e) {
