@@ -78,7 +78,7 @@ const DEFAULTS = {
   tools:{},
   pay:{ cashapp:"meastwood2008@icloud.com", paypal:"meastwood2008@icloud.com" },
   slots:["7:25 AM, before first bell","11:40 AM, lunch","2:50 PM, after last bell"],
-  contact:"", siteUrl:"https://fti-tools.web.app/PARADOSIS/", leadMin:2, leadMax:7
+  contact:"developer@farostechnologiesinc.com · 260-494-9344", siteUrl:"https://paradosis.farostechnologiesinc.com/", leadMin:2, leadMax:7
 };
 let settings = JSON.parse(JSON.stringify(DEFAULTS));
 const METHODS = {
@@ -651,6 +651,7 @@ function payInstructions(o){
   if(o.pay !== "online") return `<div class="paybox"><b>Pay ${money(o.total)} in cash at hand-off</b><span class="note">Exact change helps.${o.method==="locker" && o.slot ? ` We'll meet you at ${esc(o.slot)} to collect before leaving it in your locker.` : ""}</span></div>`;
   return payChooserHTML(`Pay ${money(o.total)}${o.method==="mail" ? " so we can ship it" : " now"}`);
 }
+const contactLine = () => settings.contact || DEFAULTS.contact;
 function payChooserHTML(title, extra){
   return `<div class="paybox paychoose"><b>${title}</b>
     <div class="paytabs" role="tablist" aria-label="Payment method">
@@ -670,7 +671,7 @@ function wirePayChooser(root, o){
   pick(cardOn ? "card" : "cashapp");
 }
 function confirmHTML(o){
-  const contact = settings.contact ? `<p>Send it to: <span class="contact-line">${esc(settings.contact)}</span></p>` : "";
+  const contact = contactLine() ? `<p>Send it to: <span class="contact-line">${esc(contactLine())}</span></p>` : "";
   const fresh = !o.__shown; o.__shown = true;
   return `<div class="confirm">
     <div class="receipt ${fresh ? "print" : ""}">
@@ -931,7 +932,7 @@ $("#repairForm").addEventListener("submit", async e => {
     setTimeout(() => note.scrollIntoView({ behavior: reduceMotion ? "auto" : "smooth", block:"center" }), 60); e.target.reset(); setDevice(currentDevice); syncRepairDrop(); toast("Repair request sent"); }
   else {
     const txt = `Paradosis repair ${rep.number}\n${rep.name} · ${rep.contact}\n${DEVICES[dev].one}: ${rep.model}\nIssue: ${rep.issue}\n${rep.details}\nPickup: ${drop==="mail"?"Mailing it in":drop==="locker"?"Locker "+rep.locker:"Commons at "+rep.slot}`;
-    note.innerHTML = `This request couldn't be sent from here. Copy it and send it to Paradosis${settings.contact ? ` at <span class="contact-line">${esc(settings.contact)}</span>` : ""}:<span class="summary-box" style="display:block;margin-top:8px">${esc(txt)}</span>`;
+    note.innerHTML = `This request couldn't be sent from here. Copy it and send it to Paradosis${contactLine() ? ` at <span class="contact-line">${esc(contactLine())}</span>` : ""}:<span class="summary-box" style="display:block;margin-top:8px">${esc(txt)}</span>`;
   }
 });
 
@@ -998,8 +999,8 @@ function applySettings(s){
   renderLineup(); renderMenu(); if(view==="cart") renderCart();
   $("#quickPrice").textContent = money(price(currentModel)); syncQuick();
   $("#tileFrom").textContent = `HP, Dell, and Lenovo from ${money(Math.min(...MODELS.map(m => price(m.id))))}. Reset and tested.`;
-  $("#footContact").textContent = settings.contact || ""; $("#footContactRow").hidden = !settings.contact;
-  document.querySelectorAll(".pol-contact").forEach(e => e.textContent = settings.contact || payHandle("paypal") || "the contact on your confirmation");
+  if(settings.contact && settings.contact !== DEFAULTS.contact){ $("#footContact").textContent = settings.contact; $("#footContactRow").hidden = false; } else $("#footContactRow").hidden = true;
+  document.querySelectorAll(".pol-contact").forEach(e => e.textContent = contactLine());
   $("#factDays").textContent = "~" + (Number(settings.leadMax)||7) + " days";
   const h = handles();
   $("#payAheadCopy").textContent = "Debit or credit card, Cash App, or PayPal. Card checkout runs through PayPal, so your card number never touches this site.";
@@ -1396,7 +1397,7 @@ const siteUrl = () => (settings.siteUrl || DEFAULTS.siteUrl).replace(/[#?].*$/, 
 const trackUrl = code => siteUrl() + "?track=" + encodeURIComponent(code) + "#track";
 function composeMsg(kind, r, t){
   const first = String(r.name || "there").split(" ")[0];
-  const sign = `\n\nThanks,\nParadosis, a Faros Technologies Inc. company${settings.contact ? "\n" + settings.contact : ""}`;
+  const sign = `\n\nThanks,\nParadosis, a Faros Technologies Inc. company${contactLine() ? "\n" + contactLine() : ""}`;
   const track = `\n\nTrack it any time: ${trackUrl(r.number)}\nTracking code: ${r.number}`;
   if(kind === "order"){
     const items = (r.items || []).map(i => i.model + (itemAddons(i).length ? " + " + itemAddons(i).join(", ") : "")).join("; ");

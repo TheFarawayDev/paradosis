@@ -1,6 +1,6 @@
 # Paradosis (static site + Firebase database)
 
-The site is three files at the root of this repo (`index.html`, `paradosis.js`, `paradosis.css`), served by GitHub Pages at https://paradosis.thefarawaydev.com (see `CNAME`). Data lives under `/PARADOSIS` in the fti-tools Realtime Database, so it sits alongside your other tools without touching them. No Cloud Functions and no Firebase Hosting are used.
+The site is three files at the root of this repo (`index.html`, `paradosis.js`, `paradosis.css`), served by GitHub Pages at https://paradosis.farostechnologiesinc.com (see `CNAME`). Data lives under `/PARADOSIS` in the fti-tools Realtime Database, so it sits alongside your other tools without touching them. No Cloud Functions and no Firebase Hosting are used.
 
 ```
 index.html
@@ -12,7 +12,7 @@ CNAME                ← custom domain for GitHub Pages
 
 ## Setup (one time)
 
-1. **Hosting:** GitHub Pages → Settings → Pages → Deploy from branch `main`, folder `/ (root)`. Add a DNS CNAME record `paradosis` → `thefarawaydev.github.io`. Then in Firebase Authentication → Settings → Authorized domains, add `paradosis.thefarawaydev.com`.
+1. **Hosting:** GitHub Pages → Settings → Pages → Deploy from branch `main`, folder `/ (root)`. Add a DNS CNAME record `paradosis` → `thefarawaydev.github.io`. Then in Firebase Authentication → Settings → Authorized domains, add `paradosis.farostechnologiesinc.com`.
 2. **Database rules:** open `database.rules.json` and copy the whole `"PARADOSIS": { ... }` block into your existing rules, inside `"rules"`. Keep your other tools' rules as they are. Publish from the Firebase console (Realtime Database → Rules) or run `firebase deploy --only database`.
 3. **Sign-in methods:** in Authentication → Sign-in method, turn on **Anonymous** (students get a private ID automatically, no login) and **Email/Password** (for the staff account).
 4. **Staff account:** in Authentication → Users → Add user, create the staff account. Use the staff passcode as its password. Put that email in `adminEmail` in the settings block at the top of `paradosis.js`.
@@ -60,7 +60,7 @@ Square card charging was removed: it needs a server to hold the secret access to
 
 ## Laptop shop (hidden)
 
-The site opens as a repair desk. The laptop shop, cart, and laptop FAQs only appear when the link carries `?shop`, for example `https://paradosis.thefarawaydev.com/?shop` (or `#shop` where a link can't carry a query string). Once opened that way it stays on for that visit. Orders still show in Staff → Orders either way.
+The site opens as a repair desk. The laptop shop, cart, and laptop FAQs only appear when the link carries `?shop`, for example `https://paradosis.farostechnologiesinc.com/?shop` (or `#shop` where a link can't carry a query string). Once opened that way it stays on for that visit. Orders still show in Staff → Orders either way.
 
 ## Back desk
 
