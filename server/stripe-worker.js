@@ -107,6 +107,12 @@ async function due(env, code, stage) {
 const LAPTOP_ADDONS = { case: "UZBL Air clear case", charger: "Spare 45W USB-C charger", protector: "Screen protector, installed",
   setup: "Setup and transfer", plan: "1-year protection plan" };
 const ADDON_FITS = { case: ["hp-g9", "dell-3100"] };
+/* The site fills in any store price that isn't saved in settings with these defaults, so the server must too.
+   Keep them the same as DEFAULTS in assets/js/paradosis.js. */
+const STORE_DEFAULTS = { amazon: { "hp-g9": 127.00, "dell-3100": 114.99, "yoga-500w": 447.95 }, discount: 5,
+  addonPrices: { case: 39.99, charger: 19.99, protector: 9.99, setup: 9.99, plan: 29.99 }, kitSave: 5 };
+const MODEL_IDS = { "HP Chromebook 11 G9 EE": "hp-g9", "Dell Chromebook 3100 2-in-1": "dell-3100", "Lenovo Yoga 500w Gen 3": "yoga-500w" };
+const ADDON_IDS = Object.fromEntries(Object.entries(LAPTOP_ADDONS).map(([k, v]) => [v, k]));
 const KIT = ["case", "charger", "protector"];
 const UNTAXED_ADDONS = ["setup"];   // a separately stated service, no goods
 const r2 = n => Math.round(n * 100) / 100;
@@ -120,13 +126,17 @@ async function dueOrder(env, code) {
   if (o.paid) throw new Error("This order is already paid.");
   if (!["new", "prep"].includes(o.status)) throw new Error("Nothing is due on this order.");
   const items = Array.isArray(o.items) ? o.items : Object.values(o.items || {});
-  const set = await db(env, "settings") || {};
+  const saved0 = await db(env, "settings") || {};
+  const set = { ...STORE_DEFAULTS, ...saved0, amazon: { ...STORE_DEFAULTS.amazon, ...(saved0.amazon || {}) },
+    addonPrices: { ...STORE_DEFAULTS.addonPrices, ...(saved0.addonPrices || {}) }, promos: Array.isArray(saved0.promos) ? saved0.promos : Object.values(saved0.promos || {}) };
   const priceOf = id => Math.max(0, r2((Number((set.amazon || {})[id]) || 0) - (Number(set.discount) || 0)));
   const addonPrice = a => r2(Number((set.addonPrices || {})[a]) || 0);
   const lines = [];
   let sub = 0, taxable = 0, known = true;
   for (const it of items) {
-    const id = String(it.id || ""), ad = (Array.isArray(it.addonIds) ? it.addonIds : Object.values(it.addonIds || {}))
+    // orders from before ids were saved: match by the names
+    const id = String(it.id || MODEL_IDS[it.model] || ""), ad = (it.addonIds ? (Array.isArray(it.addonIds) ? it.addonIds : Object.values(it.addonIds))
+      : (Array.isArray(it.addons) ? it.addons : Object.values(it.addons || {})).map(n => ADDON_IDS[n]))
       .filter(a => LAPTOP_ADDONS[a] && (!ADDON_FITS[a] || ADDON_FITS[a].includes(id)));
     if (!id || !(id in (set.amazon || {}))) known = false;
     const kit = KIT.every(k => ad.includes(k)) ? Number(set.kitSave) || 0 : 0;
@@ -142,7 +152,10 @@ async function dueOrder(env, code) {
   const rate = env.SALES_TAX_RATE !== undefined ? Number(env.SALES_TAX_RATE) : 0.07;
   const tax = Math.round((sub ? taxable - off * taxable / sub : 0) * rate * 100) / 100;
   const worked = r2(sub - off + tax), saved = r2(Number(o.total) || 0);
-  if (o.status === "new" && (!known || Math.abs(worked - saved) > 0.01)) throw new Error("The price changed. We'll check your order and message you, then you can pay.");
+  if (o.status === "new" && o.tax === undefined && known && Math.abs(r2(sub - off) - saved) <= 0.01)
+    throw new Error("This order was placed before sales tax was added to checkout. Cancel it and place it again to pay online, or pay in cash.");
+  if (o.status === "new" && (!known || Math.abs(worked - saved) > 0.01))
+    throw new Error(`The price on this order (${saved.toFixed(2)}) doesn't match the store's current price (${worked.toFixed(2)}). We'll check it and message you, then you can pay.`);
   if (known && Math.abs(worked - saved) <= 0.01) return { tr, o, totalCents: cents(saved), lines: foldDiscounts(lines, off), label: "laptop order" };
   // Staff-confirmed order whose prices have since changed: charge the confirmed total as saved.
   const savedTax = cents(Number(o.tax) || 0);
