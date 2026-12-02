@@ -1143,3 +1143,4 @@ body:not(.shop-on) .tiles{grid-template-columns:repeat(3,minmax(0,1fr))}
 .sx-rate{display:grid;grid-template-columns:auto 1fr auto;align-items:center;gap:10px;border:1px solid var(--line-strong);padding:10px 12px;font-size:14.5px;color:var(--ink);cursor:pointer}
 .sx-rate:has(input:checked){border-color:var(--bone);background:rgba(236,231,219,.06)}
 .sx-rate input{accent-color:var(--bone)}
+.qv-sum{flex-wrap:wrap}.qv-sum small{opacity:.75;font-size:11.5px}

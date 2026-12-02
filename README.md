@@ -11,6 +11,8 @@ firebase/
   database.rules.json         ← merge the "PARADOSIS" block into your Realtime Database rules
 server/
   stripe-worker.js            ← payments server (Cloudflare Worker); holds the Stripe secret key
+  wrangler.toml               ← its settings (no secrets)
+  setup.sh                    ← one-time setup script (Claude Code can run it)
 CNAME                         ← custom domain for GitHub Pages
 .nojekyll                     ← serve files as-is
 ```
@@ -26,6 +28,9 @@ CNAME                         ← custom domain for GitHub Pages
 7. **PayPal checkout (optional):** paste a PayPal REST app's **Live Client ID** into `paypalClientId` to turn on PayPal checkout in the PayPal tab. Without it, the Cash App and PayPal tabs show your handle (meastwood2008@icloud.com by default; change it in Staff → Settings).
 
 ## Stripe setup
+
+**Fastest way:** open this repo in Claude Code on your computer and ask it to run `bash server/setup.sh`. The script deploys the payments server, saves your secrets in Cloudflare, adds the Stripe webhook, points the site at the server, and can turn on Stripe Tax. You sign in when a browser opens and paste two secrets when asked (they're hidden and never saved in the repo). The manual steps below are what the script does.
+
 
 Cards (and every other method you turn on in Stripe) run through Stripe Checkout with the Payment Element, shown inside the Card tab and styled to match the site: same colors, square corners, IBM Plex type. Card and bank details go straight to Stripe and never touch this site. Anything that needs the secret key runs in a small free server, `server/stripe-worker.js` (a Cloudflare Worker). It works out what's due from the repair's posted price, never from an amount the browser sends, and it marks the repair paid when Stripe confirms the payment.
 
@@ -48,13 +53,22 @@ With neither set, Checkout still collects the address but charges no shipping. T
 
 **Invoices:** on the Staff work board, any repair with money due has a **Card invoice** button. It creates a Stripe invoice for what's due, emails it if the customer gave an email, and copies the pay link so you can text it if they gave a phone number. Paying it marks the repair paid automatically.
 
-**Sales tax (Stripe Tax):** it's off until you set it up, because Stripe only collects tax where you've added a registration:
-1. Dashboard → Tax → Settings: set your head office address (Fort Wayne, Indiana) and default tax behavior. Choose **exclusive** if tax should be added on top of "part + $40", or **inclusive** if the prices already include it.
-2. Dashboard → Tax → Registrations: add Indiana (and any other state where you're required to collect).
-3. Pick tax codes for parts and for labor from Stripe's tax code list (Dashboard → Tax, or docs.stripe.com/tax/tax-codes) and set `STRIPE_TAX_CODE_PART` and `STRIPE_TAX_CODE_FEE` on the worker. Ask a tax advisor which codes fit: in many states parts and separately listed labor are taxed differently.
-4. Set `STRIPE_AUTOMATIC_TAX` = `true` on the worker. Checkout and invoices then add the right tax.
+**Sales tax:** Indiana charges 7% sales tax on the parts you sell. Repair labor and service fees that are listed separately aren't taxed (Sales Tax Information Bulletin #60), and USPS postage listed separately isn't taxed (Bulletin #92). The site already does this everywhere: price breakdowns, the balance due, and the Cash App, PayPal, and cash amounts all include 7% on the items, and the agreement says so. Card payments match it: the worker adds the same tax line on the parts. Once you're registered (see the legal checklist), you can switch card payments to Stripe Tax, which works out the tax itself and gives you filing reports:
+1. Dashboard → Tax → Settings: head office address (Fort Wayne, Indiana), default tax behavior **exclusive** (tax added on top, which is how the site shows it).
+2. Dashboard → Tax → Registrations: add Indiana.
+3. On the worker set `STRIPE_AUTOMATIC_TAX` = `true`. The worker's default tax codes are `txcd_99999999` (General - Tangible Goods) for parts and `txcd_20080005` (Repair of Tangible Personal Property, labor only) for fees, from [Stripe's tax code list](https://docs.stripe.com/tax/tax-codes). Override them with `STRIPE_TAX_CODE_PART` / `STRIPE_TAX_CODE_FEE` if your tax advisor says so.
 
 Each card payment saves a record under `PARADOSIS/payments/<student>/<stripe id>` and shows in Staff.
+
+## Legal checklist
+
+Not legal advice. Check with a parent, a business teacher, or an accountant, and with the Indiana Department of Revenue when unsure.
+
+- **Indiana retail merchant registration:** before you sell parts (or laptops), register for a Registered Retail Merchant Certificate through [INBiz](https://inbiz.in.gov/). It lets you collect the 7% sales tax, which you then file and pay through INTIME. Display the certificate where you do business.
+- **Collect the tax:** 7% on parts (and laptops); not on separately listed labor or USPS postage. The site and the payment server already do this. Keep your records (the Staff page and Stripe both keep them).
+- **Stripe account owner:** Stripe requires anyone under 18 to have a parent or legal guardian take over as the account owner before it can accept payments. Set the account up under Faros Technologies Inc. with an adult as the representative if you're under 18.
+- **Agreements:** the Repair Agreement and Terms of Sale (revision 2026-12-01) state the tax. Customers agree to them when they book.
+- **Laptop shop:** its checkout doesn't add sales tax yet. Add that before you turn the shop back on with `?shop=true`.
 
 ## Back office security (3 layers)
 
@@ -87,7 +101,7 @@ In Staff → Repairs, press **+ Build quote** on a repair. Each line is an **Ite
 
 ## Policies and agreements
 
-The Policies page (`#repair-agreement`, `#terms`, `#privacy`) holds the Repair Agreement, Terms of Sale, and Privacy Policy, revision 2026-11-30. The repair form requires agreeing, a parent/guardian confirmation for under-18s, and a typed signature; checkout requires agreeing to the Terms and Privacy Policy. The version, signature, and time are saved with each order and repair (`agreed`). If you change a policy, update its revision date in `index.html` and `POLICY_VERSION` in `paradosis.js`.
+The Policies page (`#repair-agreement`, `#terms`, `#privacy`) holds the Repair Agreement and Terms of Sale (revision 2026-12-01, which adds Indiana sales tax) and the Privacy Policy (revision 2026-11-30). The repair form requires agreeing, a parent/guardian confirmation for under-18s, and a typed signature; checkout requires agreeing to the Terms and Privacy Policy. The version, signature, and time are saved with each order and repair (`agreed`). If you change a policy, update its revision date in `index.html` and `POLICY_VERSION` in `paradosis.js`.
 
 These documents are a plain-language starting point, not legal advice. Have a parent, a business teacher, or a lawyer read them before you rely on them, especially the hold and abandoned-device terms (section 3 of the Repair Agreement).
 

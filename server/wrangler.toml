@@ -1,0 +1,16 @@
+# Cloudflare Worker for Paradosis payments (Stripe). Deploy with: npx wrangler deploy
+# Secrets are NOT in this file. setup.sh asks for them and stores them encrypted with
+# `wrangler secret put` (STRIPE_SECRET_KEY, STRIPE_WEBHOOK_SECRET, FIREBASE_DB_SECRET).
+name = "paradosis-pay"
+main = "stripe-worker.js"
+compatibility_date = "2025-06-01"
+
+[vars]
+FIREBASE_DB = "https://fti-tools-default-rtdb.firebaseio.com"
+FIREBASE_API_KEY = "AIzaSyDZh_GMlByZ5I7RrJxErEIyj4U5pL3cp4A"   # public web key, same as the site's settings block
+SITE_URL = "https://paradosis.farostechnologiesinc.com"
+ALLOWED_ORIGIN = "https://paradosis.farostechnologiesinc.com"
+SALES_TAX_RATE = "0.07"          # Indiana, on parts. Used until STRIPE_AUTOMATIC_TAX is "true".
+STRIPE_AUTOMATIC_TAX = "false"   # set "true" after adding your Indiana registration in Stripe → Tax
+SHIPPING_FLAT = ""               # return shipping for mailed repairs, in dollars (or use STRIPE_SHIPPING_RATES)
+STRIPE_SHIPPING_RATES = ""       # shr_... IDs from Stripe → Product catalog → Shipping rates
