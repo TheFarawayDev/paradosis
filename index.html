@@ -9,7 +9,7 @@
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='-60 -60 120 120'%3E%3Crect x='-60' y='-60' width='120' height='120' rx='18' fill='%23152a3f'/%3E%3Cg fill='none' stroke='%23ece7db' stroke-width='6' stroke-linecap='round'%3E%3Ccircle r='46'/%3E%3Cpath d='M0.00 -12.00L45.91 2.92 M7.05 -9.71L35.43 29.34 M11.41 -3.71L11.41 44.56 M11.41 3.71L-16.96 42.76 M7.05 9.71L-38.85 24.62 M0.00 12.00L-45.91 -2.92 M-7.05 9.71L-35.43 -29.34 M-11.41 3.71L-11.41 -44.56 M-11.41 -3.71L16.96 -42.76 M-7.05 -9.71L38.85 -24.62'/%3E%3C/g%3E%3C/svg%3E">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Archivo:wdth,wght@62..125,400..900&family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:wght@400;500;600&display=swap">
-<link rel="stylesheet" href="assets/css/paradosis.css?v=20261202l">
+<link rel="stylesheet" href="assets/css/paradosis.css?v=20261202m">
 </head>
 <body>
 <svg width="0" height="0" style="position:absolute" aria-hidden="true">
@@ -18,6 +18,9 @@
   <symbol id="i-locker" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><rect x="5" y="2.5" width="14" height="19" rx="1"/><path d="M8 6h3M8 8.5h3M8 11h3M15.5 12v3M12 2.5v19"/></symbol>
   <symbol id="i-clock" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></symbol>
   <symbol id="i-cash" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><rect x="2.5" y="6" width="19" height="12" rx="1.5"/><circle cx="12" cy="12" r="2.6"/><path d="M6 9.5v5M18 9.5v5"/></symbol>
+  <symbol id="i-wallet" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M4 7.5h14.5a1.5 1.5 0 0 1 1.5 1.5v9a1.5 1.5 0 0 1-1.5 1.5h-13A1.5 1.5 0 0 1 4 18V7.5Z"/><path d="M4 7.5 15.5 4.6a1 1 0 0 1 1.2 1V7.5"/><circle cx="16" cy="13.5" r="1.2" fill="currentColor"/></symbol>
+  <symbol id="i-bank" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M3 9.5 12 4l9 5.5M4.5 10v7.5M9.5 10v7.5M14.5 10v7.5M19.5 10v7.5M3 20h18"/></symbol>
+  <symbol id="i-plan" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><rect x="3" y="5" width="18" height="15" rx="1.5"/><path d="M3 9.5h18M8 3v4M16 3v4"/><path d="M7 14h2M11 14h2M15 14h2M7 17h2M11 17h2"/></symbol>
   <symbol id="i-card" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><rect x="2.5" y="5.5" width="19" height="13" rx="1.5"/><path d="M2.5 9.5h19M6 15h4"/></symbol>
   <symbol id="i-tablet" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><rect x="4" y="2.5" width="16" height="19" rx="2"/><path d="M11 18.5h2"/></symbol>
   <symbol id="i-laptop" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><rect x="4.5" y="5" width="15" height="10" rx="1"/><path d="M2.5 18.5h19l-1.5-3.5h-16z"/></symbol>
@@ -253,7 +256,7 @@
           <div class="opt-list">
             <div class="opt"><svg aria-hidden="true"><use href="#i-card"/></svg><b>$40 to start</b><span class="meta">Down payment</span><p>When you approve the price, the $40 base fee is due before we start. Card, Apple Pay, Google Pay, and more, or cash.</p></div>
             <div class="opt"><svg aria-hidden="true"><use href="#i-cash"/></svg><b>The part when it's done</b><span class="meta">Balance</span><p>The part is charged at exactly what we paid, plus 7% Indiana sales tax. We hold the device until it's paid, then hand it back.</p></div>
-            <div class="opt"><svg aria-hidden="true"><use href="#i-phone"/></svg><b>Tracking</b><span class="meta">Every repair</span><p>You get a code the moment you book. Every step, price, and payment shows up live on the Track page.</p></div>
+            <div class="opt"><svg aria-hidden="true"><use href="#i-plan"/></svg><b>Or pay over time</b><span class="meta">$50 and up</span><p>Split it into 2 to 4 payments, two weeks apart. No interest, no fees, no credit check. Ask on the Track page. <a href="#plan-agreement">How plans work</a></p></div>
           </div>
         </div>
       </div>
@@ -275,9 +278,24 @@
           <div class="opt-list">
             <div class="opt"><svg aria-hidden="true"><use href="#i-card"/></svg><b>Pay online</b><span class="meta">Any order</span><p id="payAheadCopy">Card, Apple Pay, Google Pay, and more, through Stripe. Your card number never touches this site.</p></div>
             <div class="opt"><svg aria-hidden="true"><use href="#i-cash"/></svg><b>Cash at hand-off</b><span class="meta">Commons &amp; locker</span><p>Exact change helps. For locker drops, we meet you to collect before leaving it.</p></div>
-            <div class="opt"><svg aria-hidden="true"><use href="#i-phone"/></svg><b>Receipts and tracking</b><span class="meta">Every order</span><p>You get an order number right away. Payment status, delivery date, and any changes show on this page.</p></div>
+            <div class="opt"><svg aria-hidden="true"><use href="#i-plan"/></svg><b>Pay over time</b><span class="meta">$50 and up</span><p>Split your order into 2 to 4 payments, two weeks apart, with no interest or fees. We deliver after the first one. <a href="#plan-agreement">How plans work</a></p></div>
           </div>
         </div>
+      </div>
+      <div class="payways" aria-labelledby="payways-h">
+        <div class="pw-head"><div><p class="meta">Ways to pay</p><h3 id="payways-h">Pay how you like</h3></div><p class="pw-safe"><svg aria-hidden="true"><use href="#i-lock"/></svg><span>Online payments run through <b>Stripe</b>. Your card and bank details go to Stripe, never to Paradosis.</span></p></div>
+        <ul class="pw-grid">
+          <li><svg aria-hidden="true"><use href="#i-card"/></svg><b>Credit and debit cards</b><span>Visa, Mastercard, American Express, Discover</span></li>
+          <li><svg aria-hidden="true"><use href="#i-wallet"/></svg><b>Apple Pay and Google Pay</b><span>One tap on a phone or a laptop that supports them</span></li>
+          <li><svg aria-hidden="true"><use href="#i-bank"/></svg><b>More through Stripe</b><span>Link, Cash App Pay, and bank payments, when they're offered at checkout</span></li>
+          <li><svg aria-hidden="true"><use href="#i-cash"/></svg><b>Cash in person</b><span>At the Commons or at hand-off. We mark it paid right away.</span></li>
+          <li class="pw-plan"><svg aria-hidden="true"><use href="#i-plan"/></svg><b>Pay over time</b><span>2 to 4 payments, 0% interest, no fees. <a href="#plan-agreement">Plan agreement</a></span></li>
+        </ul>
+        <dl class="pw-facts">
+          <div><dt>Sales tax</dt><dd>7% Indiana, on parts and laptops. Labor and fees aren't taxed.</dd></div>
+          <div><dt>Receipts</dt><dd>Stripe emails a receipt, and every payment shows on the Track page.</dd></div>
+          <div><dt>Refunds</dt><dd>Go back to the way you paid. Cash refunds are paid in cash.</dd></div>
+        </dl>
       </div>
       <div class="guarantee">
         <div><b>Reset clean</b><p>Factory reset and not enrolled in any school's device management.</p></div>
@@ -581,16 +599,21 @@
           <a class="fc-row contact-line tnum" href="tel:+12604949344"><svg aria-hidden="true"><use href="#i-phone"/></svg><span>260-494-9344</span></a>
         </div>
         <p id="footContactRow" hidden><span class="meta">Also</span><br><span class="contact-line" id="footContact"></span></p>
-        <div class="paychips" aria-label="Payment methods"><span>Card</span><span>Apple Pay</span><span>Google Pay</span><span>Cash</span></div>
       </div>
       <nav class="sh-cell" aria-label="Shop" data-shop><span class="meta">Shop</span><ul><li><a href="#laptops" data-foot-model="hp-g9">HP 11 G9 EE</a></li><li><a href="#laptops" data-foot-model="dell-3100">Dell 3100 2-in-1</a></li><li><a href="#laptops" data-foot-model="yoga-500w">Yoga 500w Gen 3</a></li><li><a href="#laptops">Cases and add-ons</a></li></ul></nav>
       <nav class="sh-cell" aria-label="Service"><span class="meta">Service</span><ul><li><a href="#repairs" data-foot-device="phone">Phone repair</a></li><li><a href="#repairs" data-foot-device="tablet">Tablet repair</a></li><li><a href="#repairs" data-foot-device="laptop">Laptop and Chromebook repair</a></li><li><a href="#track">Track an order</a></li></ul></nav>
       <nav class="sh-cell" aria-label="Help"><span class="meta">Help</span><ul><li><a href="#delivery">Delivery and payment</a></li><li><a href="#faq">FAQ</a></li><li><a href="#repair-agreement">Repair agreement</a></li><li><a href="#plan-agreement">Payment plans</a></li><li data-shop><a href="#terms">Terms of sale</a></li><li><a href="#privacy">Privacy policy</a></li><li><a href="#staff" id="staffLink">Staff sign-in</a></li></ul></nav>
-      <div class="sh-cell sh-title"><span class="meta">Title</span><span class="sh-brand"><svg class="mark" aria-hidden="true"><use href="#i-aperture"/></svg><b>PARADOSIS</b></span></div>
-      <div class="sh-cell"><span class="meta">Owner</span><span>Faros Technologies Inc.</span></div>
-      <div class="sh-cell"><span class="meta">Drawn by</span><span>TheFarawayDev</span></div>
-      <div class="sh-cell sh-split"><div><span class="meta">Sheet</span><span id="tbSheet" class="tnum">01 / 07</span></div><div><span class="meta">Rev</span><span>2026</span></div></div>
-      <div class="sh-cell sh-notes"><span class="meta">Notes</span><span>© 2026 Faros Technologies Inc. · Fort Wayne, Indiana. Not affiliated with Apple, Samsung, Google, HP, Dell, Lenovo, or any school district.</span><a class="totop" href="#top">Back to top <span aria-hidden="true">↑</span></a></div>
+      <div class="sh-cell sh-pay">
+        <div class="spay-head"><span class="meta">Ways to pay</span><span class="spay-safe"><svg aria-hidden="true"><use href="#i-lock"/></svg>Secure checkout by Stripe</span></div>
+        <ul class="paybadges" aria-label="Payment methods">
+          <li><svg aria-hidden="true"><use href="#i-card"/></svg>Credit and debit</li>
+          <li><svg aria-hidden="true"><use href="#i-wallet"/></svg>Apple Pay</li>
+          <li><svg aria-hidden="true"><use href="#i-wallet"/></svg>Google Pay</li>
+          <li><svg aria-hidden="true"><use href="#i-cash"/></svg>Cash in person</li>
+          <li class="pb-plan"><svg aria-hidden="true"><use href="#i-plan"/></svg>Pay over time, 0% interest</li>
+        </ul>
+      </div>
+      <div class="sh-cell sh-notes"><span>© 2026 Faros Technologies Inc. · Fort Wayne, Indiana · Built by TheFarawayDev</span><span class="sh-legal">Not affiliated with Apple, Samsung, Google, HP, Dell, Lenovo, or any school district.</span><a class="totop" href="#top">Back to top <span aria-hidden="true">↑</span></a></div>
     </div>
   </div>
 </footer>
@@ -640,6 +663,6 @@
 <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-app-compat.js"></script>
 <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-auth-compat.js"></script>
 <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-database-compat.js"></script>
-<script src="assets/js/paradosis.js?v=20261202l"></script>
+<script src="assets/js/paradosis.js?v=20261202m"></script>
 </body>
 </html>
