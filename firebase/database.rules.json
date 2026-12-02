@@ -213,7 +213,7 @@
               ".validate": "newData.isString() && newData.val().length <= 40"
             },
             "method": {
-              ".validate": "newData.val() === 'paypal' || newData.val() === 'square'"
+              ".validate": "newData.val() === 'paypal' || newData.val() === 'stripe'"
             },
             "ref": {
               ".validate": "newData.isString() && newData.val().length <= 60"

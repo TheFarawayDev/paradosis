@@ -20,18 +20,15 @@ window.PARADOSIS_CONFIG = {
   /* PayPal REST app Client ID (developer.paypal.com → Apps & Credentials → Live).
      This is public and safe here. It turns on debit/credit card checkout in the
      PayPal checkout in the PayPal tab. Leave blank: the PayPal tab shows your handle.
-     Cards go through Square (below). */
+     Cards go through Stripe (below). */
   paypalClientId: "",
 
-  /* Square card payments (squareup.com → Developer Console → your app).
-     applicationId and locationId are public. The access token is secret: it lives only
-     in the small payment server (server/square-worker.js), never in this file.
-     endpoint is that server's URL. Leave any of these blank and the Card tab offers a
-     Square invoice instead, which any debit or credit card can pay. */
-  square: {
-    applicationId: "",
-    locationId: "",
-    environment: "production",   // "sandbox" while testing
+  /* Stripe card payments. The publishable key is public and safe here.
+     The secret key lives only in the payment server (server/stripe-worker.js).
+     endpoint is that server's URL. Leave endpoint blank and the Card tab offers a
+     Stripe invoice instead, which any debit or credit card can pay. */
+  stripe: {
+    publishableKey: "pk_live_51Ui3b7RSCUeEjoEvNRhrFTiM4ndWBlkGnMoE2bJjX3dUHqIfwkxAjrmjJAW610iv5YoqR46WjJ4JY5hwxGPWYszA00jAuy4nPA",
     endpoint: ""
   },
 
@@ -667,7 +664,7 @@ const contactLine = () => settings.contact || DEFAULTS.contact;
 function payChooserHTML(title, extra){
   return `<div class="paybox paychoose"><b>${title}</b>
     <div class="paytabs" role="tablist" aria-label="Payment method">
-      <button type="button" role="tab" data-paytab="card" aria-selected="true"><svg aria-hidden="true"><use href="#i-card"/></svg><b>Card</b><small>Debit or credit</small></button>
+      <button type="button" role="tab" data-paytab="card" aria-selected="true"><svg aria-hidden="true"><use href="#i-card"/></svg><b>Card</b><small>Apple Pay, Google Pay, more</small></button>
       <button type="button" role="tab" data-paytab="cashapp" aria-selected="false"><svg aria-hidden="true"><use href="#i-cashapp"/></svg><b>Cash App</b><small>Send to email</small></button>
       <button type="button" role="tab" data-paytab="paypal" aria-selected="false"><svg aria-hidden="true"><use href="#i-paypal"/></svg><b>PayPal</b><small>Friends &amp; family</small></button>
     </div>
@@ -730,7 +727,8 @@ function loadPayPal(){
 function renderPayButtons(el, o){ return renderPayMethod("card", el, o); }
 function renderPayMethod(k, el, o){
   el.className = "paypane pp-" + k;
-  if(k === "card") return squareReady() && o.kind === "repair" ? renderCardSquare(el, o) : ARTIFACT ? renderCardPreview(el, o) : renderCardInvoice(el, o);
+  if(k !== "card") dropStripeCheckout();
+  if(k === "card") return stripeReady() && o.kind === "repair" ? renderCardStripe(el, o) : ARTIFACT ? renderCardPreview(el, o) : renderCardInvoice(el, o);
   if(k === "paypal" && paypalReady()) return renderPayPal(el, o, "paypal");
   return renderHandle(k, el, o);
 }
@@ -739,66 +737,122 @@ function cardShell(o, fields, button, flag, by){
     <div class="cf-head"><span class="meta">Card payment</span><span class="cf-amt tnum">${money(o.total)}</span></div>
     <div class="cf-fields">${fields}</div>
     ${button}
-    <p class="cf-note"><svg aria-hidden="true"><use href="#i-lock"/></svg>Processed by ${by || "Square"}. Your card number goes to ${by || "Square"}, never to Paradosis.</p>
+    <p class="cf-note"><svg aria-hidden="true"><use href="#i-lock"/></svg>Processed by ${by || "Stripe"}. Your card number goes to ${by || "Stripe"}, never to Paradosis.</p>
     ${flag || ""}</div>`;
 }
-/* Square Web Payments SDK: the card form is Square's own iframe, so the card number never touches this page.
-   The one-time token goes to our payment server, which checks the amount against the posted price and charges it. */
-const SQ = () => (window.PARADOSIS_CONFIG && window.PARADOSIS_CONFIG.square) || {};
-const squareReady = () => !!(SQ().applicationId && SQ().locationId && SQ().endpoint);
-let squareLoad = null;
-function loadSquare(){
-  if(window.Square) return Promise.resolve(window.Square);
-  if(squareLoad) return squareLoad;
-  const src = SQ().environment === "sandbox" ? "https://sandbox.web.squarecdn.com/v1/square.js" : "https://web.squarecdn.com/v1/square.js";
-  squareLoad = new Promise((ok, no) => {
-    const s = document.createElement("script"); s.src = src; s.async = true;
-    s.onload = () => window.Square ? ok(window.Square) : no(new Error("Square didn't load"));
-    s.onerror = () => { squareLoad = null; no(new Error("Square didn't load")); };
+/* Stripe Checkout with the Payment Element, styled to match the site. Stripe shows every payment
+   method turned on in the Dashboard (cards, Apple Pay, Google Pay, Link, Cash App Pay, Klarna, Affirm…).
+   The payment server works out what's due from the posted price, so the amount can't be changed here. */
+const STRIPE_CFG = () => (window.PARADOSIS_CONFIG && window.PARADOSIS_CONFIG.stripe) || {};
+const stripeReady = () => !!(STRIPE_CFG().publishableKey && STRIPE_CFG().endpoint);
+const stripeApi = async (path, init) => {
+  const r = await fetch(STRIPE_CFG().endpoint.replace(/\/$/, "") + path, init);
+  const j = await r.json().catch(() => ({}));
+  if(!r.ok || j.error) throw new Error(j.error || "Something went wrong. Try again.");
+  return j;
+};
+let stripeLoad = null, stripeObj = null, stripeCheckout = null;
+function loadStripeJs(){
+  if(window.Stripe) return Promise.resolve(window.Stripe);
+  if(stripeLoad) return stripeLoad;
+  stripeLoad = new Promise((ok, no) => {
+    const s = document.createElement("script"); s.src = "https://js.stripe.com/endive/stripe.js"; s.async = true;
+    s.onload = () => window.Stripe ? ok(window.Stripe) : no(new Error("Stripe didn't load."));
+    s.onerror = () => { stripeLoad = null; no(new Error("Stripe didn't load.")); };
     document.head.appendChild(s);
   });
-  return squareLoad;
+  return stripeLoad;
 }
-async function renderCardSquare(el, o){
-  el.innerHTML = cardShell(o, `<div class="sq-card" data-sqcard><p class="note">Loading the secure card form…</p></div>`,
-    `<button class="btn btn-bone sq-pay" type="button" data-sqpay disabled>Pay ${money(o.total)}</button>`, "", "Square");
-  const host = el.querySelector("[data-sqcard]"), btn = el.querySelector("[data-sqpay]");
-  const st = el.parentElement && el.parentElement.querySelector("[data-paystate]");
-  const say = t => { if(st) st.textContent = t; };
-  let card;
-  try {
-    const Sq = await loadSquare();
-    const payments = Sq.payments(SQ().applicationId, SQ().locationId);
-    card = await payments.card({ style:{
-      input:{ backgroundColor:"#10202f", color:"#eaf2f8", fontSize:"16px" },
-      "input::placeholder":{ color:"#7d99b2" },
-      ".input-container":{ borderColor:"#4d6a86", borderRadius:"0px" },
-      ".input-container.is-focus":{ borderColor:"#ece7db" },
-      ".input-container.is-error":{ borderColor:"#f2b3a6" },
-      ".message-text":{ color:"#a9c1d5" }, ".message-icon":{ color:"#a9c1d5" }
-    }});
-    host.innerHTML = ""; await card.attach(host); btn.disabled = false;
-  } catch(e){
-    host.innerHTML = `<p class="err">The card form couldn't load. Choose Cash App or PayPal, or pay cash at the Commons.</p>`; return;
+function dropStripeCheckout(){ if(stripeCheckout){ try { stripeCheckout.destroy && stripeCheckout.destroy(); } catch(e){} stripeCheckout = null; } }
+const STRIPE_LOOK = {
+  theme: "night",
+  variables: {
+    colorPrimary: "#ece7db", colorBackground: "#10202f", colorText: "#eaf2f8", colorTextSecondary: "#a9c1d5",
+    colorTextPlaceholder: "#7d99b2", colorDanger: "#f2b3a6", colorSuccess: "#9fd3b0", colorIconTab: "#a9c1d5", colorIconTabSelected: "#14273a",
+    fontFamily: "'IBM Plex Sans', system-ui, sans-serif", fontSizeBase: "15px", borderRadius: "0px", spacingUnit: "4px", focusBoxShadow: "0 0 0 1px #ece7db"
+  },
+  rules: {
+    ".Input": { border: "1px solid #4d6a86", boxShadow: "none", backgroundColor: "#0d1b28" },
+    ".Input:focus": { borderColor: "#ece7db" },
+    ".Input--invalid": { borderColor: "#f2b3a6" },
+    ".Label": { fontFamily: "'IBM Plex Mono', ui-monospace, monospace", fontSize: "11px", letterSpacing: "0.08em", textTransform: "uppercase", color: "#a9c1d5" },
+    ".Tab": { border: "1px solid #4d6a86", backgroundColor: "#10202f", boxShadow: "none" },
+    ".Tab:hover": { borderColor: "#a9c1d5" },
+    ".Tab--selected, .Tab--selected:hover": { backgroundColor: "#ece7db", borderColor: "#ece7db", color: "#14273a" },
+    ".TabLabel": { fontWeight: "600" },
+    ".AccordionItem": { border: "1px solid #4d6a86", boxShadow: "none" },
+    ".Block": { border: "1px solid #4d6a86", boxShadow: "none" }
   }
-  btn.onclick = async () => {
-    btn.disabled = true; btn.textContent = "Processing…"; say("");
-    try {
-      const tk = await card.tokenize({ amount:Number(o.total).toFixed(2), currencyCode:"USD", intent:"CHARGE", customerInitiated:true, sellerKeyedIn:false, billingContact:{} });
-      if(!tk || tk.status !== "OK") throw new Error((tk && tk.errors && tk.errors[0] && tk.errors[0].message) || "Check the card details and try again.");
-      const res = await fetch(SQ().endpoint, { method:"POST", headers:{ "Content-Type":"application/json" }, body:JSON.stringify({ token:tk.token, code:o.number, stage:o.stage, amount:Number(o.total) }) });
-      const j = await res.json().catch(() => ({}));
-      if(!res.ok || !j.ok) throw new Error(j.error || "The payment didn't go through. Your card wasn't charged.");
-      const rec = { order:o.number, amount:Number(j.amount), status:String(j.status || "COMPLETED").slice(0, 30), at:new Date().toISOString(), method:"square", ref:String(j.id || "").slice(0, 60) };
-      try { if(db && myId) await db.doc("payments/" + myId + "/" + String(j.id || ("s" + Date.now())).replace(/[.#$\[\]\/]/g, "")).set(rec); } catch(e){}
-      try { card.destroy(); } catch(e){}
-      el.innerHTML = `<div class="sq-done">${slot(stamp("Paid", "good", "lg press"), "Payment", "paper")}<p>Paid <b class="tnum">${money(rec.amount)}</b> by card. Receipt <span class="tnum">${esc(rec.ref)}</span>${j.receiptUrl && /^https:\/\//.test(j.receiptUrl) ? ` · <a href="${esc(j.receiptUrl)}" target="_blank" rel="noopener noreferrer">View receipt ↗</a>` : ""}</p></div>`;
-      say("Thanks! We'll update your repair as soon as we see it."); toast("Payment complete");
-    } catch(e){
-      btn.disabled = false; btn.textContent = `Pay ${money(o.total)}`; say(e.message || "The payment didn't go through.");
-    }
-  };
+};
+const STRIPE_FONTS = [{ cssSrc: "https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@500&family=IBM+Plex+Sans:wght@400;600&display=swap" }];
+async function renderCardStripe(el, o){
+  dropStripeCheckout();
+  el.innerHTML = `<form class="cf sx" novalidate>
+    <div class="cf-head"><span class="meta">Card and more</span><span class="cf-amt tnum" data-sxamt>${money(o.total)}</span></div>
+    <div class="sx-slot" data-sxcontact hidden></div>
+    <div class="sx-slot" data-sxship hidden><span class="meta">Mail it back to</span><div data-sxaddr></div><div class="sx-rates" data-sxrates></div></div>
+    <div class="sx-slot" data-sxpay><p class="note">Loading secure checkout…</p></div>
+    <button class="btn btn-bone sq-pay" type="submit" data-sxbtn disabled>Pay ${money(o.total)}</button>
+    <p class="err" data-sxerr hidden></p>
+    <p class="cf-note"><svg aria-hidden="true"><use href="#i-lock"/></svg>Processed by Stripe. Your card and bank details go to Stripe, never to Paradosis.</p></form>`;
+  const q = s => el.querySelector(s), btn = q("[data-sxbtn]"), err = q("[data-sxerr]");
+  const showErr = m => { err.textContent = m; err.hidden = !m; };
+  let info = null, secret = "";
+  try {
+    const S = await loadStripeJs();
+    stripeObj = stripeObj || S(STRIPE_CFG().publishableKey);
+    const sec = stripeApi("/checkout", { method:"POST", headers:{ "Content-Type":"application/json" }, body:JSON.stringify({ code:o.number, stage:o.stage }) })
+      .then(j => { info = j; return (secret = j.clientSecret); });
+    const checkout = stripeCheckout = stripeObj.initCheckoutElementsSdk({ clientSecret: sec, elementsOptions: { appearance: STRIPE_LOOK, fonts: STRIPE_FONTS } });
+    await sec;
+    if(!el.isConnected) return dropStripeCheckout();
+    if(info.needsEmail){ q("[data-sxcontact]").hidden = false; checkout.createContactDetailsElement().mount(q("[data-sxcontact]")); }
+    if(info.shipping){ q("[data-sxship]").hidden = false; checkout.createShippingAddressElement().mount(q("[data-sxaddr]")); }
+    q("[data-sxpay]").innerHTML = "";
+    checkout.createPaymentElement({ layout: { type: "tabs" } }).mount(q("[data-sxpay]"));
+    let actions = null;
+    const shown = { rates: "" };
+    checkout.on("change", ss => {
+      btn.disabled = !ss.canConfirm;
+      const amt = ss.total && ss.total.total && ss.total.total.amount;
+      if(amt){ btn.textContent = `Pay ${amt}`; q("[data-sxamt]").textContent = amt; }
+      const opts = ss.shippingOptions || [], pick = ss.shipping && ss.shipping.shippingOption && ss.shipping.shippingOption.id;
+      const key = opts.map(x => x.id).join() + "|" + pick;
+      if(info.shipping && opts.length && key !== shown.rates){
+        shown.rates = key;
+        q("[data-sxrates]").innerHTML = opts.map(x => `<label class="sx-rate"><input type="radio" name="sxrate" value="${esc(x.id)}" ${x.id === pick ? "checked" : ""}><span>${esc(x.displayName || "Shipping")}</span><b class="tnum">${esc((x.amount && (x.amount.amount || x.amount)) || "")}</b></label>`).join("");
+        q("[data-sxrates]").querySelectorAll("input").forEach(r => r.onchange = async () => { const a = actions || (await checkout.loadActions()).actions; actions = a; a.updateShippingOption(r.value); });
+      }
+    });
+    el.querySelector("form").onsubmit = async e => {
+      e.preventDefault(); showErr(""); btn.disabled = true; const label = btn.textContent; btn.textContent = "Processing…";
+      try {
+        if(!actions){ const la = await checkout.loadActions(); if(la.type === "error") throw new Error(la.error && la.error.message); actions = la.actions; }
+        const res = await actions.confirm();
+        if(res && res.type === "error") throw new Error(res.error && res.error.message);
+        const ref = String(secret.split("_secret_")[0] || "").slice(0, 60);
+        try { if(db && myId && ref) await db.doc("payments/" + myId + "/" + ref).set({ order:o.number, amount:Number(o.total), status:"complete", at:new Date().toISOString(), method:"stripe", ref }); } catch(e2){}
+        dropStripeCheckout();
+        el.innerHTML = `<div class="sq-done">${slot(stamp("Paid", "good", "lg press"), "Payment", "paper")}<p>Payment received. Stripe emails your receipt.</p></div>`;
+        const st = el.parentElement && el.parentElement.querySelector("[data-paystate]"); if(st) st.textContent = "Thanks! Your repair updates as soon as Stripe confirms it.";
+        toast("Payment complete");
+      } catch(e2){ showErr(e2.message || "The payment didn't go through."); btn.disabled = false; btn.textContent = label; }
+    };
+  } catch(e){
+    q("[data-sxpay]").innerHTML = `<p class="err">${esc(e.message || "Checkout couldn't load.")} You can pay with Cash App or PayPal, or cash at the Commons.</p>`;
+  }
 }
+/* Back from a Stripe redirect (some banks need one): show how it went, then tidy the address bar. */
+(function stripeReturn(){
+  let id = ""; try { id = new URLSearchParams(location.search).get("checkout") || ""; } catch(e){}
+  if(!id) return;
+  try { const u = new URL(location.href); u.searchParams.delete("checkout"); history.replaceState(null, "", u.pathname + u.search + u.hash); } catch(e){}
+  if(!stripeReady()) return;
+  stripeApi("/session-status?session_id=" + encodeURIComponent(id)).then(j => {
+    if(j.status === "complete") toast(`Payment received: ${money(j.amount)}. Thank you!`);
+    else toast("That payment didn't finish. You can try again from your repair.");
+  }).catch(() => {});
+})();
 /* Shown when there's no PayPal Client ID yet (like the Claude preview). Fields are disabled: nothing is typed or sent. */
 function renderCardPreview(el, o){
   el.innerHTML = cardShell(o, `<div class="cfp" aria-label="Card form preview">
@@ -807,21 +861,21 @@ function renderCardPreview(el, o){
       <label class="cfp-f"><span>CVV</span><input disabled placeholder="123"></label>
       <label class="cfp-f"><span>ZIP</span><input disabled placeholder="46804"></label>
     </div>`, `<button class="btn btn-bone sq-pay" type="button" disabled>Pay ${money(o.total)}</button>`,
-    `<p class="cf-flag">Preview. Card checkout turns on once the Square settings are filled in at the top of assets/js/paradosis.js.</p>`);
+    `<p class="cf-flag">Preview. Card checkout turns on once the Stripe endpoint is filled in at the top of assets/js/paradosis.js.</p>`);
 }
-/* Square isn't set up yet (or it's a laptop order): we send a Square invoice, which any debit or credit card can pay. */
+/* Stripe checkout isn't set up yet (or it's a laptop order): we send a Stripe invoice, which any debit or credit card can pay. */
 function renderCardInvoice(el, o){
   const to = contactLine(), note = payNote(o);
   el.innerHTML = `<div class="cf">
     <div class="cf-head"><span class="meta">Card payment</span><span class="cf-amt tnum">${money(o.total)}</span></div>
     <ol class="cf-inv">
-      <li><span>1</span><p>We send a secure Square invoice for <b class="tnum">${money(o.total)}</b> to <b>${esc(o.contact || "the email or phone you gave us")}</b>.</p></li>
+      <li><span>1</span><p>We send a secure Stripe invoice for <b class="tnum">${money(o.total)}</b> to <b>${esc(o.contact || "the email or phone you gave us")}</b>.</p></li>
       <li><span>2</span><p>Open it and pay with any debit or credit card. No account needed.</p></li>
       <li><span>3</span><p>We mark it paid as soon as it goes through. You'll see it here.</p></li>
     </ol>
     <div class="cf-ref"><span class="meta">Your reference</span><b class="contact-line tnum">${esc(note)}</b><button class="btn btn-ghost sm" type="button" data-copy="${esc(note)}">Copy</button></div>
     <p class="note">Need it sooner? Message <span class="contact-line">${esc(to)}</span> with your reference and we'll send the invoice right away.</p>
-    <p class="cf-note"><svg aria-hidden="true"><use href="#i-lock"/></svg>Paid through Square. Your card number goes to Square, never to Paradosis.</p>
+    <p class="cf-note"><svg aria-hidden="true"><use href="#i-lock"/></svg>Paid through Stripe. Your card number goes to Stripe, never to Paradosis.</p>
   </div>`;
   el.querySelectorAll("[data-copy]").forEach(b => b.onclick = async () => {
     try { await navigator.clipboard.writeText(b.dataset.copy); toast("Copied"); }
@@ -1292,7 +1346,7 @@ function renderBoard(rows){
         <div class="bc-top"><span class="tnum">${esc(r.number)}</span>${ageTag(r)}</div>
         <b>${esc(r.model)}</b><span class="bc-issue">${esc(r.issue)}${k === "back" && repairDue(r) ? " · held" : ""}</span>
         <span class="bc-who">${esc(r.name)} · ${r.drop === "mail" ? "Mail" : r.drop === "locker" ? "Locker " + esc(r.locker || "") : "Commons"}</span>
-        <button class="btn btn-sm ${k === "back" || k === "bench" ? "btn-bone" : "btn-ghost"}" type="button" data-bact="${l[2]}" data-bid="${esc(r.id)}">${l[1]}</button></div>`).join("") : `<p class="lane-empty">—</p>`}
+        <div class="bc-acts"><button class="btn btn-sm ${k === "back" || k === "bench" ? "btn-bone" : "btn-ghost"}" type="button" data-bact="${l[2]}" data-bid="${esc(r.id)}">${l[1]}</button>${repairDue(r) && r.tracked !== false && STRIPE_CFG().endpoint ? `<button class="btn btn-sm btn-ghost" type="button" data-binv="${esc(r.id)}" title="Create a Stripe invoice the customer can pay by card">Card invoice</button>` : ""}</div></div>`).join("") : `<p class="lane-empty">—</p>`}
     </div>`;
   }).join("");
 }
@@ -1348,6 +1402,18 @@ function renderRepairs(snap){
     e.preventDefault(); const inp = f.querySelector("input"), text = inp.value.trim(); if(!text) return;
     const r = byId[f.dataset.noteform]; const log = asLog(r.log).concat([{ at:nowIso(), text:text.slice(0, 300) }]).slice(-50);
     upd(f.dataset.noteform, { log }, "Note added");
+  });
+  document.querySelectorAll("[data-binv]").forEach(b => b.onclick = async () => {
+    const r = byId[b.dataset.binv], d = repairDue(r); if(!r || !d) return;
+    b.disabled = true; b.textContent = "Sending…";
+    try {
+      const token = await fb.auth.currentUser.getIdToken();
+      const email = /@/.test(r.contact || "") ? String(r.contact).trim() : "";
+      const j = await stripeApi("/invoice", { method:"POST", headers:{ "Content-Type":"application/json", Authorization:"Bearer " + token }, body:JSON.stringify({ code:r.number, stage:d.stage, email, name:r.name || "" }) });
+      try { await navigator.clipboard.writeText(j.url); } catch(e){}
+      const log = asLog(r.log).concat([{ at:nowIso(), text:`Stripe invoice ${j.emailed ? "emailed" : "created"} for ${money(j.amount)}: ${j.url}`.slice(0, 300) }]).slice(-50);
+      upd(r.id, { log }, j.emailed ? "Invoice emailed. Link copied." : "Invoice created. Link copied to text them.");
+    } catch(e){ toast(e.message || "Couldn't create the invoice"); b.disabled = false; b.textContent = "Card invoice"; }
   });
   document.querySelectorAll("[data-bact]").forEach(b => b.onclick = () => {
     const id = b.dataset.bid, r = byId[id], a = b.dataset.bact;
