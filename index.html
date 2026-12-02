@@ -4,12 +4,12 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <title>Paradosis</title>
-<meta name="description" content="Phone, tablet, and laptop repair for Fort Wayne students. We pick it up, fix it, and bring it back. You pay the part at cost plus a $40 base fee. A Faros Technologies Inc. company.">
+<meta name="description" content="Phone, tablet, and laptop repair for Fort Wayne students. We pick it up, fix it, and bring it back. You pay the part at cost plus a $50 base fee. A Faros Technologies Inc. company.">
 <meta name="theme-color" content="#c2d8f0">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='-60 -60 120 120'%3E%3Crect x='-60' y='-60' width='120' height='120' rx='18' fill='%23152a3f'/%3E%3Cg fill='none' stroke='%23ece7db' stroke-width='6' stroke-linecap='round'%3E%3Ccircle r='46'/%3E%3Cpath d='M0.00 -12.00L45.91 2.92 M7.05 -9.71L35.43 29.34 M11.41 -3.71L11.41 44.56 M11.41 3.71L-16.96 42.76 M7.05 9.71L-38.85 24.62 M0.00 12.00L-45.91 -2.92 M-7.05 9.71L-35.43 -29.34 M-11.41 3.71L-11.41 -44.56 M-11.41 -3.71L16.96 -42.76 M-7.05 -9.71L38.85 -24.62'/%3E%3C/g%3E%3C/svg%3E">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Archivo:wdth,wght@62..125,400..900&family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:wght@400;500;600&display=swap">
-<link rel="stylesheet" href="assets/css/paradosis.css?v=20261202q">
+<link rel="stylesheet" href="assets/css/paradosis.css?v=20261202r">
 </head>
 <body>
 <svg width="0" height="0" style="position:absolute" aria-hidden="true">
@@ -52,10 +52,11 @@
     <div class="hero rhero" data-noshop>
       <div>
         <h1 class="x" style="margin-top:0">Repairs that come to you <span class="slash">//</span> <span class="bone">honest price, always.</span></h1>
-        <p class="lede">Phones, tablets, and laptops for Fort Wayne students. We pick it up, fix it on our bench, and bring it back, or you mail it in. You pay what the part cost us plus a $40 base fee, and Indiana sales tax on the part. No markup, no hidden fees.</p>
+        <p class="lede">Phones, tablets, and laptops for Fort Wayne students. We pick it up, fix it on our bench, and bring it back, or you mail it in. You pay what the part cost us plus a <span data-fee="base">$50</span> base fee, and Indiana sales tax on the part. No markup, no hidden fees.</p>
         <div class="row"><a class="btn btn-bone" href="#repairs">Book a repair</a><a class="btn btn-ghost" href="#track">Track a repair</a></div>
+        <div class="promo-strip" data-promostrip hidden></div>
         <div class="facts">
-          <div><b class="tnum">$40</b><span>Base fee, plus the part at what we paid</span></div>
+          <div><b class="tnum"><span data-fee="base">$50</span></b><span>Base fee, plus the part at what we paid</span></div>
           <div><b class="tnum">1–5 days</b><span>Typical turnaround, in school days</span></div>
           <div><b>30 days</b><span>Free re-fix if our repair fails</span></div>
         </div>
@@ -66,7 +67,7 @@
         <div class="pbx-eq">
           <div class="pbx-term"><span class="meta">The part</span><b>At cost</b><small>exactly what we paid</small></div>
           <span class="pbx-op" aria-hidden="true">+</span>
-          <div class="pbx-term"><span class="meta">Base fee</span><b class="tnum">$40</b><small>flat, any device</small></div>
+          <div class="pbx-term"><span class="meta">Base fee</span><b class="tnum"><span data-fee="base">$50</span></b><small>most repairs · <span data-fee="range">$60–70</span> hard ones</small></div>
           <span class="pbx-op" aria-hidden="true">+</span>
           <div class="pbx-term"><span class="meta">Sales tax</span><b class="tnum">7%</b><small>Indiana, on the part</small></div>
         </div>
@@ -77,7 +78,7 @@
         </div>
         <div class="pbx-ex">
           <span class="meta">Example <span class="slash">//</span> iPhone 13 screen</span>
-          <div class="pbx-math tnum"><span class="pm"><em>$59.99</em><small>part</small></span><i aria-hidden="true">+</i><span class="pm"><em>$40.00</em><small>base fee</small></span><i aria-hidden="true">+</i><span class="pm"><em>$4.20</em><small>tax</small></span><i aria-hidden="true">=</i><span class="pm pm-tot"><b>$104.19</b><small>you pay</small></span></div>
+          <div class="pbx-math tnum"><span class="pm"><em>$59.99</em><small>part</small></span><i aria-hidden="true">+</i><span class="pm"><em data-fee="base2">$50.00</em><small>base fee</small></span><i aria-hidden="true">+</i><span class="pm"><em>$4.20</em><small>tax</small></span><i aria-hidden="true">=</i><span class="pm pm-tot"><b><span data-fee="extot">$114.19</span></b><small>you pay</small></span></div>
         </div>
       </div>
     </div>
@@ -114,14 +115,14 @@
 
   <div class="wrap">
     <div class="tiles">
-      <a class="tile" href="#repairs" data-noshop><span class="meta">Pricing</span><b>The part, plus $40</b><span>We charge what the part cost us and a flat $40 base fee. Major rebuilds are quoted first.</span><span class="go">See what we fix →</span></a>
+      <a class="tile" href="#repairs" data-noshop><span class="meta">Pricing</span><b>The part, plus <span data-fee="base">$50</span></b><span>We charge what the part cost us and a flat <span data-fee="base">$50</span> base fee. Hard or major jobs are <span data-fee="range">$60–70</span>, quoted first.</span><span class="go">See what we fix →</span></a>
       <a class="tile" href="#laptops" data-shop><span class="meta">Shop</span><b>Laptops by grade</b><span id="tileFrom">HP, Dell, and Lenovo, reset and tested.</span><span class="go">Browse the lineup →</span></a>
       <a class="tile" href="#repairs"><span class="meta">Service</span><b>Phone, tablet &amp; laptop repair</b><span>Free quote first. Nothing is fixed until you approve the price.</span><span class="go">Book a repair →</span></a>
       <form class="tile tile-track" id="homeTrack" novalidate><span class="meta">Track</span><b>Have a code?</b><label class="sr" for="homeCode">Tracking code</label><input id="homeCode" placeholder="PD-XXXX-XXXX" autocomplete="off" spellcheck="false" autocapitalize="characters"><button class="btn btn-bone btn-sm" type="submit">Track</button></form>
     </div>
     <div class="guarantee home-g" data-noshop>
       <div><b>Price first</b><p>We look for free and post an itemized price. Nothing is fixed until you approve it.</p></div>
-      <div><b>No markup</b><p>The part at exactly what we paid, plus the $40 base fee. No rush or service fees. Indiana sales tax (7%) applies to the part only.</p></div>
+      <div><b>No markup</b><p>The part at exactly what we paid, plus the <span data-fee="base">$50</span> base fee. No rush or service fees. Indiana sales tax (7%) applies to the part only.</p></div>
       <div><b>Backed for 30 days</b><p>If our repair fails, we fix it again for free.</p></div>
     </div>
     <div class="guarantee home-g" data-shop>
@@ -158,12 +159,13 @@
         <div><span class="n">01</span><b>Book it</b><span>Tell us the device and what's wrong.</span></div>
         <div><span class="n">02</span><b>Hand it off</b><span>Locker pickup, the Commons, or mail.</span></div>
         <div><span class="n">03</span><b>Get a price</b><span>We check it and post the price here.</span></div>
-        <div><span class="n">04</span><b>Approve &amp; pay $40</b><span>Approve it and pay the $40 base fee to start. Or get it back as is.</span></div>
+        <div><span class="n">04</span><b>Approve &amp; pay <span data-fee="base">$50</span></b><span>Approve it and pay the <span data-fee="base">$50</span> base fee to start. Or get it back as is.</span></div>
         <div><span class="n">05</span><b>Fixed &amp; returned</b><span>Pay for the part and we bring it back. We hold it until then.</span></div>
       </div>
+      <div class="promo-strip" data-promostrip hidden></div>
       <div class="pricebar">
-        <div class="pb-math"><span class="pb-term"><b>The part</b><small>at exactly what we paid</small></span><span class="pb-op">+</span><span class="pb-term"><b class="tnum">$40</b><small>base fee</small></span><span class="pb-op">=</span><span class="pb-term pb-tot"><b>Your price</b><small>itemized, plus 7% tax on the part</small></span></div>
-        <p>No markup on parts, and no rush or service fees. A major rebuild that takes far more work is quoted higher, and you see that before we start. We fix it on our own bench and bring it back.</p>
+        <div class="pb-math"><span class="pb-term"><b>The part</b><small>at exactly what we paid</small></span><span class="pb-op">+</span><span class="pb-term"><b class="tnum"><span data-fee="base">$50</span></b><small>base fee</small></span><span class="pb-op">=</span><span class="pb-term pb-tot"><b>Your price</b><small>itemized, plus 7% tax on the part</small></span></div>
+        <p>No markup on parts, and no rush or service fees. Hard or major jobs, like board-level work or a full rebuild, are <span data-fee="range">$60–70</span> for labor, and you see that before we start. We fix it on our own bench and bring it back.</p>
       </div>
       <div class="desk">
         <div class="panel">
@@ -195,6 +197,7 @@
               <div class="field"><label for="r-name">Full name</label><input id="r-name" autocomplete="name"></div>
               <div class="field"><label for="r-contact">Email or phone</label><input id="r-contact"></div>
             </div>
+            <div class="field r-promo"><label for="r-promo">Promo code <span class="lbl-opt">Optional</span></label><input id="r-promo" autocomplete="off" autocapitalize="characters" spellcheck="false" maxlength="20" placeholder="e.g. WELCOME10"><span class="note" id="r-promo-note" aria-live="polite"></span></div>
             <label class="check" for="r-ours"><input type="checkbox" id="r-ours"> I bought this laptop from Paradosis</label>
             <div class="agree" id="repairAgree">
               <div class="agree-head"><span class="meta">Repair agreement</span><span class="meta tnum">Rev 2026-12-02</span></div>
@@ -240,7 +243,7 @@
     <div class="wrap">
       <div class="sec-head" data-noshop>
         <div><p class="meta">Hand-off and payment</p><h2 class="x">Getting it to us <span class="slash">//</span> paying for it</h2></div>
-        <p>We fix devices on our own bench, not at school. We pick yours up and bring it back, or you can mail it in. You pay $40 to start and the part when it's done.</p>
+        <p>We fix devices on our own bench, not at school. We pick yours up and bring it back, or you can mail it in. You pay <span data-fee="base">$50</span> to start and the part when it's done.</p>
       </div>
       <div class="duo" data-noshop>
         <div class="panel">
@@ -254,7 +257,7 @@
         <div class="panel">
           <h3>Payment</h3>
           <div class="opt-list">
-            <div class="opt"><svg aria-hidden="true"><use href="#i-card"/></svg><b>$40 to start</b><span class="meta">Down payment</span><p>When you approve the price, the $40 base fee is due before we start. Card, Apple Pay, Google Pay, and more, or cash.</p></div>
+            <div class="opt"><svg aria-hidden="true"><use href="#i-card"/></svg><b><span data-fee="base">$50</span> to start</b><span class="meta">Down payment</span><p>When you approve the price, the <span data-fee="base">$50</span> base fee is due before we start. Card, Apple Pay, Google Pay, and more, or cash.</p></div>
             <div class="opt"><svg aria-hidden="true"><use href="#i-cash"/></svg><b>The part when it's done</b><span class="meta">Balance</span><p>The part is charged at exactly what we paid, plus 7% Indiana sales tax. We hold the device until it's paid, then hand it back.</p></div>
             <div class="opt"><svg aria-hidden="true"><use href="#i-plan"/></svg><b>Or pay over time</b><span class="meta">$50 and up</span><p>Split it into 2 to 4 payments, two weeks apart. No interest, no fees, no credit check. Ask on the Track page. <a href="#plan-agreement">How plans work</a></p></div>
           </div>
@@ -310,10 +313,10 @@
     <div class="wrap">
       <div class="sec-head"><div><p class="meta">Questions</p><h2 class="x">Good to know</h2></div></div>
       <div class="faq">
-        <details open data-noshop><summary>How much does a repair cost?</summary><p>What the part cost us, plus a flat $40 base fee. A major rebuild that takes much more work is quoted higher, and you see that price before we start. No markup on parts, and no rush or service fees.</p></details>
+        <details open data-noshop><summary>How much does a repair cost?</summary><p>What the part cost us, plus a flat <span data-fee="base">$50</span> base fee. Hard or major jobs, like board-level work or a full rebuild, are <span data-fee="range">$60–70</span> for labor, and you see that price before we start. No markup on parts, and no rush or service fees.</p></details>
         <details data-noshop><summary>Where do you fix it?</summary><p>On our own bench, not at school. We pick it up from your locker or the Commons and bring it back the same way. You can also mail it in.</p></details>
         <details data-noshop><summary>How long does it take?</summary><p>Usually 1 to 5 school days, depending on the part. The Track page shows every step as it happens.</p></details>
-        <details data-noshop><summary>When do I pay?</summary><p>Nothing until you approve the price. Then the $40 base fee is due to start, and the part is due when it's fixed. Pay online with a card, Apple Pay, Google Pay, and more, or in cash.</p></details>
+        <details data-noshop><summary>When do I pay?</summary><p>Nothing until you approve the price. Then the <span data-fee="base">$50</span> base fee is due to start, and the part is due when it's fixed. Pay online with a card, Apple Pay, Google Pay, and more, or in cash.</p></details>
         <details data-noshop><summary>Can I pay over time?</summary><p>Yes. On the Track page for your code, choose <b>Pay over time</b> to split $50 or more into 2 to 4 payments about two weeks apart. No interest, no fees, no credit check, and you get your device back after the first payment. See the <a href="#plan-agreement">Payment Plan Agreement</a>.</p></details>
         <details data-noshop><summary>What if I can't pay the rest right away?</summary><p>Ask for a payment plan on the Track page, or message us. Without a plan, we hold the device until the balance is paid, free for 30 days after it's ready.</p></details>
         <details data-noshop><summary>Is my data safe?</summary><p>We don't open your photos, messages, or apps. Back up first anyway, because some repairs can erase a device.</p></details>
@@ -352,7 +355,7 @@
           <p class="pol-lede">This is the agreement between you and Paradosis, a Faros Technologies Inc. company in Fort Wayne, Indiana, when you send us a phone, tablet, or laptop to fix. You accept it when you check the box and sign your name on the repair form. "You" means the person who books the repair, and their parent or guardian if they're under 18.</p>
           <section><h4><span class="tnum">1</span>Price first</h4>
             <p><span class="cl tnum">1.1</span>Looking at your device and giving you a price is free.</p>
-            <p><span class="cl tnum">1.2</span>Your price is itemized. <b>Items</b> are the parts we install. <b>Fees</b> are charges for our time and service, such as labor, diagnostics, or a rush.</p>
+            <p><span class="cl tnum">1.2</span>Your price is itemized. <b>Items</b> are the parts we install. <b>Fees</b> are charges for our time and service, such as labor, diagnostics, or a rush. A promo code or other discount comes off the fees, never the items, and shows as its own line.</p>
             <p><span class="cl tnum">1.3</span>We don't start any work until you approve the price. If we find something else wrong, we send an updated price and wait for you to approve it.</p>
             <p><span class="cl tnum">1.4</span>If you decline, we return the device as it came to us, at no charge.</p></section>
           <section><h4><span class="tnum">2</span>Paying</h4>
@@ -563,7 +566,21 @@
           <div class="sblock"><h4>Stock</h4><p class="note">How many of each you have. Leave blank to hide the count. Set 0 to show Sold out. Update it as you sell.</p><div class="sgrid" id="stockFields"></div></div>
           <div class="sblock"><h4>Add-on prices</h4><div class="sgrid" id="addonFields"></div>
             <div class="sgrid"><div class="field"><label for="s-kit">Backpack kit savings ($)</label><input id="s-kit" type="number" step="0.01" min="0"><span class="note">Taken off when case, charger, and protector are all added.</span></div></div></div>
-          <div class="sblock"><h4>Promo codes</h4><div class="field"><label for="s-promos">One per line: CODE | 10% or CODE | $15</label><textarea id="s-promos" rows="3" placeholder="WELCOME10 | 10%"></textarea></div></div>
+          <div class="sblock"><h4>Promotions</h4><p class="note">Codes students type at checkout or when they book a repair. Repair codes only come off the labor; parts stay at cost. Feature one to show it on the home page.</p>
+            <div class="promo-ideas" role="group" aria-label="Promotion ideas"><span class="meta">Ideas</span>
+              <button type="button" class="chipbtn" data-pidea="WELCOME10|flat|10|repairs|Your first repair: $10 off labor">First repair $10 off</button>
+              <button type="button" class="chipbtn" data-pidea="FRIEND|pct|20|repairs|Bring a friend: 20% off labor for you both">Refer a friend 20%</button>
+              <button type="button" class="chipbtn" data-pidea="FINALS|flat|5|repairs|Finals week: $5 off any repair">Finals week $5</button>
+              <button type="button" class="chipbtn" data-pidea="STAFF|pct|25|repairs|Teachers and staff: 25% off labor">Teachers and staff 25%</button>
+              <button type="button" class="chipbtn" data-pidea="BACK2SCHOOL|pct|10|laptops|Back to school: 10% off laptops">Back to school laptops 10%</button>
+              <button type="button" class="chipbtn" data-pidea="BUNDLE|flat|15|both|$15 off a laptop or repair">Any order $15</button>
+            </div>
+            <div class="promo-list" id="promoList"></div>
+            <button type="button" class="btn btn-ghost btn-sm" id="promoAdd" style="justify-self:start"><span aria-hidden="true">+</span> Add a promotion</button></div>
+          <div class="sblock"><h4>Repair labor</h4><p class="note">What the quote buttons fill in. The site's prices update to match.</p><div class="sgrid">
+            <div class="field"><label for="s-fee-base">Base fee (most repairs)</label><input id="s-fee-base" type="number" step="1" min="0" max="500"></div>
+            <div class="field"><label for="s-fee-hard">Hard repair</label><input id="s-fee-hard" type="number" step="1" min="0" max="500"></div>
+            <div class="field"><label for="s-fee-major">Major repair or rebuild</label><input id="s-fee-major" type="number" step="1" min="0" max="500"></div></div></div>
           <div class="sblock"><h4>Repair prices</h4><p class="note">Leave blank to show "Free quote".</p><div id="repairPriceFields" style="display:grid;gap:4px"></div></div>
           <div class="sblock"><h4>Online payments</h4>
             <div class="paystat" id="payStat"></div>
@@ -597,7 +614,7 @@
       <i class="reg reg-tl" aria-hidden="true"></i><i class="reg reg-tr" aria-hidden="true"></i><i class="reg reg-bl" aria-hidden="true"></i><i class="reg reg-br" aria-hidden="true"></i>
       <div class="sh-cell sh-about">
         <a class="sh-logo" href="#top"><svg class="mark" aria-hidden="true"><use href="#i-aperture"/></svg><b>Paradosis</b></a>
-        <p data-noshop>Phone, tablet, and laptop repair for Fort Wayne students. The part at cost, plus a $40 base fee.</p><p data-shop>Refurbished student laptops, plus phone, tablet, and laptop repair, for Fort Wayne students.</p>
+        <p data-noshop>Phone, tablet, and laptop repair for Fort Wayne students. The part at cost, plus a <span data-fee="base">$50</span> base fee.</p><p data-shop>Refurbished student laptops, plus phone, tablet, and laptop repair, for Fort Wayne students.</p>
         <div class="foot-contact">
           <a class="fc-row contact-line" href="mailto:developer@farostechnologiesinc.com"><svg aria-hidden="true"><use href="#i-mail"/></svg><span>developer@farostechnologiesinc.com</span></a>
           <a class="fc-row contact-line tnum" href="tel:+12604949344"><svg aria-hidden="true"><use href="#i-phone"/></svg><span>260-494-9344</span></a>
@@ -678,6 +695,7 @@
   </form>
 </aside>
 <datalist id="ql-part"><option value="Screen assembly"><option value="Battery"><option value="Charging port"><option value="Keyboard"><option value="Trackpad"><option value="Hinge"><option value="Back glass"><option value="Camera"><option value="Speaker"><option value="Adhesive kit"></datalist>
+<datalist id="ql-discount"><option value="Returning customer"><option value="Bought from Paradosis"><option value="Teacher or staff"><option value="Took longer than quoted"><option value="Goodwill"></datalist>
 <datalist id="ql-fee"><option value="Labor"><option value="Diagnostic"><option value="Rush, same day"><option value="Data backup"><option value="Shipping"><option value="Cleaning"></datalist>
 <div class="toast" id="toast" role="status" aria-live="polite"></div>
 
@@ -688,6 +706,6 @@
 <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-app-compat.js"></script>
 <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-auth-compat.js"></script>
 <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-database-compat.js"></script>
-<script src="assets/js/paradosis.js?v=20261202q"></script>
+<script src="assets/js/paradosis.js?v=20261202r"></script>
 </body>
 </html>
