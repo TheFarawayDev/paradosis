@@ -116,13 +116,13 @@ const ADDON_IDS = Object.fromEntries(Object.entries(LAPTOP_ADDONS).map(([k, v]) 
 const KIT = ["case", "charger", "protector"];
 const UNTAXED_ADDONS = ["setup"];   // a separately stated service, no goods
 const r2 = n => Math.round(n * 100) / 100;
-async function dueOrder(env, code) {
+async function dueOrder(env, code, staff) {
   if (typeof code !== "string" || !ORDER.test(code)) throw new Error("That order code isn't valid.");
   const tr = await db(env, `track/${code}`);
   if (!tr || tr.kind !== "order" || !tr.uid) throw new Error("We couldn't find that order.");
   const o = await db(env, `orders/${tr.uid}`);
   if (!o || o.number !== code) throw new Error("We couldn't find that order.");
-  if (o.pay !== "online") throw new Error("This order is paid in cash at hand-off.");
+  if (o.pay !== "online" && !staff) throw new Error("This order is paid in cash at hand-off.");
   if (o.paid) throw new Error("This order is already paid.");
   if (!["new", "prep"].includes(o.status)) throw new Error("Nothing is due on this order.");
   const items = Array.isArray(o.items) ? o.items : Object.values(o.items || {});
@@ -152,6 +152,7 @@ async function dueOrder(env, code) {
   const rate = env.SALES_TAX_RATE !== undefined ? Number(env.SALES_TAX_RATE) : 0.07;
   const tax = Math.round((sub ? taxable - off * taxable / sub : 0) * rate * 100) / 100;
   const worked = r2(sub - off + tax), saved = r2(Number(o.total) || 0);
+  if (staff && o.status === "new" && (!known || Math.abs(worked - saved) > 0.01)) throw new Error(`This order's saved total (${saved.toFixed(2)}) doesn't match the store's prices (${worked.toFixed(2)}). Check it, then mark it "Being prepared" to invoice the saved total.`);
   if (o.status === "new" && o.tax === undefined && known && Math.abs(r2(sub - off) - saved) <= 0.01)
     throw new Error("This order was placed before sales tax was added to checkout. Cancel it and place it again to pay online, or pay in cash.");
   if (o.status === "new" && (!known || Math.abs(worked - saved) > 0.01))
@@ -173,6 +174,15 @@ function spread(ls, cut) {
   return ls;
 }
 const foldDiscounts = (lines, off) => spread(lines, cents(off)).filter(l => l.amount > 0);
+/* An order's lines for Stripe. Without Stripe Tax, the tax line is whatever's left of the saved total,
+   so the charge matches the site to the cent. */
+function orderLines(env, d) {
+  if (autoTax(env)) return d.lines;
+  const rest = d.totalCents - d.lines.reduce((a, l) => a + l.amount, 0);
+  if (rest < 0) throw new Error("The price changed. We'll check your order and message you, then you can pay.");
+  const rate = env.SALES_TAX_RATE !== undefined ? Number(env.SALES_TAX_RATE) : 0.07;
+  return rest > 0 ? d.lines.concat([{ kind: "tax", name: `Indiana sales tax (${+(rate * 100).toFixed(2)}%)`, amount: rest }]) : d.lines;
+}
 /* Return shipping for mailed repairs */
 async function isMailed(env, tr) {
   if (tr.drop) return tr.drop === "mail";
@@ -331,12 +341,7 @@ async function handle(req, env) {
         if (stage === "order") {
           const d = await dueOrder(env, code);
           const email = /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(String(d.o.contact || "").trim()) ? String(d.o.contact).trim() : undefined;
-          let ls = d.lines;
-          if (!autoTax(env)) {   // the tax line is whatever's left of the saved total, so the charge matches the site to the cent
-            const rest = d.totalCents - ls.reduce((a, l) => a + l.amount, 0);
-            if (rest < 0) throw new Error("The price changed. We'll check your order and message you, then you can pay.");
-            if (rest > 0) ls = ls.concat([{ kind: "tax", name: `Indiana sales tax (${+((env.SALES_TAX_RATE !== undefined ? Number(env.SALES_TAX_RATE) : 0.07) * 100).toFixed(2)}%)`, amount: rest }]);
-          }
+          const ls = orderLines(env, d);
           const s = await stripe(env, "POST", "/v1/checkout/sessions", {
             mode: "payment", ui_mode: "elements", customer_email: email,
             return_url: `${SITE_URL(env)}/?checkout={CHECKOUT_SESSION_ID}#track`,
@@ -375,7 +380,23 @@ async function handle(req, env) {
       }
       if (url.pathname === "/invoice" && req.method === "POST") {
         if (!(await isStaff(env, req))) return reply(401, { error: "Staff sign-in required." });
-        const { code, stage, email, name } = await req.json();
+        const { code, stage, email, name, send } = await req.json();
+        const sendIt = send !== false;
+        if (stage === "order") {
+          const d = await dueOrder(env, code, true);
+          const mail = /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email || "") ? email.trim() : "";
+          let cust = mail ? (await stripe(env, "GET", `/v1/customers?limit=1&email=${encodeURIComponent(mail)}`)).data[0] : null;
+          if (!cust) cust = await stripe(env, "POST", "/v1/customers", { email: mail || undefined, name: String(name || d.o.name || "").slice(0, 80) || undefined, metadata: { source: "paradosis" } });
+          const inv = await stripe(env, "POST", "/v1/invoices", {
+            customer: cust.id, collection_method: "send_invoice", days_until_due: 3, pending_invoice_items_behavior: "exclude",
+            description: `Paradosis laptop order ${code}`, automatic_tax: autoTax(env) ? { enabled: "true" } : undefined, metadata: { code, stage }
+          });
+          for (const l of orderLines(env, d)) await stripe(env, "POST", "/v1/invoiceitems", { customer: cust.id, invoice: inv.id, currency: "usd", amount: l.amount,
+            description: l.name, tax_code: taxCode(env, l.kind), tax_behavior: autoTax(env) ? "exclusive" : undefined });
+          let fin = await stripe(env, "POST", `/v1/invoices/${inv.id}/finalize`, {});
+          if (mail && sendIt) fin = await stripe(env, "POST", `/v1/invoices/${inv.id}/send`, {});
+          return reply(200, { id: fin.id, url: fin.hosted_invoice_url, emailed: !!mail && sendIt, amount: (fin.amount_due || 0) / 100 });
+        }
         const d = await due(env, code, stage);
         const mail = /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email || "") ? email.trim() : "";
         let cust = mail ? (await stripe(env, "GET", `/v1/customers?limit=1&email=${encodeURIComponent(mail)}`)).data[0] : null;
@@ -389,8 +410,8 @@ async function handle(req, env) {
         for (const l of withTax(env, d.lines)) await stripe(env, "POST", "/v1/invoiceitems", { customer: cust.id, invoice: inv.id, currency: "usd", amount: l.amount,
           description: l.name, tax_code: taxCode(env, l.kind), tax_behavior: autoTax(env) ? "exclusive" : undefined });
         let fin = await stripe(env, "POST", `/v1/invoices/${inv.id}/finalize`, {});
-        if (mail) fin = await stripe(env, "POST", `/v1/invoices/${inv.id}/send`, {});
-        return reply(200, { id: fin.id, url: fin.hosted_invoice_url, emailed: !!mail, amount: (fin.amount_due || 0) / 100 });
+        if (mail && sendIt) fin = await stripe(env, "POST", `/v1/invoices/${inv.id}/send`, {});
+        return reply(200, { id: fin.id, url: fin.hosted_invoice_url, emailed: !!mail && sendIt, amount: (fin.amount_due || 0) / 100 });
       }
       return reply(404, { error: "Not found." });
     } catch (e) {

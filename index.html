@@ -9,7 +9,7 @@
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='-60 -60 120 120'%3E%3Crect x='-60' y='-60' width='120' height='120' rx='18' fill='%23152a3f'/%3E%3Cg fill='none' stroke='%23ece7db' stroke-width='6' stroke-linecap='round'%3E%3Ccircle r='46'/%3E%3Cpath d='M0.00 -12.00L45.91 2.92 M7.05 -9.71L35.43 29.34 M11.41 -3.71L11.41 44.56 M11.41 3.71L-16.96 42.76 M7.05 9.71L-38.85 24.62 M0.00 12.00L-45.91 -2.92 M-7.05 9.71L-35.43 -29.34 M-11.41 3.71L-11.41 -44.56 M-11.41 -3.71L16.96 -42.76 M-7.05 -9.71L38.85 -24.62'/%3E%3C/g%3E%3C/svg%3E">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Archivo:wdth,wght@62..125,400..900&family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:wght@400;500;600&display=swap">
-<link rel="stylesheet" href="assets/css/paradosis.css?v=20261202d">
+<link rel="stylesheet" href="assets/css/paradosis.css?v=20261202e">
 </head>
 <body>
 <svg width="0" height="0" style="position:absolute" aria-hidden="true">
@@ -433,9 +433,9 @@
       </div>
       <div class="kpis" id="kpis"></div>
       <div class="seg otabs-bar" role="group" aria-label="Back office views">
-        <button type="button" data-otab="orders" aria-pressed="true">Orders</button>
-        <button type="button" data-otab="repairs" aria-pressed="false">Repairs</button>
-        <button type="button" data-otab="stock" aria-pressed="false">Stock list</button>
+        <button type="button" data-otab="orders" aria-pressed="true">Orders<span class="tcount" data-tcount="orders"></span></button>
+        <button type="button" data-otab="repairs" aria-pressed="false">Repairs<span class="tcount" data-tcount="repairs"></span></button>
+        <button type="button" data-otab="stock" aria-pressed="false">Stock list<span class="tcount" data-tcount="stock"></span></button>
         <button type="button" data-otab="tools" aria-pressed="false">Tools</button>
         <button type="button" data-otab="settings" aria-pressed="false">Settings</button>
       </div>
@@ -470,15 +470,15 @@
             <div class="field sf-wide"><label for="st-name">Item</label><input id="st-name" placeholder="e.g. Dell 3100 2-in-1, Grade A"></div>
             <div class="field"><label for="st-cat">Category</label><select id="st-cat"></select></div>
             <div class="field" id="st-model-wrap"><label for="st-model">Store model</label><select id="st-model"><option value="">Not a store laptop</option></select></div>
-            <div class="field"><label for="st-fits">Fits</label><input id="st-fits" placeholder="e.g. iPhone 13"></div>
+            <div class="field sf-wide"><label for="st-fits">Fits</label><input id="st-fits" placeholder="e.g. iPhone 13"></div>
+            <div class="field sf-wide"><label for="st-where">Where</label><input id="st-where" placeholder="e.g. Bin A3"></div>
             <div class="field"><label for="st-qty">Qty</label><input id="st-qty" type="number" min="0" step="1" value="1"></div>
             <div class="field"><label for="st-low">Low at</label><input id="st-low" type="number" min="0" step="1" value="1"></div>
             <div class="field"><label for="st-cost">Cost each ($)</label><input id="st-cost" type="number" min="0" step="0.01" placeholder="0.00"></div>
-            <div class="field"><label for="st-where">Where</label><input id="st-where" placeholder="e.g. Bin A3"></div>
+            <div class="field sf-go"><button class="btn btn-bone" type="submit">Add item</button></div>
           </div>
           <p class="err" id="stockErr" hidden></p>
-          <div class="row"><button class="btn btn-bone" type="submit">Add item</button><button class="btn btn-ghost" type="button" id="syncStock">Update store stock from list</button></div>
-          <p class="note">"Update store stock" counts your store laptops by model and sets the In stock / Sold out labels on the Laptops page.</p>
+          <div class="stock-sync"><button class="btn btn-ghost btn-sm" type="button" id="syncStock">Update store stock from list</button><p class="note">Counts your store laptops by model and sets the In stock / Sold out labels on the Laptops page.</p></div>
         </form>
         <div class="stock-tools"><div class="field"><label for="st-filter">Show</label><select id="st-filter"><option value="">Everything</option><option value="low">Low or out</option></select></div><div class="field" style="flex:1"><label for="st-search">Search</label><input id="st-search" placeholder="Name, fits, or where"></div></div>
         <div class="otable"><table class="rtable">
@@ -504,16 +504,16 @@
             <div class="sgrid"><div class="field"><label for="s-kit">Backpack kit savings ($)</label><input id="s-kit" type="number" step="0.01" min="0"><span class="note">Taken off when case, charger, and protector are all added.</span></div></div></div>
           <div class="sblock"><h4>Promo codes</h4><div class="field"><label for="s-promos">One per line: CODE | 10% or CODE | $15</label><textarea id="s-promos" rows="3" placeholder="WELCOME10 | 10%"></textarea></div></div>
           <div class="sblock"><h4>Repair prices</h4><p class="note">Leave blank to show "Free quote".</p><div id="repairPriceFields" style="display:grid;gap:4px"></div></div>
-          <div class="sblock"><h4>Payment handles</h4><p class="note">Shown to people who pay ahead. Leave blank and the site says you'll send a request.</p>
-            <div class="sgrid">
-                            <div class="field" hidden><label for="s-cashapp">Cash App</label><input id="s-cashapp" placeholder="$cashtag"></div>
-              <div class="field" hidden><label for="s-paypal">PayPal</label><input id="s-paypal" placeholder="email or paypal.me name"></div>
-            </div></div>
+          <div class="sblock"><h4>Online payments</h4>
+            <div class="paystat" id="payStat"></div>
+            <div hidden><input id="s-cashapp"><input id="s-paypal"></div></div>
           <div class="sblock"><h4>Scheduling and contact</h4>
             <div class="row2">
               <div class="field"><label for="s-slots">Commons times (one per line)</label><textarea id="s-slots" rows="4"></textarea></div>
-              <div class="field"><label for="s-site">Store web address (used in messages)</label><input id="s-site" placeholder="https://fti-tools.web.app/PARADOSIS/"></div>
-              <div class="field"><label for="s-contact">Store contact shown to students</label><input id="s-contact" placeholder="Email or phone"><span class="note">Shown in the footer and on orders that couldn't be sent online.</span></div>
+              <div class="sstack">
+                <div class="field"><label for="s-site">Store web address (used in messages)</label><input id="s-site" placeholder="https://paradosis.farostechnologiesinc.com/"></div>
+                <div class="field"><label for="s-contact">Store contact shown to students</label><input id="s-contact" placeholder="Email or phone"><span class="note">Shown in the footer and on orders that couldn't be sent online.</span></div>
+              </div>
             </div>
             <div class="row2">
               <div class="field"><label for="s-min">Earliest delivery (days after order)</label><input id="s-min" type="number" min="0" max="14"></div>
@@ -569,6 +569,24 @@
     <p class="note">Edit anything before sending. Email and text links open your own mail or messaging app. If one doesn't open, copy the message and paste it.</p>
   </div>
 </aside>
+<aside class="drawer" id="invDrawer" aria-label="Card invoice" aria-hidden="true">
+  <div class="d-head"><h2>Card invoice</h2><button class="close" id="closeInv" type="button" aria-label="Close card invoice">×</button></div>
+  <form class="d-body" id="invForm" novalidate>
+    <div class="inv-sum" id="invSum"></div>
+    <p class="note">Stripe makes a secure invoice the customer can pay by card, Apple Pay, or Google Pay. It marks the order or repair paid on its own when it goes through.</p>
+    <div class="field"><label for="invEmail">Customer email</label><input id="invEmail" type="email" autocomplete="off" placeholder="name@example.com"><span class="note" id="invEmailNote"></span></div>
+    <div class="field"><label for="invName">Name on the invoice</label><input id="invName" autocomplete="off" maxlength="80"></div>
+    <label class="check" for="invSend"><input type="checkbox" id="invSend" checked> Email it to them from Stripe</label>
+    <p class="err" id="invErr" hidden></p>
+    <div class="inv-acts"><button class="btn btn-bone" type="submit" id="invGo">Create invoice</button><button class="btn btn-ghost" type="button" id="invCancel">Cancel</button></div>
+    <div class="inv-out" id="invOut" hidden>
+      <span class="meta">Payment link</span>
+      <div class="inv-link"><input id="invUrl" readonly aria-label="Invoice link"><button class="btn btn-ghost btn-sm" type="button" id="invCopy">Copy</button></div>
+      <p class="note" id="invOutNote"></p>
+      <a class="btn btn-ghost btn-sm" id="invOpen" href="#" target="_blank" rel="noopener">Open invoice ↗</a>
+    </div>
+  </form>
+</aside>
 <datalist id="ql-part"><option value="Screen assembly"><option value="Battery"><option value="Charging port"><option value="Keyboard"><option value="Trackpad"><option value="Hinge"><option value="Back glass"><option value="Camera"><option value="Speaker"><option value="Adhesive kit"></datalist>
 <datalist id="ql-fee"><option value="Labor"><option value="Diagnostic"><option value="Rush, same day"><option value="Data backup"><option value="Shipping"><option value="Cleaning"></datalist>
 <div class="toast" id="toast" role="status" aria-live="polite"></div>
@@ -580,6 +598,6 @@
 <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-app-compat.js"></script>
 <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-auth-compat.js"></script>
 <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-database-compat.js"></script>
-<script src="assets/js/paradosis.js?v=20261202d"></script>
+<script src="assets/js/paradosis.js?v=20261202e"></script>
 </body>
 </html>
