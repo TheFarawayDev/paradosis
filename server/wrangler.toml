@@ -1,7 +1,7 @@
 # Cloudflare Worker for Paradosis payments (Stripe). Deploy with: npx wrangler deploy
 # Secrets are NOT in this file. setup.sh asks for them and stores them encrypted with
 # `wrangler secret put` (STRIPE_SECRET_KEY, STRIPE_WEBHOOK_SECRET, FIREBASE_DB_SECRET).
-name = "paradosis-pay"
+name = "paradosis-stripe"
 main = "stripe-worker.js"
 compatibility_date = "2025-06-01"
 
