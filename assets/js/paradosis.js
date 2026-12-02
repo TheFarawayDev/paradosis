@@ -209,10 +209,30 @@ function planBase(kind, r){
 const planOK = (kind, r) => !!r && !planRows(r.plan) && planBase(kind, r) >= PLAN_MIN && (kind === "order" ? ["new","prep"].includes(r.status) : ["quoted","approved","repairing","ready"].includes(r.status));
 const planDue = r => { const x = planNext(r && r.plan); return x ? { stage:"plan", idx:x.i, amount:x.amount, n:planRows(r.plan).length, date:x.date, label:`Payment ${x.i + 1} of ${planRows(r.plan).length}`, what:"this plan payment" } : null; };
 const isHeld = r => !!r && r.status === "ready" && (planRows(r.plan) ? !planRows(r.plan)[0].paid : !!repairDue(r));
+function planSummary(p){
+  const rows = planRows(p); if(!rows) return null;
+  const total = r2(rows.reduce((t, x) => t + x.amount, 0)), paid = r2(rows.filter(x => x.paid).reduce((t, x) => t + x.amount, 0));
+  const next = rows.find(x => !x.paid), today = ymd(new Date());
+  return { rows, total, paid, left: r2(total - paid), count: rows.filter(x => x.paid).length, n: rows.length, next, late: !!(next && next.date && next.date < today), pct: total ? Math.round(paid / total * 100) : 0 };
+}
+function planTrackHTML(p){
+  const s = planSummary(p); if(!s) return "";
+  return `<div class="pltrack ${s.next ? "" : "done"}">
+    <div class="plt-top"><div><span class="meta">Plan progress</span><b class="tnum">${money(s.paid)} <small>of ${money(s.total)} paid</small></b></div>
+      <div class="plt-count"><b class="tnum">${s.count}<small>/${s.n}</small></b><span>payments</span></div></div>
+    <div class="plt-bar" role="progressbar" aria-valuemin="0" aria-valuemax="${s.n}" aria-valuenow="${s.count}" aria-label="${s.count} of ${s.n} payments made">${s.rows.map(x => `<i class="${x.paid ? "on" : s.next && s.next.i === x.i ? "next" : ""}"></i>`).join("")}</div>
+    <div class="plt-foot">${s.next ? `<span>Next: <b class="tnum">${money(s.next.amount)}</b> ${s.next.date ? `${s.late ? "was due" : "due"} <b>${esc(fmtDate(parseYmd(s.next.date)))}</b>` : ""}</span><span class="tnum">${money(s.left)} left</span>` : `<span><b>Paid in full.</b> Thanks!</span><span class="tnum">${money(s.total)}</span>`}</div>
+  </div>`;
+}
+function planCellHTML(t){
+  const s = planSummary(t && t.plan); if(!s) return "";
+  return `<div class="tr-plancell"><span class="meta">Payment plan</span><b class="tnum">${s.next ? `${s.count} of ${s.n} paid` : "Paid in full"}</b><small>${s.next ? `Next ${money(s.next.amount)}${s.next.date ? `, ${s.late ? "was due" : "due"} ${esc(fmtDate(parseYmd(s.next.date)))}` : ""}` : money(s.total)}</small><button class="linkbtn" type="button" data-goplan>See schedule ↓</button></div>`;
+}
+document.addEventListener("click", e => { if(e.target.closest("[data-goplan]")){ const el = document.querySelector(".pltrack"); el && el.scrollIntoView({ behavior: reduceMotion ? "auto" : "smooth", block:"center" }); } });
 function planSchedHTML(p, live){
   const rows = planRows(p); if(!rows) return "";
   const next = rows.find(x => !x.paid), today = ymd(new Date());
-  return `<div class="plansched"><div class="pls-head"><span class="meta">Payment plan · ${rows.length} payments</span><span class="pls-tag">0% interest · no fees</span></div>
+  return `${planTrackHTML(p)}<div class="plansched"><div class="pls-head"><span class="meta">Schedule · ${rows.length} payments</span><span class="pls-tag">0% interest · no fees</span></div>
     <ol>${rows.map(x => { const late = !x.paid && x.date && x.date < today, isNext = live && next && next.i === x.i;
       return `<li class="${x.paid ? "done" : isNext ? "due" : ""}"><span class="pls-n tnum">${x.i + 1}</span><span class="pls-d">${x.date ? esc(fmtDate(parseYmd(x.date))) : "—"}${x.i === 0 ? "<small>Starts the plan</small>" : ""}</span><b class="tnum">${money(x.amount)}</b>${x.paid ? stamp("Paid", "good", "sm") : isNext ? stamp(late ? "Past due" : x.i === 0 ? "Due now" : "Up next", late ? "bad" : "warn", "sm") : `<span class="ps-wait">Upcoming</span>`}</li>`; }).join("")}</ol>
     <div class="pls-foot"><span>Total of payments</span><b class="tnum">${money(rows.reduce((t, x) => t + x.amount, 0))}</b></div></div>`;
@@ -1832,6 +1852,7 @@ function renderTrack(code, t, press){
       <div class="tr-cells">
         <div><span class="meta">${t.rescheduled ? "New target" : "Target"}</span><b>${when}</b>${soon ? `<small>${esc(soon)}</small>` : ""}</div>
         <div><span class="meta">Delivery</span><b>${esc(METHODS[t.method]?.name || "—")}</b></div>
+        ${planCellHTML(t)}
         <div><span class="meta">Total</span><b class="tnum">${money(t.total)}</b><small>${t.paid ? "Paid" : planRows(t.plan) ? "On a payment plan" : t.pay === "online" ? "Due online" : "Cash at hand-off"}</small></div>
         <div><span class="meta">Last update</span><b>${esc(fmtStamp(t.updatedAt))}</b></div>
       </div>
@@ -1853,6 +1874,7 @@ function renderTrack(code, t, press){
       <div class="tr-cells">
         <div><span class="meta">Price</span><b class="tnum">${quoteLabel(t) ? esc(quoteLabel(t)) : "Pending"}</b>${quoteLabel(t) ? "" : "<small>Posted after we look at it</small>"}</div>
         <div><span class="meta">Your answer</span><b>${t.decision === "approved" ? "Approved" : t.decision === "declined" ? "Declined" : quoteLabel(t) ? "Waiting on you" : "—"}</b></div>
+        ${planCellHTML(t)}
         <div><span class="meta">Last update</span><b>${esc(fmtStamp(t.updatedAt))}</b></div>
       </div>
       ${isHeld(t) ? `<p class="tr-hold"><b>Held for payment.</b> It's fixed and waiting. We'll hand it back once the balance is paid.</p>` : ""}
@@ -1991,7 +2013,7 @@ function renderMyCodes(){
   box.querySelectorAll("[data-forget]").forEach(b => b.onclick = () => forgetCode(b.dataset.forget));
   if(db) list.forEach(x => {
     if(codeStatus[x.code] !== undefined) return; codeStatus[x.code] = "";
-    db.doc("track/" + x.code).get().then(sn => { if(!sn.exists) return; codeStatus[x.code] = statusName(sn.data()); const el = box.querySelector(`[data-mcst="${x.code}"]`); if(el) el.textContent = codeStatus[x.code]; }).catch(() => {});
+    db.doc("track/" + x.code).get().then(sn => { if(!sn.exists) return; const td = sn.data(), ps = planSummary(td.plan); codeStatus[x.code] = statusName(td) + (ps ? (ps.next ? ` · Plan ${ps.count}/${ps.n} paid` : " · Plan paid") : ""); const el = box.querySelector(`[data-mcst="${x.code}"]`); if(el) el.textContent = codeStatus[x.code]; }).catch(() => {});
   });
 }
 /* ================= pages ================= */
