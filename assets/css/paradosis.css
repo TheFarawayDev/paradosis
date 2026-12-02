@@ -1957,3 +1957,66 @@ button.kpi:hover{background:rgba(255,255,255,.45)!important}
 .qview.qv2 .qv-name{min-width:0;overflow-wrap:anywhere;white-space:normal}
 @media (max-width:520px){.qview.qv2 li{grid-template-columns:24px minmax(0,1fr) auto!important}.qview.qv2 .qv-lead{display:none}.qv-gh{flex-direction:column;gap:2px}}
 .qview.qv2 .qv-n{display:block!important}
+
+/* =====================================================================
+   BLOCK SYSTEM (2026-12-02): every block is one slab. Same radius, border,
+   shadow, padding, and gap; dividers inside tiled blocks are 1px gaps, so
+   every hairline matches and corners stay clean.
+   ===================================================================== */
+:root{--blk-rad:8px;--blk-pad:24px;--blk-gap:16px;--blk-line:rgba(20,48,74,.14)}
+@media (max-width:640px){:root{--blk-pad:18px;--blk-gap:12px}}
+.panel,.card,.compare,.otable,.banner,.pricebar,.pol-doc,.pol-nav,.plinth,.sheet,.lane,.faq,.pricebox,.lock .panel,
+.tiles,.guarantee,.flow,.lineup,.duo,.desk,.track-grid,.kpis,.stock-sum{border-radius:var(--blk-rad)!important;border:1px solid var(--blk-line)!important}
+.panel{padding:var(--blk-pad)}
+/* tiled blocks: hairline gaps instead of cell borders */
+.tiles,.guarantee,.flow,.lineup,.duo,.desk,.track-grid,.kpis,.stock-sum{gap:1px!important;background:var(--blk-line)!important;overflow:hidden;box-shadow:var(--lift)!important}
+.tiles>*,.guarantee>*,.flow>*,.lineup>*,.duo>*,.desk>*,.track-grid>*,.kpis>*,.stock-sum>*{background:var(--sheet-1)!important;border:0!important;margin:0!important;border-radius:0!important;box-shadow:none!important}
+.kpis>.kpi.warn{box-shadow:inset 0 3px 0 var(--warn)!important}.kpis>.kpi.good{box-shadow:inset 0 3px 0 var(--good)!important}
+button.kpi:hover{background:#eef4fb!important}
+a.tile:hover,.tile:hover{background:#eef4fb!important}
+/* same inner padding everywhere */
+.tile,.guarantee>div,.flow>div,.flow>li,.kpis>.kpi,.stock-sum>*{padding:20px var(--blk-pad)!important}
+.duo>.panel,.desk>.panel,.track-grid>.panel{padding:var(--blk-pad)!important}
+/* even gaps between stacked blocks */
+.tiles+.guarantee,.lineup+.compare,.compare+.guarantee,.flow+.pricebar,.pricebar+.desk,.duo+.guarantee,.home-g,.tiles+.tiles,.flow+.panel,.pricebar+.panel{margin-top:var(--blk-gap)!important}
+.tiles{margin-top:var(--blk-gap)}
+/* same heading scale inside blocks */
+.tile h3,.panel>h3,.duo h3,.desk h3,.track-grid h3{font-size:19px!important;line-height:1.15}
+.guarantee b,.flow b{font-size:15px}
+.tile .meta,.panel>.meta,.guarantee .meta,.flow .meta{margin-bottom:2px}
+.tile p,.guarantee p,.flow p{font-size:14px;line-height:1.5}
+/* last cell fills the row when a 2-up grid has an odd count */
+@media (max-width:860px){.flow>:last-child:nth-child(odd){grid-column:1/-1}}
+
+/* ---------- header ---------- */
+.top .wrap{padding-block:0!important;min-height:68px}
+.brand{gap:10px}
+.brand-iris{width:26px!important;height:26px!important;stroke-width:6.5}
+.brand b{font-size:23px!important;letter-spacing:-.025em}
+.brand small{font-size:10.5px;padding-left:12px;margin-left:2px}
+.nav{gap:4px}
+.nav a{display:inline-flex;align-items:center;height:68px;padding:0 14px;font-size:12.5px!important;letter-spacing:.12em;color:var(--ink-soft);transition:color .15s,background .15s}
+.nav a:hover{color:var(--ink);background:rgba(20,48,74,.05)}
+.nav a[aria-current="page"]{color:var(--ink-strong)!important;box-shadow:inset 0 -3px 0 var(--ink)!important}
+.cart-btn{height:40px;margin-left:12px;padding:0 8px 0 16px!important;border-radius:6px!important;font-size:12.5px!important}
+.cart-count{min-width:24px;height:24px;display:inline-grid;place-items:center;border-radius:4px!important}
+@media (max-width:820px){
+  .top .wrap{min-height:58px}
+  .brand b{font-size:21px!important}
+  .brand-iris{width:24px!important;height:24px!important}
+  .cart-btn{height:38px;margin-left:0}
+  .subnav a{padding:13px 4px!important;font-size:11.5px!important}
+  .subnav a[aria-current="page"]{color:var(--ink-strong)!important;box-shadow:inset 0 -3px 0 var(--ink)!important}
+}
+@media (max-width:820px){.nav a{display:none!important}}
+@media (max-width:820px){.subnav{grid-template-columns:none!important;grid-auto-flow:column;grid-auto-columns:minmax(0,1fr)}}
+@media (max-width:640px){
+  .pb-math{display:grid!important;grid-template-columns:minmax(0,1fr) auto minmax(0,1fr);align-items:center;gap:8px;width:100%}
+  .pb-math .pb-op:nth-of-type(2){display:none}
+  .pb-math .pb-tot{grid-column:1/-1}
+  .pb-math .pb-term{margin:0}
+}
+@media (max-width:640px){.pb-math .pb-op:nth-of-type(2){display:grid!important;place-items:center}.pb-math>.pb-op:nth-child(4){display:none!important}.pb-math .pb-term{height:100%;align-content:center}}
+.tiles,.guarantee,.flow,.lineup,.duo,.desk,.track-grid,.kpis,.stock-sum{background:#c7d3e0!important}
+.kpis>.kpi{background:var(--sheet-1)!important}
+.kpis>button.kpi:hover{background:#eef4fb!important}
