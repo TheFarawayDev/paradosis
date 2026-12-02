@@ -560,6 +560,7 @@ let promoCode = store.get("paradosis-promo", "");
 const saveCart = () => store.set("paradosis-cart", cart);
 let view = "cart", lastOrder = null;
 let draft = store.get("paradosis-draft", {});
+const openAddons = new Set();
 const subtotal = () => r2(cart.reduce((s,i)=>s+itemPrice(i),0));
 /* Indiana sales tax on a laptop order: on the laptops and goods, not on "Setup and transfer" (a
    separately listed service). A promo comes off before tax. The payment server works this out the same way. */
@@ -585,33 +586,34 @@ function renderCart(){
     <div>${cart.map(i => { const m = model(i.id); return `
       <div class="line-item"><span class="li-name">${esc(m.name)}</span><span class="li-price tnum">${money(itemPrice(i))}</span>
       <span class="li-meta">${esc(m.os)} · charger included · ${money(price(m.id))}</span><button class="li-remove" type="button" data-rm="${i.key}">Remove</button>
-      <div class="addons"><p class="step-lbl" style="margin:0">Make it yours</p>
+      <details class="addons" data-addkey="${i.key}" ${validAddons(i).length || openAddons.has(i.key) || cart.length === 1 ? "open" : ""}><summary><span class="step-lbl">Make it yours</span><span class="ad-sum">${validAddons(i).length ? `${validAddons(i).length} added` : `${ADDONS.filter(a=>addonFits(a,m.id)).length} options`}</span></summary>
         ${ADDONS.filter(a=>addonFits(a,m.id)).map(a => `<label class="addon"><input type="checkbox" id="ad-${i.key}-${a.id}" data-addon="${i.key}" value="${a.id}" ${validAddons(i).includes(a.id)?"checked":""}><span><b>${esc(a.name)}</b> <span class="tnum">+${money(addonPrice(a.id))}</span><br><small>${esc(a.note)}</small></span></label>`).join("")}
         ${KIT.every(k => ADDONS.find(a=>a.id===k && addonFits(a,m.id))) && Number(settings.kitSave) > 0 ? `<p class="kit ${hasKit(i)?"on":""}">${hasKit(i) ? `Backpack kit applied: −${money(settings.kitSave)}` : `Add the case, charger, and protector together and save ${money(settings.kitSave)}.`}</p>` : ""}
-      </div></div>`; }).join("")}</div>
+      </details></div>`; }).join("")}</div>
+    <div class="sumcard"><p class="step-lbl">Order summary</p>
     <div class="promo"><div class="field" style="flex:1"><label for="f-promo">Promo code</label><input id="f-promo" value="${esc(promoCode)}" autocapitalize="characters" placeholder="Optional"></div><button class="btn btn-ghost btn-sm" type="button" id="applyPromo">Apply</button></div>
     ${promoCode && !findPromo(promoCode) ? `<p class="err">That code isn't valid.</p>` : ""}
     <div class="totals tnum"><div><span>Subtotal</span><span>${money(subtotal())}</span></div>
       ${promoOff(subtotal()) ? `<div class="c-good"><span>Promo ${esc(promoCode.toUpperCase())}</span><span>−${money(promoOff(subtotal()))}</span></div>` : ""}
       <div><span>Delivery</span><span>Included</span></div>
       <div><span>Sales tax <small>Indiana 7%</small></span><span>${money(salesTax())}</span></div>
-      <div class="grand"><span>Total</span><span>${money(total())}</span></div><div class="note"><span>Charged today</span><span>$0.00</span></div></div>
+      <div class="grand"><span>Total</span><span>${money(total())}</span></div><div class="note"><span>Charged today</span><span>$0.00</span></div></div></div>
     <form id="checkout" novalidate>
-      <p class="step-lbl">1 // Delivery</p>
+      <p class="step-lbl step-n"><span class="sn">1</span>Delivery</p>
       <div class="choices" role="radiogroup" aria-label="Delivery method">${Object.entries(METHODS).map(([k,v]) => `
         <label class="choice"><input type="radio" name="method" id="m-${k}" value="${k}" ${k===method?"checked":""}><svg aria-hidden="true"><use href="#${v.icon}"/></svg><b>${v.name}</b><small>${v.note}</small></label>`).join("")}</div>
       <div class="field" id="addrWrap"><label for="f-addr">Home address</label><input id="f-addr" name="addr" autocomplete="street-address"></div>
       <div class="field" id="lockerWrap"><label for="f-locker">Locker number and hallway</label><input id="f-locker" name="locker" placeholder="e.g. 1142, B hall"></div>
-      <div class="row2">
+      <div class="row2 dt-row">
         <div class="field"><label for="f-date" id="dateLbl">Preferred date</label><input id="f-date" name="date" type="date"></div>
         <div class="field" id="slotWrap"><label for="f-slot" id="slotLbl">Time</label><select id="f-slot" name="slot">${slotOptions(draft.slot)}</select></div>
       </div>
       <p class="note" id="dateNote"></p>
-      <p class="step-lbl">2 // Payment</p>
+      <p class="step-lbl step-n"><span class="sn">2</span>Payment</p>
       <div class="choices" role="radiogroup" aria-label="Payment method">${Object.entries(PAYS).map(([k,v]) => `
         <label class="choice"><input type="radio" name="pay" id="p-${k}" value="${k}" ${k===pay?"checked":""}><svg aria-hidden="true"><use href="#${v.icon}"/></svg><b>${v.name}</b><small>${v.note}</small></label>`).join("")}</div>
       <p class="note" id="payNote"></p>
-      <p class="step-lbl">3 // You</p>
+      <p class="step-lbl step-n"><span class="sn">3</span>You</p>
       <div class="row2">
         <div class="field"><label for="f-name">Full name</label><input id="f-name" name="name" autocomplete="name"></div>
         <div class="field"><label for="f-grade">Grade</label><select id="f-grade" name="grade"><option value="">Select</option><option>9th</option><option>10th</option><option>11th</option><option>12th</option><option>Parent / other</option></select></div>
@@ -624,10 +626,11 @@ function renderCart(){
         <label class="check" for="f-adult"><input type="checkbox" id="f-adult" name="adult"> <span>I'm 18 or older, or my parent or guardian agrees.</span></label>
       </div>
       <p class="err" id="formErr" hidden></p>
-      <button class="btn btn-bone" type="submit" id="placeBtn">Place order · ${money(total())}</button>
+      <div class="place-bar"><div class="pb-total"><span class="meta">Total</span><b class="tnum">${money(total())}</b></div><button class="btn btn-bone" type="submit" id="placeBtn">Place order</button></div>
       <p class="note">Placing an order doesn't charge you. You can cancel any time before delivery.</p>
     </form>`;
   body.querySelectorAll("[data-rm]").forEach(b => b.onclick = () => { cart = cart.filter(i=>i.key!==b.dataset.rm); saveCart(); renderCart(); });
+  body.querySelectorAll("[data-addkey]").forEach(d => d.addEventListener("toggle", () => { d.open ? openAddons.add(d.dataset.addkey) : openAddons.delete(d.dataset.addkey); }));
   body.querySelectorAll("[data-addon]").forEach(c => c.onchange = () => { const it = cart.find(x=>x.key===c.dataset.addon); if(!it) return; it.addons = (it.addons||[]).filter(a => a !== c.value); if(c.checked) it.addons.push(c.value); saveCart(); renderCart(); });
   $("#applyPromo").onclick = () => { promoCode = $("#f-promo").value.trim().toUpperCase(); store.set("paradosis-promo", promoCode); renderCart(); if(promoCode && findPromo(promoCode)) toast("Promo applied"); };
   const f = $("#checkout");
@@ -797,21 +800,22 @@ function dropStripeCheckout(){ if(stripeCheckout){ try { stripeCheckout.destroy 
 const STRIPE_LOOK = {
   theme: "night",
   variables: {
-    colorPrimary: "#ece7db", colorBackground: "#10202f", colorText: "#eaf2f8", colorTextSecondary: "#a9c1d5",
-    colorTextPlaceholder: "#7d99b2", colorDanger: "#f2b3a6", colorSuccess: "#9fd3b0", colorIconTab: "#a9c1d5", colorIconTabSelected: "#14273a",
-    fontFamily: "'IBM Plex Sans', system-ui, sans-serif", fontSizeBase: "15px", borderRadius: "0px", spacingUnit: "4px", focusBoxShadow: "0 0 0 1px #ece7db"
+    colorPrimary: "#5674ec", colorBackground: "#0e1324", colorText: "#e8ebf2", colorTextSecondary: "#a7afc2",
+    colorTextPlaceholder: "#6f7990", colorDanger: "#f2b3a6", colorSuccess: "#9fd3b0", colorIconTab: "#a7afc2", colorIconTabSelected: "#ffffff",
+    fontFamily: "'IBM Plex Sans', system-ui, sans-serif", fontSizeBase: "15px", borderRadius: "4px", spacingUnit: "4px",
+    focusBoxShadow: "0 0 0 3px rgba(59,91,219,.3)", focusOutline: "none"
   },
   rules: {
-    ".Input": { border: "1px solid #4d6a86", boxShadow: "none", backgroundColor: "#0d1b28" },
-    ".Input:focus": { borderColor: "#ece7db" },
+    ".Input": { border: "1px solid #2b3450", boxShadow: "none", backgroundColor: "#090d19" },
+    ".Input:focus": { borderColor: "#5674ec" },
     ".Input--invalid": { borderColor: "#f2b3a6" },
-    ".Label": { fontFamily: "'IBM Plex Mono', ui-monospace, monospace", fontSize: "11px", letterSpacing: "0.08em", textTransform: "uppercase", color: "#a9c1d5" },
-    ".Tab": { border: "1px solid #4d6a86", backgroundColor: "#10202f", boxShadow: "none" },
-    ".Tab:hover": { borderColor: "#a9c1d5" },
-    ".Tab--selected, .Tab--selected:hover": { backgroundColor: "#ece7db", borderColor: "#ece7db", color: "#14273a" },
+    ".Label": { fontFamily: "'IBM Plex Mono', ui-monospace, monospace", fontSize: "11px", letterSpacing: "0.08em", textTransform: "uppercase", color: "#a7afc2" },
+    ".Tab": { border: "1px solid #2b3450", backgroundColor: "#0e1324", boxShadow: "none" },
+    ".Tab:hover": { borderColor: "#5674ec" },
+    ".Tab--selected, .Tab--selected:hover": { backgroundColor: "#3b5bdb", borderColor: "#5674ec", color: "#ffffff" },
     ".TabLabel": { fontWeight: "600" },
-    ".AccordionItem": { border: "1px solid #4d6a86", boxShadow: "none" },
-    ".Block": { border: "1px solid #4d6a86", boxShadow: "none" }
+    ".AccordionItem": { border: "1px solid #2b3450", boxShadow: "none" },
+    ".Block": { border: "1px solid #2b3450", boxShadow: "none" }
   }
 };
 const STRIPE_FONTS = [{ cssSrc: "https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@500&family=IBM+Plex+Sans:wght@400;600&display=swap" }];
