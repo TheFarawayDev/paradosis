@@ -141,8 +141,8 @@ function normCode(v){
 const nowIso = () => new Date().toISOString();
 function trackOf(kind, r, uid){
   return kind === "order"
-    ? { kind:"order", uid, status:r.status, date:r.date || "", slot:r.slot || "", method:r.method || "", pay:r.pay || "", paid:!!r.paid, rescheduled:!!r.rescheduled, items:(r.items||[]).map(i => i.model), total:Number(r.total)||0, updatedAt:nowIso() }
-    : { kind:"repair", uid, status:r.status, model:r.model || "", issue:r.issue || "", quote:r.quote || "", lines:asLines(r.lines), decision:r.decision || "", depositPaid:!!r.depositPaid, balancePaid:!!r.balancePaid, updatedAt:nowIso() };
+    ? { kind:"order", uid, status:r.status, date:r.date || "", slot:r.slot || "", method:r.method || "", pay:r.pay || "", paid:!!r.paid, rescheduled:!!r.rescheduled, items:(r.items||[]).map(i => i.model), total:Number(r.total)||0, ...(planRows(r.plan) ? { plan:r.plan } : {}), updatedAt:nowIso() }
+    : { kind:"repair", uid, status:r.status, model:r.model || "", issue:r.issue || "", quote:r.quote || "", lines:asLines(r.lines), decision:r.decision || "", depositPaid:!!r.depositPaid, balancePaid:!!r.balancePaid, ...(planRows(r.plan) ? { plan:r.plan } : {}), updatedAt:nowIso() };
 }
 /* Itemized repair quotes: each line is an item (a part) or a fee. */
 const KIND = { part:"Item", fee:"Fee" };
@@ -155,11 +155,20 @@ const taxOn = items => Math.round(items * SALES_TAX.rate * 100) / 100;
 const quoteLabel = r => { const ls = asLines(r && r.lines); return ls.length ? money(linesTotal(ls) + taxOn(linesTotal(ls.filter(l => l.kind === "part")))) : ((r && r.quote) || ""); };
 function quoteViewHTML(r){
   const ls = asLines(r.lines);
-  if(!ls.length) return r.quote ? `<div class="qview"><div class="qv-total"><span>Price</span><b class="tnum">${esc(r.quote)}</b></div></div>` : "";
-  const sub = k => linesTotal(ls.filter(l => l.kind === k));
-  return `<div class="qview"><ul>${ls.map((l, i) => `<li><span class="qv-n tnum">${String(i + 1).padStart(2, "0")}</span><span class="qv-kind k-${l.kind}">${KIND[l.kind]}</span><span class="qv-name">${esc(l.name)}</span><span class="tnum qv-amt">${money(l.amount)}</span></li>`).join("")}</ul>
-    <div class="qv-sum"><span>Items <b class="tnum">${money(sub("part"))}</b></span><span>Fees <b class="tnum">${money(sub("fee"))}</b></span>${sub("part") ? `<span>Sales tax <small>7% on items</small> <b class="tnum">${money(taxOn(sub("part")))}</b></span>` : ""}</div>
-    <div class="qv-total"><span>Total</span><b class="tnum">${money(linesTotal(ls) + taxOn(sub("part")))}</b></div></div>`;
+  if(!ls.length) return r.quote ? `<div class="qview qv2"><div class="qv-grand"><span>Price</span><b class="tnum">${esc(r.quote)}</b></div></div>` : "";
+  const parts = ls.filter(l => l.kind === "part"), fees = ls.filter(l => l.kind === "fee"), pt = linesTotal(parts), ft = linesTotal(fees), tax = taxOn(pt);
+  let n = 0;
+  const row = l => `<li><span class="qv-n tnum">${String(++n).padStart(2, "0")}</span><span class="qv-name">${esc(l.name)}</span><span class="qv-lead" aria-hidden="true"></span><span class="tnum qv-amt">${money(l.amount)}</span></li>`;
+  const grp = (title, note, arr, tot) => arr.length ? `<div class="qv-grp"><div class="qv-gh"><span class="meta">${title}</span><small>${note}</small></div><ul>${arr.map(row).join("")}</ul><div class="qv-gt"><span>${title} subtotal</span><b class="tnum">${money(tot)}</b></div></div>` : "";
+  return `<div class="qview qv2">
+    ${grp("Parts", "At exactly what we paid. No markup.", parts, pt)}
+    ${grp("Labor and fees", "Not taxed.", fees, ft)}
+    <dl class="qv-tot">
+      ${parts.length ? `<div><dt>Parts</dt><dd class="tnum">${money(pt)}</dd></div>` : ""}
+      <div><dt>Labor and fees</dt><dd class="tnum">${money(ft)}</dd></div>
+      ${parts.length ? `<div><dt>Indiana sales tax <small>7% of ${money(pt)} in parts</small></dt><dd class="tnum">${money(tax)}</dd></div>` : ""}
+      <div class="qv-grand"><dt>Total</dt><dd class="tnum">${money(pt + ft + tax)}</dd></div>
+    </dl></div>`;
 }
 const POLICY_VERSION = "2026-12-02";
 function repairMoney(r){
@@ -170,14 +179,46 @@ function repairMoney(r){
    The device is held until the balance is paid. */
 function repairDue(r){
   if(!r) return null;
+  if(planRows(r.plan)) return ["approved","repairing","ready","returned"].includes(r.status) ? planDue(r) : null;
   const m = repairMoney(r);
   if(!m.lines.length || !["approved","repairing","ready"].includes(r.status)) return null;
   if(!r.depositPaid && m.fees > 0) return { stage:"deposit", amount:m.fees, label:"Down payment", what:"the fees" };
   if(r.status === "ready" && !r.balancePaid && m.items > 0) return { stage:"balance", amount:m.balance, label:"Balance", what:"the items plus sales tax" };
   return null;
 }
-const isHeld = r => !!r && r.status === "ready" && !!repairDue(r);
+/* Payment plans: 2 to 4 payments two weeks apart, no interest or fees. A customer asks for one with the
+   signed Payment Plan Agreement (PD-04); staff set it up, and each payment is made like any other. */
+const PLAN_VERSION = "2026-12-02", PLAN_EVERY = 14, PLAN_MIN = 50;
+function planRows(p){
+  if(!p || typeof p !== "object" || !(Number(p.n) >= 2)) return null;
+  return Array.from({ length: Math.min(4, Number(p.n)) }, (_, i) => ({ i, amount: Number(p["a" + i]) || 0, date: String(p["d" + i] || ""), paid: !!p["p" + i] }));
+}
+const planNext = p => (planRows(p) || []).find(x => !x.paid) || null;
+function splitPlan(total, n, start){
+  const c = Math.round(total * 100), base = Math.floor(c / n), rem = c - base * n, out = { n, total: r2(total), every: PLAN_EVERY, at: nowIso() };
+  for(let i = 0; i < n; i++){ out["a" + i] = (base + (i === 0 ? rem : 0)) / 100; out["d" + i] = ymd(addDays(start || new Date(), i * PLAN_EVERY)); out["p" + i] = false; }
+  return out;
+}
+/* What a plan would cover right now: everything still owed. */
+function planBase(kind, r){
+  if(!r) return 0;
+  if(kind === "order") return r.paid ? 0 : Number(r.total) || 0;
+  const m = repairMoney(r); if(!m.lines.length) return 0;
+  return r2((r.depositPaid ? 0 : m.fees) + (r.balancePaid ? 0 : m.balance));
+}
+const planOK = (kind, r) => !!r && !planRows(r.plan) && planBase(kind, r) >= PLAN_MIN && (kind === "order" ? ["new","prep"].includes(r.status) : ["quoted","approved","repairing","ready"].includes(r.status));
+const planDue = r => { const x = planNext(r && r.plan); return x ? { stage:"plan", idx:x.i, amount:x.amount, n:planRows(r.plan).length, date:x.date, label:`Payment ${x.i + 1} of ${planRows(r.plan).length}`, what:"this plan payment" } : null; };
+const isHeld = r => !!r && r.status === "ready" && (planRows(r.plan) ? !planRows(r.plan)[0].paid : !!repairDue(r));
+function planSchedHTML(p, live){
+  const rows = planRows(p); if(!rows) return "";
+  const next = rows.find(x => !x.paid), today = ymd(new Date());
+  return `<div class="plansched"><div class="pls-head"><span class="meta">Payment plan · ${rows.length} payments</span><span class="pls-tag">0% interest · no fees</span></div>
+    <ol>${rows.map(x => { const late = !x.paid && x.date && x.date < today, isNext = live && next && next.i === x.i;
+      return `<li class="${x.paid ? "done" : isNext ? "due" : ""}"><span class="pls-n tnum">${x.i + 1}</span><span class="pls-d">${x.date ? esc(fmtDate(parseYmd(x.date))) : "—"}${x.i === 0 ? "<small>Starts the plan</small>" : ""}</span><b class="tnum">${money(x.amount)}</b>${x.paid ? stamp("Paid", "good", "sm") : isNext ? stamp(late ? "Past due" : x.i === 0 ? "Due now" : "Up next", late ? "bad" : "warn", "sm") : `<span class="ps-wait">Upcoming</span>`}</li>`; }).join("")}</ol>
+    <div class="pls-foot"><span>Total of payments</span><b class="tnum">${money(rows.reduce((t, x) => t + x.amount, 0))}</b></div></div>`;
+}
 function paySteps(r){
+  if(planRows(r.plan)) return planSchedHTML(r.plan, ["approved","repairing","ready","returned"].includes(r.status));
   const m = repairMoney(r); if(!m.lines.length) return "";
   const depDone = r.depositPaid || m.fees === 0, balDone = r.balancePaid || m.items === 0, due = repairDue(r);
   const cell = (n, label, amt, sub, done, isDue, wait) => `<div class="ps ${done ? "done" : isDue ? "due" : ""}"><span class="meta">${n} · ${label}</span><b class="tnum">${money(amt)}</b><small>${sub}</small>${done ? stamp(amt ? "Paid" : "Nothing due", "good", "sm") : isDue ? stamp("Due now", "warn", "sm") : `<span class="ps-wait">${wait}</span>`}</div>`;
@@ -217,7 +258,7 @@ function adoptDecision(r, t, write){
   write({ status:t.status, decision:t.decision });
 }
 /* The public tracking record only ever gets these fields. Staff notes, intake, logs, and contact info stay private. */
-const TRACK_FIELDS = { repair:["status","model","issue","quote","lines","decision","depositPaid","balancePaid"], order:["status","date","slot","method","pay","paid","rescheduled","items","total"] };
+const TRACK_FIELDS = { repair:["status","model","issue","quote","lines","decision","depositPaid","balancePaid","plan"], order:["status","date","slot","method","pay","paid","rescheduled","items","total","plan"] };
 function syncTrack(code, patch, full){
   if(!db || !code) return Promise.resolve();
   const ref = db.doc("track/" + code);
@@ -233,7 +274,7 @@ function healTrack(kind, r){
   if(!db || !myId || !r || !r.tracked || !r.number || healed[r.number]) return;
   healed[r.number] = true;
   db.doc("track/" + r.number).get().then(s => {
-    if(!s.exists) return db.doc("track/" + r.number).set(trackOf(kind, r, myId));
+    if(!s.exists){ const t = trackOf(kind, r, myId); delete t.plan; return db.doc("track/" + r.number).set(t); }
     if(kind === "repair") adoptDecision(r, s.data(), p => db.doc("repairs/" + myId).update(p));
   }).catch(() => {});
 }
@@ -650,7 +691,7 @@ function renderCart(){
     $("#slotLbl").textContent = mth === "locker" && pv !== "online" ? "Meet us to pay at" : "Time";
     $("#slotWrap").hidden = mth === "mail" || (mth === "locker" && pv === "online");
     $("#payNote").textContent = mth === "mail" ? "Mailed orders are paid online before they ship." :
-      pv === "online" ? "After you place the order, pay online: card, Apple Pay, Google Pay, and more through Stripe." :
+      pv === "online" ? "After you place the order, pay online: card, Apple Pay, Google Pay, and more through Stripe. Want to split it? Choose Pay over time on the Track page: 2 to 4 payments, no interest." :
       mth === "locker" ? "For locker drops paid at hand-off, we meet you at the time you pick to collect payment, then leave it in your locker." :
       "You'll pay when we hand it to you, after you've checked it over.";
   };
@@ -854,7 +895,7 @@ async function renderCardStripe(el, o){
   try {
     const S = await loadStripeJs();
     stripeObj = stripeObj || S(STRIPE_CFG().publishableKey);
-    const sec = stripeApi("/checkout", { method:"POST", headers:{ "Content-Type":"application/json" }, body:JSON.stringify({ code:o.number, stage:o.kind === "repair" ? o.stage : "order" }) })
+    const sec = stripeApi("/checkout", { method:"POST", headers:{ "Content-Type":"application/json" }, body:JSON.stringify({ code:o.number, stage:o.stage === "plan" ? "plan" : o.kind === "repair" ? o.stage : "order" }) })
       .then(j => { info = j; return (secret = j.clientSecret); });
     sec.catch(() => {});   // handled below; stops a stray "uncaught" in the console
     const checkout = stripeCheckout = stripeObj.initCheckoutElementsSdk({ clientSecret: sec, elementsOptions: { appearance: STRIPE_LOOK, fonts: STRIPE_FONTS } });
@@ -1251,7 +1292,7 @@ function renderOrders(snap){
     <td>${(o.items||[]).map(i=>esc(i.model) + itemAddons(i).map(a=>`<div class="sub">+ ${esc(a)}</div>`).join("")).join("")}<div class="sub tnum">${money(o.total)}${o.promo ? ` · ${esc(o.promo)}` : ""}</div></td>
     <td>${esc(METHODS[o.method]?.name || "")}<div class="sub">${esc(o.method==="mail"?o.addr:o.method==="locker"?o.locker:"")}</div>${o.notes?`<div class="sub">“${esc(o.notes)}”</div>`:""}</td>
     <td><div class="when"><input type="date" id="od-${id}" data-odate="${id}" value="${esc(o.date)}" aria-label="Delivery date">${o.slot ? `<select id="os-${id}" data-oslot="${id}" aria-label="Time">${(settings.slots.includes(o.slot)?settings.slots:[o.slot,...settings.slots]).map(s=>`<option ${s===o.slot?"selected":""}>${esc(s)}</option>`).join("")}</select>` : ""}</div></td>
-    <td><div class="sub">${esc(PAYS[o.pay]?.name || (o.pay === "card" ? "Card" : ""))}</div>${Object.values(allPayments[o.id] || {}).filter(p => p.order === o.number).map(p => `<div class="sub c-good">${p.method === "paypal" ? "PayPal" : "Stripe"} ${esc(String(p.status).toLowerCase())} ${money(p.amount)}</div>`).join("")}${invLink(o) ? `<a class="sub inv-mini" href="${esc(o.invoiceUrl)}" target="_blank" rel="noopener">Invoice link ↗</a>` : ""}<select id="op-${id}" data-opaid="${id}" aria-label="Payment status"><option value="no" ${!o.paid?"selected":""}>Unpaid</option><option value="yes" ${o.paid?"selected":""}>Paid</option></select></td>
+    <td><div class="sub">${esc(PAYS[o.pay]?.name || (o.pay === "card" ? "Card" : ""))}</div>${Object.values(allPayments[o.id] || {}).filter(p => p.order === o.number).map(p => `<div class="sub c-good">${p.method === "paypal" ? "PayPal" : "Stripe"} ${esc(String(p.status).toLowerCase())} ${money(p.amount)}</div>`).join("")}${invLink(o) ? `<a class="sub inv-mini" href="${esc(o.invoiceUrl)}" target="_blank" rel="noopener">Invoice link ↗</a>` : ""}<select id="op-${id}" data-opaid="${id}" aria-label="Payment status"><option value="no" ${!o.paid?"selected":""}>Unpaid</option><option value="yes" ${o.paid?"selected":""}>Paid</option></select>${staffPlanHTML("order", o)}</td>
     <td><div class="stat">${orderStamp(o, "sm")}<select id="ost-${id}" data-ostatus="${id}" aria-label="Status">${Object.entries(ORDER_STATUS).map(([k,[l]])=>`<option value="${k}" ${o.status===k?"selected":""}>${l}</option>`).join("")}</select></div></td>
     <td class="acts-cell"><div class="acts"><button class="del" type="button" data-omsg="${id}">Message</button>${canInvoiceOrder(o) ? `<button class="del" type="button" data-oinv="${id}">Card invoice</button>` : ""}<button class="del del-x" type="button" data-odel="${id}" aria-label="Delete order ${esc(o.number)}">Delete</button></div></td>
   </tr>`; }).join("");
@@ -1263,6 +1304,7 @@ function renderOrders(snap){
   document.querySelectorAll("[data-odate]").forEach(i => i.onchange = () => i.value && upd(i.dataset.odate, { date:i.value, rescheduled:true }, "Date moved to " + fmtDate(parseYmd(i.value))));
   document.querySelectorAll("[data-oslot]").forEach(s => s.onchange = () => upd(s.dataset.oslot, { slot:s.value, rescheduled:true }, "Time updated"));
   document.querySelectorAll("[data-opaid]").forEach(s => s.onchange = () => upd(s.dataset.opaid, { paid:s.value==="yes" }, s.value==="yes" ? "Marked paid" : "Marked unpaid"));
+  wireStaffPlans("order", byId, upd);
   document.querySelectorAll("[data-ostatus]").forEach(s => s.onchange = () => upd(s.dataset.ostatus, { status:s.value }, "Status updated"));
   armDelete("[data-odel]", async b => { const o = byId[b.dataset.odel]; await db.doc("orders/" + b.dataset.odel).delete(); if(o && o.tracked) db.doc("track/" + o.number).delete().catch(() => {}); }, "Order deleted");
 }
@@ -1390,12 +1432,35 @@ function renderBoard(rows){
     </div>`;
   }).join("");
 }
+/* Staff: a plan request waiting on us, or the plan itself with Mark paid for cash payments. */
+let planReqs = {};
+function staffPlanHTML(kind, r){
+  const id = esc(r.id), rows = planRows(r.plan), req = planReqs[r.number];
+  if(rows) return `<div class="splan"><span class="meta">Plan · ${rows.length} payments</span>${rows.map(x => `<span class="splan-r ${x.paid ? "done" : ""}"><span class="tnum">${x.i + 1} · ${x.date ? esc(fmtDate(parseYmd(x.date))) : ""}</span><b class="tnum">${money(x.amount)}</b>${x.paid ? `<span class="qpaid">Paid</span>` : `<button type="button" class="qmark" data-plpay="${id}" data-kind="${kind}" data-i="${x.i}">Mark paid</button>`}</span>`).join("")}</div>`;
+  if(req && req.status === "asked") return `<div class="splan ask"><span class="meta c-info">Plan requested</span><b>${req.n} payments of about ${money(planRows(splitPlan(planBase(kind, r) || req.total || 0, req.n))[1].amount)}</b>
+    <span class="sub">Signed ${esc(req.signer)}${req.minor ? ` · under 18, with ${esc(req.guardian || "?")} (${esc(req.relation || "guardian")}) ${esc(req.contact || "")}` : " · 18+"} · PD-04 ${esc(req.version || "")}</span>
+    <span class="splan-acts"><button type="button" class="btn btn-bone btn-sm" data-plok="${id}" data-kind="${kind}" ${planBase(kind, r) >= PLAN_MIN ? "" : "disabled title=\"Nothing to split yet\""}>Set up plan</button><button type="button" class="btn btn-ghost btn-sm" data-plno="${esc(r.number)}">Decline</button></span></div>`;
+  return "";
+}
+function wireStaffPlans(kind, byId, upd){
+  document.querySelectorAll(`[data-plok][data-kind="${kind}"]`).forEach(b => b.onclick = async () => {
+    const r = byId[b.dataset.plok], req = r && planReqs[r.number]; if(!r || !req) return;
+    const plan = { ...splitPlan(planBase(kind, r), req.n, new Date()), by: "staff" };
+    await upd(r.id, { plan }, `Plan set up: ${req.n} payments`);
+    db.doc("planreq/" + r.number).update({ status:"approved" }).catch(() => {});
+  });
+  document.querySelectorAll(`[data-plpay][data-kind="${kind}"]`).forEach(b => b.onclick = () => {
+    const r = byId[b.dataset.plpay]; if(!r || !planRows(r.plan)) return;
+    const plan = { ...r.plan, ["p" + b.dataset.i]: true }, all = planRows(plan).every(x => x.paid);
+    upd(r.id, { plan, ...(all ? (kind === "order" ? { paid:true } : { depositPaid:true, balancePaid:true }) : {}) }, all ? "Plan paid in full" : `Payment ${+b.dataset.i + 1} marked paid`);
+  });
+}
 function quoteCell(r){
   const ls = asLines(r.lines), price = quoteLabel(r), n = k => ls.filter(l => l.kind === k).length;
   return `<div class="qcell">${price ? `<b class="tnum">${esc(price)}</b><span class="sub">${ls.length ? `${n("part")} item${n("part") === 1 ? "" : "s"} · ${n("fee")} fee${n("fee") === 1 ? "" : "s"}` : "Older price"}</span>` : `<span class="sub">No price yet</span>`}
     ${ls.length ? (() => { const m = repairMoney(r), id = esc(r.id);
       const row = (label, amt, paid, stage) => `<span class="qpay"><span>${label} <b class="tnum">${money(amt)}</b></span>${amt === 0 ? `<span class="sub">None</span>` : paid ? `<span class="qpaid">Paid<button type="button" class="qundo" data-runpay="${id}" data-stage="${stage}" aria-label="Undo ${label.toLowerCase()} paid">×</button></span>` : `<button type="button" class="qmark" data-rpay="${id}" data-stage="${stage}">Mark paid</button>`}</span>`;
-      return `<span class="qpays">${row("Down", m.fees, r.depositPaid, "deposit")}${row("Balance", m.balance, r.balancePaid, "balance")}</span>${isHeld(r) ? `<span class="sub c-warn">Holding device until paid</span>` : ""}`; })() : ""}
+      return `${planRows(r.plan) ? "" : `<span class="qpays">${row("Down", m.fees, r.depositPaid, "deposit")}${row("Balance", m.balance, r.balancePaid, "balance")}</span>`}${staffPlanHTML("repair", r)}${isHeld(r) ? `<span class="sub c-warn">Holding device until ${planRows(r.plan) ? "payment 1 is" : ""} paid</span>` : ""}`; })() : ""}
     <button class="qopen" type="button" data-qopen="${esc(r.id)}" aria-expanded="${openQuotes.has(r.id)}">${price ? "Edit quote" : "<span aria-hidden=\"true\">+</span> Build quote"}</button></div>`;
 }
 let lastRepairsSnap = null;
@@ -1466,6 +1531,7 @@ function renderRepairs(snap){
     upd(f.dataset.noteform, { log }, "Note added");
   });
   document.querySelectorAll("[data-binv]").forEach(b => b.onclick = () => openInvoice("repair", byId[b.dataset.binv]));
+  wireStaffPlans("repair", byId, upd);
   document.querySelectorAll("[data-bact]").forEach(b => b.onclick = () => {
     const id = b.dataset.bid, r = byId[id], a = b.dataset.bact;
     if(a === "quote"){ const q = document.querySelector(`[data-qopen="${CSS.escape(id)}"]`); if(q){ if(q.getAttribute("aria-expanded") !== "true") q.click(); document.getElementById("qrow-" + id)?.scrollIntoView({ behavior: reduceMotion ? "auto" : "smooth", block:"center" }); } return; }
@@ -1664,18 +1730,23 @@ $("#msgCopy").onclick = async () => {
   try { await navigator.clipboard.writeText(txt); toast("Message copied"); } catch(e){ $("#msgBody").select(); toast("Selected. Press Ctrl+C to copy"); }
 };
 
+document.addEventListener("click", async e => {
+  const b = e.target.closest("[data-plno]"); if(!b) return;
+  if(b.dataset.c !== "1"){ b.dataset.c = "1"; b.textContent = "Tap again"; return; }
+  try { await db.doc("planreq/" + b.dataset.plno).update({ status:"declined" }); toast("Plan request declined"); } catch(er){ toast("Couldn't save that"); }
+});
 /* ================= card invoice (staff) ================= */
 const isEmail = v => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(String(v || "").trim());
 const invLink = r => /^https:\/\/invoice\.stripe\.com\//.test(String((r && r.invoiceUrl) || "")) ? r.invoiceUrl : "";
-const canInvoiceOrder = o => !!STRIPE_CFG().endpoint && o.tracked !== false && !o.paid && ["new","prep"].includes(o.status) && Number(o.total) > 0;
+const canInvoiceOrder = o => !!STRIPE_CFG().endpoint && o.tracked !== false && !o.paid && (planRows(o.plan) ? !!planNext(o.plan) : ["new","prep"].includes(o.status) && Number(o.total) > 0);
 let invCtx = null;
 function openInvoice(kind, r){
   if(!r) return;
-  const d = kind === "repair" ? repairDue(r) : null;
+  const d = kind === "repair" ? repairDue(r) : planDue(r);
   if(kind === "repair" && !d) return toast("Nothing is due on this repair right now.");
-  const amount = kind === "repair" ? d.amount : Number(r.total) || 0;
-  invCtx = { kind, r, stage: kind === "repair" ? d.stage : "order", amount };
-  $("#invSum").innerHTML = `<div><span class="meta">${kind === "repair" ? (d.stage === "deposit" ? "Repair down payment" : "Repair balance") : "Laptop order"}</span><b class="tnum">${esc(r.number)}</b><small>${esc(r.name || "")}${kind === "order" && r.pay === "cash" ? " · chose cash" : ""}</small></div><b class="inv-amt tnum">${money(amount)}</b>`;
+  const amount = d ? d.amount : Number(r.total) || 0;
+  invCtx = { kind, r, stage: d ? d.stage : "order", amount };
+  $("#invSum").innerHTML = `<div><span class="meta">${d && d.stage === "plan" ? `${kind === "repair" ? "Repair" : "Laptop order"} · ${d.label}` : kind === "repair" ? (d.stage === "deposit" ? "Repair down payment" : "Repair balance") : "Laptop order"}</span><b class="tnum">${esc(r.number)}</b><small>${esc(r.name || "")}${kind === "order" && r.pay === "cash" ? " · chose cash" : ""}</small></div><b class="inv-amt tnum">${money(amount)}</b>`;
   const email = isEmail(r.contact) ? String(r.contact).trim() : "";
   $("#invEmail").value = email; $("#invName").value = r.name || "";
   $("#invEmailNote").textContent = email ? "From their order. Change it if they want it sent somewhere else." : r.contact ? `They gave ${r.contact}. Type an email to send it, or leave it blank and text them the link.` : "Type an email to send it, or leave it blank and copy the link.";
@@ -1732,17 +1803,17 @@ const fmtStamp = iso => new Date(iso).toLocaleString(undefined, { month:"short",
 function daysUntil(ymdStr){ const d = parseYmd(ymdStr), t = new Date(); t.setHours(0,0,0,0); return Math.round((d - t) / 864e5); }
 let trackUnsub = null, trackShown = "", trackKey = "", trackPct = null, trackWantsPay = false;
 const statusName = t => (t.kind === "repair" ? (isHeld(t) ? "Held until the balance is paid" : REPAIR_STATUS[t.status]?.[0]) : ORDER_STATUS[t.status]?.[0]) || t.status;
-const orderDue = t => !!t && t.kind === "order" && t.pay === "online" && !t.paid && ["new","prep"].includes(t.status) && Number(t.total) > 0 && !myPaid({ number: trackShown });
+const orderDue = t => !!t && t.kind === "order" && !t.paid && (planRows(t.plan) ? !!planNext(t.plan) && t.status !== "cancelled" : t.pay === "online" && ["new","prep"].includes(t.status) && Number(t.total) > 0 && !myPaid({ number: trackShown }));
 function refreshTrackDecide(){
   const r = window.__myRepair;
   const box = $("#trDecide");
   if(box){ const tr = trackRepair(); box.innerHTML = canDecide(tr) ? decideHTML(tr) : ""; wireDecide(box, tr); }
   const pb = $("#trPayBox");
   if(pb){
-    const pr = trackRepair(), due = pr ? repairDue(pr) : null, key = due ? due.stage + due.amount : "";
+    const pr = trackRepair(), due = pr ? repairDue(pr) : null, key = due ? due.stage + (due.idx ?? "") + due.amount : "";
     if(pb.dataset.key === key) return; pb.dataset.key = key;
     if(!due){ pb.innerHTML = ""; return; }
-    pb.innerHTML = payChooserHTML(`Pay ${money(due.amount)} ${due.stage === "deposit" ? "down payment" : "balance"}`, `<p class="note">Prefer cash? Pay in person at the Commons at lunch and we'll mark it paid.</p>`);
+    pb.innerHTML = payChooserHTML(`Pay ${money(due.amount)} ${due.stage === "plan" ? `· payment ${due.idx + 1} of ${due.n}` : due.stage === "deposit" ? "down payment" : "balance"}`, `<p class="note">Prefer cash? Pay in person at the Commons at lunch and we'll mark it paid.</p>`);
     wirePayChooser(pb, { kind:"repair", stage:due.stage, number:pr.number, total:due.amount, method:"", pay:"online", saved:true, contact:(window.__myRepair && window.__myRepair.number === pr.number && window.__myRepair.contact) || "" });
     if(trackWantsPay){ trackWantsPay = false; setTimeout(() => pb.scrollIntoView({ behavior: reduceMotion ? "auto" : "smooth", block:"start" }), 80); }
   }
@@ -1761,21 +1832,24 @@ function renderTrack(code, t, press){
       <div class="tr-cells">
         <div><span class="meta">${t.rescheduled ? "New target" : "Target"}</span><b>${when}</b>${soon ? `<small>${esc(soon)}</small>` : ""}</div>
         <div><span class="meta">Delivery</span><b>${esc(METHODS[t.method]?.name || "—")}</b></div>
-        <div><span class="meta">Total</span><b class="tnum">${money(t.total)}</b><small>${t.paid ? "Paid" : t.pay === "online" ? "Due online" : "Cash at hand-off"}</small></div>
+        <div><span class="meta">Total</span><b class="tnum">${money(t.total)}</b><small>${t.paid ? "Paid" : planRows(t.plan) ? "On a payment plan" : t.pay === "online" ? "Due online" : "Cash at hand-off"}</small></div>
         <div><span class="meta">Last update</span><b>${esc(fmtStamp(t.updatedAt))}</b></div>
       </div>
-      ${orderDue(t) ? `<div class="tr-pay"><p class="meta">Payment</p><div id="trOrderPay"></div></div>` : ""}`;
+      ${planRows(t.plan) ? `<div class="tr-pay"><p class="meta">Payments</p>${planSchedHTML(t.plan, !cancelled)}</div>` : ""}
+      ${orderDue(t) ? `<div class="tr-pay"><p class="meta">${planRows(t.plan) ? "Make a payment" : "Payment"}</p><div id="trOrderPay"></div></div>` : ""}
+      ${!cancelled ? `<div id="trPlan"></div>` : ""}`;
     const op = $("#trOrderPay");
     if(op){
-      op.innerHTML = payChooserHTML(`Pay ${money(t.total)}${t.method === "mail" ? " so we can ship it" : ""}`, t.method === "mail" ? "" : `<p class="note">Prefer cash? Pay when we hand it to you and we'll mark it paid.</p>`);
-      wirePayChooser(op, { kind:"order", number:code, total:Number(t.total) || 0, method:t.method, pay:"online", saved:true, contact:(myOrderData && myOrderData.number === code && myOrderData.contact) || "" });
+      const pd = planDue(t), amt = pd ? pd.amount : Number(t.total) || 0;
+      op.innerHTML = payChooserHTML(pd ? `Pay ${money(amt)} · payment ${pd.idx + 1} of ${pd.n}` : `Pay ${money(t.total)}${t.method === "mail" ? " so we can ship it" : ""}`, t.method === "mail" && !pd ? "" : `<p class="note">Prefer cash? Pay when we hand it to you and we'll mark it paid.</p>`);
+      wirePayChooser(op, { kind:"order", stage: pd ? "plan" : "", number:code, total:amt, method:t.method, pay:"online", saved:true, contact:(myOrderData && myOrderData.number === code && myOrderData.contact) || "" });
       if(trackWantsPay){ trackWantsPay = false; setTimeout(() => op.scrollIntoView({ behavior: reduceMotion ? "auto" : "smooth", block:"start" }), 80); }
     }
   } else {
     const declined = t.status === "declined";
     el.innerHTML = head("Repair", `${esc(t.model)}, ${esc(String(t.issue).toLowerCase())}`, slot(repairStamp(t, "lg" + P), "Repair"))
       + (declined ? "" : progressHTML(REPAIR_STEPS, t.status))
-      + `<p class="tr-next">${esc(NEXT.repair[t.status] || "")}</p>
+      + `<p class="tr-next">${esc(planRows(t.plan) && ["approved","repairing","ready","returned"].includes(t.status) ? (isHeld(t) ? "It's fixed. Make payment 1 of your plan and we'll hand it back." : t.status === "ready" ? "It's fixed and ready to hand back. The rest of your plan is due on the dates below." : t.status === "returned" ? "It's back with you. Finish your plan on the dates below." : NEXT.repair[t.status] || "") : NEXT.repair[t.status] || "")}</p>
       <div class="tr-cells">
         <div><span class="meta">Price</span><b class="tnum">${quoteLabel(t) ? esc(quoteLabel(t)) : "Pending"}</b>${quoteLabel(t) ? "" : "<small>Posted after we look at it</small>"}</div>
         <div><span class="meta">Your answer</span><b>${t.decision === "approved" ? "Approved" : t.decision === "declined" ? "Declined" : quoteLabel(t) ? "Waiting on you" : "—"}</b></div>
@@ -1784,12 +1858,78 @@ function renderTrack(code, t, press){
       ${isHeld(t) ? `<p class="tr-hold"><b>Held for payment.</b> It's fixed and waiting. We'll hand it back once the balance is paid.</p>` : ""}
       ${quoteLabel(t) ? `<div class="tr-quote"><p class="meta">Price breakdown</p>${quoteViewHTML(t)}</div>` : ""}
       ${repairMoney(t).lines.length && t.status !== "declined" ? `<div class="tr-pay"><p class="meta">Payments</p>${paySteps(t)}${repairDue(t) ? `<div id="trPayBox"></div>` : ""}</div>` : ""}
-      ${t.status === "quoted" ? `<div id="trDecide" class="tr-decide"></div>` : ""}`;
+      ${t.status === "quoted" ? `<div id="trDecide" class="tr-decide"></div>` : ""}
+      ${!declined && t.status !== "returned" ? `<div id="trPlan"></div>` : ""}`;
   }
+  renderPlanAsk(code, t);
   if($("#trDecide") || $("#trPayBox")) refreshTrackDecide();
   const pr = el.querySelector(".prog");
   if(pr){ const now = pr.style.getPropertyValue("--p"); if(press && trackPct !== null && trackPct !== now && !reduceMotion){ pr.style.setProperty("--p", trackPct); requestAnimationFrame(() => requestAnimationFrame(() => pr.style.setProperty("--p", now))); } trackPct = now; }
   const cc = $("#copyCode"); if(cc) cc.onclick = async () => { try { await navigator.clipboard.writeText(code); toast("Code copied"); } catch(e){ toast(code); } };
+}
+/* ---------- Pay over time: ask for a plan from the Track page ---------- */
+let planReq = null, planUnsub = null, planPick = 3, planOpen = false;
+function renderPlanAsk(code, t){
+  const box = $("#trPlan"); if(!box || !t) return;
+  const kind = t.kind === "order" ? "order" : "repair";
+  if(planRows(t.plan)){ box.innerHTML = ""; return; }
+  const req = planReq;
+  if(req && req.status === "asked"){
+    box.innerHTML = `<div class="planask sent"><div class="pa-head">${stamp("Plan requested", "info", "sm")}<b>${req.n} payments, 0% interest</b></div>
+      <p class="note">Signed by ${esc(req.signer)}${req.minor && req.guardian ? ` with ${esc(req.guardian)} (${esc(req.relation || "parent or guardian")})` : ""}. We'll confirm it here, usually within a school day. Your schedule and first payment show up as soon as we do.</p>
+      <button class="btn btn-ghost btn-sm" type="button" data-pawd>Withdraw request</button></div>`;
+    box.querySelector("[data-pawd]").onclick = async e => { const b = e.currentTarget; if(b.dataset.c !== "1"){ b.dataset.c = "1"; b.textContent = "Tap again to withdraw"; return; } try { await db.doc("planreq/" + code).update({ status:"withdrawn" }); toast("Request withdrawn"); } catch(er){ toast("Couldn't withdraw it. Try again."); } };
+    return;
+  }
+  if(!planOK(kind, t)){ box.innerHTML = ""; return; }
+  const base = planBase(kind, t), declined = req && req.status === "declined";
+  const sched = splitPlan(base, planPick, new Date()), rows = planRows(sched);
+  box.innerHTML = `<details class="planask" ${planOpen ? "open" : ""}><summary><span class="pa-ico" aria-hidden="true"><svg><use href="#i-card"/></svg></span><span><b>Pay over time</b><small>Split ${money(base)} into 2 to 4 payments. No interest, no fees, no credit check.</small></span><span class="pa-chev" aria-hidden="true"></span></summary>
+    <form class="pa-body" novalidate>
+      ${declined ? `<p class="note c-warn">We couldn't set up the last plan you asked for${req.note ? `: ${esc(req.note)}` : ""}. You can ask again or message us.</p>` : ""}
+      <div class="pa-pick" role="radiogroup" aria-label="Number of payments">${[2,3,4].map(n => `<button type="button" role="radio" aria-checked="${n === planPick}" data-pan="${n}"><b>${n}</b><span>payments</span><small class="tnum">${money(planRows(splitPlan(base, n))[0].amount)} each</small></button>`).join("")}</div>
+      <ol class="pa-sched">${rows.map(x => `<li><span class="tnum">${x.i + 1}</span><span>${x.i === 0 ? "When we confirm" : `About ${esc(fmtDate(parseYmd(x.date)))}`}</span><b class="tnum">${money(x.amount)}</b></li>`).join("")}</ol>
+      <ul class="pa-terms">
+        <li><b>Same price.</b> Your payments add up to ${money(base)}, exactly what you'd pay at once.</li>
+        <li><b>No interest, fees, or late fees.</b> Pay early any time.</li>
+        <li><b>${kind === "repair" ? "You get your device back" : "We deliver your laptop"}</b> after the first payment${kind === "repair" ? " and the repair is done" : ""}.</li>
+        <li><b>You pay each one yourself</b> on this page or in cash. Nothing is charged automatically.</li>
+      </ul>
+      <div class="field"><label for="pa-name">Your full name (signature)</label><input id="pa-name" autocomplete="name" maxlength="80" required></div>
+      <div class="pa-age" role="radiogroup" aria-label="Age">
+        <label class="choice"><input type="radio" name="pa-age" value="adult" checked><span><b>I'm 18 or older</b></span></label>
+        <label class="choice"><input type="radio" name="pa-age" value="minor"><span><b>I'm under 18</b><small>A parent or guardian signs too</small></span></label>
+      </div>
+      <div class="pa-guard" hidden>
+        <div class="row2"><div class="field"><label for="pa-g">Parent or guardian's full name</label><input id="pa-g" autocomplete="off" maxlength="80"></div>
+        <div class="field"><label for="pa-rel">Relationship</label><select id="pa-rel"><option>Parent</option><option>Guardian</option><option>Other legal guardian</option></select></div></div>
+        <div class="field"><label for="pa-gc">Their email or phone</label><input id="pa-gc" autocomplete="off" maxlength="120"></div>
+      </div>
+      <label class="check pa-agree"><input type="checkbox" id="pa-ok"> <span>I've read and agree to the <a href="#plan-agreement">Payment Plan Agreement (PD-04)</a>. Typing my name above is my signature.</span></label>
+      <label class="check pa-agree pa-gagree" hidden><input type="checkbox" id="pa-gok"> <span>As the parent or guardian, I agree to it too and I'm responsible for the payments.</span></label>
+      <p class="err" data-paerr hidden></p>
+      <button class="btn btn-bone" type="submit">Request ${planPick} payments of about ${money(rows[1].amount)}</button>
+    </form></details>`;
+  const d = box.querySelector("details"); d.addEventListener("toggle", () => { planOpen = d.open; });
+  box.querySelectorAll("[data-pan]").forEach(b => b.onclick = () => { planPick = +b.dataset.pan; planOpen = true; renderPlanAsk(code, t); });
+  const minor = () => box.querySelector('input[name="pa-age"]:checked').value === "minor";
+  box.querySelectorAll('input[name="pa-age"]').forEach(r => r.onchange = () => { box.querySelector(".pa-guard").hidden = !minor(); box.querySelector(".pa-gagree").hidden = !minor(); });
+  box.querySelector("form").onsubmit = async e => {
+    e.preventDefault();
+    const err = box.querySelector("[data-paerr]"), say = m => { err.textContent = m; err.hidden = !m; };
+    const name = $("#pa-name").value.trim(), g = $("#pa-g").value.trim(), m = minor();
+    if(name.length < 2 || !/\s/.test(name)) return say("Type your full name (first and last). It's your signature.");
+    if(m && (g.length < 2 || !/\s/.test(g))) return say("Type your parent or guardian's full name.");
+    if(m && !$("#pa-gc").value.trim()) return say("Add your parent or guardian's email or phone so we can reach them.");
+    if(!$("#pa-ok").checked) return say("Check the box to agree to the Payment Plan Agreement.");
+    if(m && !$("#pa-gok").checked) return say("Your parent or guardian needs to check their box too.");
+    if(!db || !myId) return say("Couldn't reach the shop. Try again in a minute.");
+    say(""); const btn = e.submitter || box.querySelector('button[type="submit"]'); btn.disabled = true; btn.textContent = "Sending…";
+    try {
+      await db.doc("planreq/" + code).set({ status:"asked", n:planPick, signer:name, minor:m, ...(m ? { guardian:g, relation:$("#pa-rel").value, contact:$("#pa-gc").value.trim() } : {}), agreedAt:nowIso(), version:PLAN_VERSION, total:base, uid:myId });
+      planOpen = false; toast("Plan requested");
+    } catch(er){ btn.disabled = false; btn.textContent = "Request plan"; say("Couldn't send that. Try again, or message us."); }
+  };
 }
 async function lookupTrack(raw){
   const err = $("#trackErr"); err.hidden = true;
@@ -1799,6 +1939,9 @@ async function lookupTrack(raw){
   if(!db){ err.textContent = "Tracking isn't available right now. Try again in a minute."; err.hidden = false; return; }
   if(trackUnsub){ try { trackUnsub(); } catch(e){} trackUnsub = null; }
   trackShown = code; trackKey = ""; trackPct = null; renderMyCodes();
+  if(planUnsub){ try { planUnsub(); } catch(e){} planUnsub = null; }
+  planReq = null;
+  try { planUnsub = db.doc("planreq/" + code).onSnapshot(s => { if(trackShown !== code) return; planReq = s.exists ? s.data() : null; if(trackData) renderPlanAsk(code, trackData); }, () => {}); } catch(e){}
   $("#trackResult").innerHTML = `<p class="note">Looking up ${esc(code)}…</p>`;
   let got = false; const timer = setTimeout(() => { if(!got && trackShown === code) renderTrack(code, null); }, 10000);
   try {
@@ -1806,7 +1949,7 @@ async function lookupTrack(raw){
       if(trackShown !== code) return;
       got = true; clearTimeout(timer);
       const t = s.exists ? s.data() : null; trackData = t;
-      const key = t ? [t.status, t.paid ? 1 : 0, quoteLabel(t), t.date || "", t.decision || "", t.depositPaid ? 1 : 0, t.balancePaid ? 1 : 0].join("|") : "none";
+      const key = t ? [t.status, t.paid ? 1 : 0, quoteLabel(t), t.date || "", t.decision || "", t.depositPaid ? 1 : 0, t.balancePaid ? 1 : 0, JSON.stringify(t.plan || "")].join("|") : "none";
       const first = !trackKey, changed = !first && key !== trackKey; trackKey = key;
       renderTrack(code, t, first || changed);
       if(changed && t) toast("Update: " + statusName(t));
@@ -1853,7 +1996,7 @@ function renderMyCodes(){
 }
 /* ================= pages ================= */
 const PAGES = { home:"Paradosis", laptops:"Laptops", repairs:"Repairs", track:"Track", delivery:"Delivery and payment", faq:"FAQ", policies:"Policies", staff:"Staff" };
-const POL_ALIAS = { "repair-agreement":"pol-repair", terms:"pol-sale", privacy:"pol-privacy" };
+const POL_ALIAS = { "repair-agreement":"pol-repair", terms:"pol-sale", privacy:"pol-privacy", "plan-agreement":"pol-plan" };
 /* The laptop shop is hidden unless the address carries ?shop=true. Nothing is remembered:
    every visit to the laptops needs the parameter in the link. */
 let SHOP = (() => {
@@ -1908,8 +2051,8 @@ const REPAIR_STAMP = { received:["Price pending","warn"], quoted:["Price ready",
 function stamp(label, tone, cls){ return `<span class="stamp t-${tone} ${cls || ""}">${esc(label)}</span>`; }
 function slot(inner, label, cls){ return `<span class="slot ${cls || ""}"><span class="slot-l">${esc(label || "Status")}</span>${inner}</span>`; }
 function orderStamp(o, cls){ const [l, t] = ORDER_STAMP[o.status] || ORDER_STAMP.new; return stamp(l, t, cls); }
-function repairStamp(r, cls){ const due = repairDue(r); if(due) return stamp(due.stage === "deposit" ? "Down pay due" : "Held · pay", "warn", cls); const [l, t] = REPAIR_STAMP[r.status] || REPAIR_STAMP.received; return stamp(l, t, cls); }
-function payStamp(o, cls){ return o.paid ? stamp("Paid", "good", cls) : o.pay === "online" ? stamp("Payment due", "warn", cls) : stamp("Cash at hand-off", "dim", cls); }
+function repairStamp(r, cls){ const due = repairDue(r); if(due) return stamp(due.stage === "plan" ? `Plan ${due.idx + 1}/${due.n} due` : due.stage === "deposit" ? "Down pay due" : "Held · pay", "warn", cls); const [l, t] = REPAIR_STAMP[r.status] || REPAIR_STAMP.received; return stamp(l, t, cls); }
+function payStamp(o, cls){ const pd = planDue(o); return o.paid ? stamp("Paid", "good", cls) : pd ? stamp(`Plan ${pd.idx + 1}/${pd.n} due`, "warn", cls) : o.pay === "online" ? stamp("Payment due", "warn", cls) : stamp("Cash at hand-off", "dim", cls); }
 let lastOrderKey = null, lastRepairKey = null;
 function bumpCart(){ const b = $("#cartBtn"); b.classList.remove("bump"); void b.offsetWidth; b.classList.add("bump"); }
 
@@ -1970,6 +2113,7 @@ function openOffice(){
   fillSettingsForm(); renderToolsPanel(); bumpIdle();
   officeUnsubs.push(db.collection("orders").onSnapshot(renderOrders, () => { $("#ownerNote").textContent = "The database refused access. Check that this account is listed under PARADOSIS/admins."; }));
   officeUnsubs.push(db.collection("repairs").onSnapshot(renderRepairs, () => {}));
+  officeUnsubs.push(db.collection("planreq").onSnapshot(snap => { planReqs = {}; snap.docs.forEach(d => planReqs[d.id] = d.data()); if(lastOrdersSnap) renderOrders(lastOrdersSnap); if(lastRepairsSnap) renderRepairs(lastRepairsSnap); }, () => {}));
   officeUnsubs.push(db.collection("inventory").onSnapshot(renderStock, () => {}));
   officeUnsubs.push(db.collection("payments").onSnapshot(snap => { allPayments = {}; snap.docs.forEach(d => { allPayments[d.id] = d.data() || {}; }); if(lastOrdersSnap) renderOrders(lastOrdersSnap); }, () => {}));
 }
