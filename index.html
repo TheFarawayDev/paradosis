@@ -5,11 +5,11 @@
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <title>Paradosis</title>
 <meta name="description" content="Phone, tablet, and laptop repair for Fort Wayne students. We pick it up, fix it, and bring it back. You pay the part at cost plus a $40 base fee. A Faros Technologies Inc. company.">
-<meta name="theme-color" content="#070a14">
+<meta name="theme-color" content="#0f2556">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='-60 -60 120 120'%3E%3Crect x='-60' y='-60' width='120' height='120' rx='18' fill='%23152a3f'/%3E%3Cg fill='none' stroke='%23ece7db' stroke-width='6' stroke-linecap='round'%3E%3Ccircle r='46'/%3E%3Cpath d='M0.00 -12.00L45.91 2.92 M7.05 -9.71L35.43 29.34 M11.41 -3.71L11.41 44.56 M11.41 3.71L-16.96 42.76 M7.05 9.71L-38.85 24.62 M0.00 12.00L-45.91 -2.92 M-7.05 9.71L-35.43 -29.34 M-11.41 3.71L-11.41 -44.56 M-11.41 -3.71L16.96 -42.76 M-7.05 -9.71L38.85 -24.62'/%3E%3C/g%3E%3C/svg%3E">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Archivo:wdth,wght@62..125,400..900&family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:wght@400;500;600&display=swap">
-<link rel="stylesheet" href="assets/css/paradosis.css?v=20261202f">
+<link rel="stylesheet" href="assets/css/paradosis.css?v=20261202g">
 </head>
 <body>
 <svg width="0" height="0" style="position:absolute" aria-hidden="true">
@@ -57,17 +57,25 @@
           <div><b>30 days</b><span>Free re-fix if our repair fails</span></div>
         </div>
       </div>
-      <div class="rticket" aria-label="Example repair ticket">
-        <div class="rt-head"><span class="meta">Repair ticket</span><span class="meta tnum">RX-4KQ7-ZP2M</span></div>
-        <div class="rt-dev"><svg aria-hidden="true"><use href="#i-phone"/></svg><div><b>iPhone 13</b><span>Cracked screen</span></div></div>
-        <div class="rt-l"><span>Screen assembly <small>the part</small></span><em>at our cost</em></div>
-        <div class="rt-l"><span>Base fee</span><em class="tnum">$40.00</em></div>
-        <div class="rt-l"><span>Markup</span><em class="tnum">$0.00</em></div>
-        <div class="rt-l"><span>Hidden fees</span><em class="tnum">$0.00</em></div>
-        <div class="rt-l"><span>Sales tax <small>Indiana, on the part</small></span><em class="tnum">7%</em></div>
-        <div class="rt-t"><span>You pay</span><b>part + $40 + tax</b></div>
-        <div class="rt-steps"><span class="on">Picked up</span><span class="on">Priced</span><span class="on">Approved</span><span class="cur">On the bench</span><span>Back to you</span></div>
-        <span class="stamp t-good rt-stamp">Price approved</span>
+      <div class="pricebox" aria-label="How every repair is priced">
+        <i class="pbx-reg pbx-tl" aria-hidden="true"></i><i class="pbx-reg pbx-br" aria-hidden="true"></i>
+        <div class="pbx-head"><span class="meta">Price box <span class="slash">//</span> every repair</span><span class="meta tnum">PD-PRICE</span></div>
+        <div class="pbx-eq">
+          <div class="pbx-term"><span class="meta">The part</span><b>At cost</b><small>exactly what we paid</small></div>
+          <span class="pbx-op" aria-hidden="true">+</span>
+          <div class="pbx-term"><span class="meta">Base fee</span><b class="tnum">$40</b><small>flat, any device</small></div>
+          <span class="pbx-op" aria-hidden="true">+</span>
+          <div class="pbx-term"><span class="meta">Sales tax</span><b class="tnum">7%</b><small>Indiana, on the part</small></div>
+        </div>
+        <div class="pbx-zero">
+          <div><span class="meta">Markup</span><b class="tnum">$0</b></div>
+          <div><span class="meta">Hidden fees</span><b class="tnum">$0</b></div>
+          <div><span class="meta">Price first</span><b>Always</b></div>
+        </div>
+        <div class="pbx-ex">
+          <span class="meta">Example <span class="slash">//</span> iPhone 13 screen</span>
+          <div class="pbx-math tnum"><span class="pm"><em>$59.99</em><small>part</small></span><i aria-hidden="true">+</i><span class="pm"><em>$40.00</em><small>base fee</small></span><i aria-hidden="true">+</i><span class="pm"><em>$4.20</em><small>tax</small></span><i aria-hidden="true">=</i><span class="pm pm-tot"><b>$104.19</b><small>you pay</small></span></div>
+        </div>
       </div>
     </div>
     <div class="hero" data-shop>
@@ -598,6 +606,6 @@
 <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-app-compat.js"></script>
 <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-auth-compat.js"></script>
 <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-database-compat.js"></script>
-<script src="assets/js/paradosis.js?v=20261202f"></script>
+<script src="assets/js/paradosis.js?v=20261202g"></script>
 </body>
 </html>
