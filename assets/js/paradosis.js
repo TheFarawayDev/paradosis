@@ -800,22 +800,22 @@ function dropStripeCheckout(){ if(stripeCheckout){ try { stripeCheckout.destroy 
 const STRIPE_LOOK = {
   theme: "stripe",
   variables: {
-    colorPrimary: "#14304a", colorBackground: "#f3f9f9", colorText: "#14304a", colorTextSecondary: "#3c5a70",
+    colorPrimary: "#14304a", colorBackground: "#f3f8fd", colorText: "#14304a", colorTextSecondary: "#3c5a70",
     colorTextPlaceholder: "#7d95a3", colorDanger: "#a8402f", colorSuccess: "#2a7a50", colorIconTab: "#3c5a70", colorIconTabSelected: "#ffffff",
     fontFamily: "'IBM Plex Sans', system-ui, sans-serif", fontSizeBase: "15px", borderRadius: "4px", spacingUnit: "4px",
     focusBoxShadow: "0 0 0 3px rgba(20,48,74,.16)", focusOutline: "none"
   },
   rules: {
-    ".Input": { border: "1px solid #9dbcc0", boxShadow: "none", backgroundColor: "#ffffff" },
+    ".Input": { border: "1px solid #9bb8d8", boxShadow: "none", backgroundColor: "#ffffff" },
     ".Input:focus": { borderColor: "#14304a" },
     ".Input--invalid": { borderColor: "#a8402f" },
     ".Label": { fontFamily: "'IBM Plex Mono', ui-monospace, monospace", fontSize: "11px", letterSpacing: "0.08em", textTransform: "uppercase", color: "#3c5a70" },
-    ".Tab": { border: "1px solid #9dbcc0", backgroundColor: "#ffffff", boxShadow: "none" },
+    ".Tab": { border: "1px solid #9bb8d8", backgroundColor: "#ffffff", boxShadow: "none" },
     ".Tab:hover": { borderColor: "#14304a" },
     ".Tab--selected, .Tab--selected:hover": { backgroundColor: "#14304a", borderColor: "#14304a", color: "#ffffff" },
     ".TabLabel": { fontWeight: "600" },
-    ".AccordionItem": { border: "1px solid #9dbcc0", boxShadow: "none" },
-    ".Block": { border: "1px solid #9dbcc0", boxShadow: "none" }
+    ".AccordionItem": { border: "1px solid #9bb8d8", boxShadow: "none" },
+    ".Block": { border: "1px solid #9bb8d8", boxShadow: "none" }
   }
 };
 const STRIPE_FONTS = [{ cssSrc: "https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@500&family=IBM+Plex+Sans:wght@400;600&display=swap" }];

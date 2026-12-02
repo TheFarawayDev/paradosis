@@ -444,17 +444,17 @@ function statusPage(env, path, st) {
 <title>Paradosis payments</title><meta name="robots" content="noindex">
 <link rel="preconnect" href="https://fonts.googleapis.com"><link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Archivo:wght@800;900&family=IBM+Plex+Mono:wght@500&family=IBM+Plex+Sans:wght@400;600&display=swap">
 <style>
-:root{--ground:#b7d3d3;--deep:#a4c6c7;--panel:#e6f2f2;--ink:#14304a;--soft:#3c5a70;--faint:#5f7b8c;--bone:#1e4d6b;--line:#8fb1b5;--gold:#9a6400;--green:#2a7a50;--rose:#a8402f;color-scheme:light}
+:root{--ground:#aecbe6;--deep:#9cbcdc;--panel:#e8f1fb;--ink:#14304a;--soft:#3c5a70;--faint:#5f7b8c;--bone:#1e4d6b;--line:#8eaed4;--gold:#9a6400;--green:#2a7a50;--rose:#a8402f;color-scheme:light}
 *{box-sizing:border-box}html,body{margin:0;min-height:100%}
 body{background:var(--ground);color:var(--ink);font:16px/1.55 'IBM Plex Sans',system-ui,sans-serif;
  background-image:linear-gradient(rgba(20,48,74,.1) 1px,transparent 1px),linear-gradient(90deg,rgba(20,48,74,.1) 1px,transparent 1px),linear-gradient(rgba(20,48,74,.05) 1px,transparent 1px),linear-gradient(90deg,rgba(20,48,74,.05) 1px,transparent 1px);
  background-size:120px 120px,120px 120px,24px 24px,24px 24px;display:grid;place-items:center;padding:40px max(16px,env(safe-area-inset-left))}
-body::after{content:"";position:fixed;inset:0;z-index:-1;pointer-events:none;background:radial-gradient(45% 40% at 12% 8%,rgba(255,255,255,.4),transparent 70%),radial-gradient(40% 36% at 90% 20%,rgba(214,236,236,.45),transparent 72%),radial-gradient(45% 40% at 70% 95%,rgba(150,195,200,.25),transparent 72%)}
+body::after{content:"";position:fixed;inset:0;z-index:-1;pointer-events:none;background:radial-gradient(45% 40% at 12% 8%,rgba(255,255,255,.4),transparent 70%),radial-gradient(40% 36% at 90% 20%,rgba(210,228,248,.45),transparent 72%),radial-gradient(45% 40% at 70% 95%,rgba(140,180,225,.25),transparent 72%)}
 main{width:min(640px,100%)}
 .brand{display:flex;align-items:center;gap:14px;margin-bottom:28px}
 .brand b{font:900 30px/1 'Archivo',Arial,sans-serif;letter-spacing:2px}
 .meta{font:500 12px/1 'IBM Plex Mono',ui-monospace,monospace;letter-spacing:.14em;text-transform:uppercase;color:var(--soft)}
-.sheet{background:linear-gradient(180deg,rgba(255,255,255,.55),rgba(226,240,240,.5));-webkit-backdrop-filter:blur(18px) saturate(150%);backdrop-filter:blur(18px) saturate(150%);border:1px solid rgba(20,48,74,.2);border-radius:8px;position:relative;box-shadow:0 20px 50px -28px rgba(20,48,74,.5),inset 0 1px 0 rgba(255,255,255,.7)}
+.sheet{background:linear-gradient(180deg,rgba(255,255,255,.55),rgba(226,237,249,.5));-webkit-backdrop-filter:blur(18px) saturate(150%);backdrop-filter:blur(18px) saturate(150%);border:1px solid rgba(20,48,74,.2);border-radius:8px;position:relative;box-shadow:0 20px 50px -28px rgba(20,48,74,.5),inset 0 1px 0 rgba(255,255,255,.7)}
 .sheet::before,.sheet::after{content:"";position:absolute;width:14px;height:14px;border-color:var(--faint);border-style:solid}
 .sheet::before{left:10px;top:10px;border-width:2px 0 0 2px}.sheet::after{right:10px;bottom:10px;border-width:0 2px 2px 0}
 .hd{padding:28px 30px 22px;border-bottom:1px solid rgba(20,48,74,.14)}
