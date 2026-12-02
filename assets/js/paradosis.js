@@ -197,7 +197,24 @@ function wireDecide(root){
     catch(e){ root.querySelectorAll("[data-decide]").forEach(x => x.disabled = false); toast("Couldn't send that. Try again."); }
   });
 }
-function syncTrack(code, patch){ if(!db || !code) return Promise.resolve(); return db.doc("track/" + code).update({ ...patch, updatedAt:nowIso() }).catch(() => {}); }
+/* The public tracking record only ever gets these fields. Staff notes, intake, logs, and contact info stay private. */
+const TRACK_FIELDS = { repair:["status","model","issue","quote","lines","decision","depositPaid","balancePaid"], order:["status","date","slot","method","pay","paid","rescheduled","items","total"] };
+function syncTrack(code, patch, full){
+  if(!db || !code) return Promise.resolve();
+  const ref = db.doc("track/" + code);
+  // Staff rewrite the whole record from the source of truth, which also repairs a record that went missing.
+  if(full) return ref.set(trackOf(full.kind, full.data, full.uid)).catch(() => {});
+  const kind = code.startsWith("RX") ? "repair" : "order", p = {};
+  TRACK_FIELDS[kind].forEach(k => { if(k in patch) p[k] = kind === "repair" && k === "lines" ? asLines(patch[k]) : patch[k]; });
+  return ref.update({ ...p, updatedAt:nowIso() }).catch(() => {});
+}
+/* A student's device recreates its own tracking record if it's missing (the rules allow creating it, not changing someone else's). */
+const healed = {};
+function healTrack(kind, r){
+  if(!db || !myId || !r || !r.tracked || !r.number || healed[r.number]) return;
+  healed[r.number] = true;
+  db.doc("track/" + r.number).get().then(s => { if(!s.exists) return db.doc("track/" + r.number).set(trackOf(kind, r, myId)); }).catch(() => {});
+}
 const reduceMotion = matchMedia("(prefers-reduced-motion: reduce)").matches;
 let tT; function toast(msg){ const t=$("#toast"); t.textContent=msg; t.classList.add("on"); clearTimeout(tT); tT=setTimeout(()=>t.classList.remove("on"),2200); }
 const store = { get(k,f){ try{ const v = localStorage.getItem(k); return v ? JSON.parse(v) : f; }catch(e){ return f; } }, set(k,v){ try{ localStorage.setItem(k, JSON.stringify(v)); }catch(e){} }, del(k){ try{ localStorage.removeItem(k); }catch(e){} } };
@@ -1098,7 +1115,7 @@ function makeDb(rtdb){
 }
 async function writeMine(col, data){ if(!db || !myId) return false; try { await db.doc(col + "/" + myId).set(data); return true; } catch(e){ return false; } }
 function renderMyOrder(o){
-  myOrderData = o;
+  myOrderData = o; healTrack("order", o);
   const el = $("#myOrder");
   if(!o){ el.innerHTML = ""; return; }
   const okey = o.number + o.status + o.paid, opress = lastOrderKey !== null && okey !== lastOrderKey ? "press" : ""; lastOrderKey = okey;
@@ -1117,7 +1134,7 @@ function renderMyOrder(o){
   };
 }
 function renderMyRepair(r){
-  window.__myRepair = r || null; if(currentPage === "track") renderMyCodes();
+  window.__myRepair = r || null; healTrack("repair", r); if(currentPage === "track") renderMyCodes();
   const el = $("#myRepair");
   if(!r){ el.innerHTML = ""; return; }
   const rkey = r.number + r.status, rpress = lastRepairKey !== null && rkey !== lastRepairKey ? "press" : ""; lastRepairKey = rkey;
@@ -1206,7 +1223,7 @@ const matches = (q, ...vals) => !q || vals.join(" ").toLowerCase().includes(q);
 ["rf-q","rf-status"].forEach(id => $("#" + id).addEventListener("input", () => lastRepairsSnap && renderRepairs(lastRepairsSnap)));
 function renderOrders(snap){
   lastOrdersSnap = snap; setTimeout(renderKpis, 0);
-  const rows = sortNew(snap);
+  const rows = sortNew(snap); staffHealTracks("order", rows);
   $("#ownerNote").textContent = `${rows.length} order${rows.length===1?"":"s"} so far. Orders and repair requests show up here as they come in.`;
   if(!rows.length){ $("#ordersBody").innerHTML = `<tr><td colspan="8" class="empty">No orders yet. When a student checks out, it shows up here.</td></tr>`; return; }
   const oq = $("#of-q").value.trim().toLowerCase(), ost = $("#of-status").value, unpaid = $("#of-unpaid").checked;
@@ -1224,7 +1241,7 @@ function renderOrders(snap){
   </tr>`; }).join("");
   labelRows($("#ordersBody"));
   const byId = Object.fromEntries(rows.map(o => [o.id, o]));
-  const upd = async (id, patch, msg) => { try { await db.doc("orders/"+id).update(patch); toast(msg); const o = byId[id]; if(o && o.tracked) syncTrack(o.number, patch); } catch(e){ toast("Couldn't save that change"); } };
+  const upd = async (id, patch, msg) => { try { await db.doc("orders/"+id).update(patch); toast(msg); const o = byId[id]; if(o && o.tracked) syncTrack(o.number, patch, { kind:"order", data:{ ...o, ...patch }, uid:id }); } catch(e){ toast("Couldn't save that change"); } };
   document.querySelectorAll("[data-omsg]").forEach(b => b.onclick = () => openMsg("order", byId[b.dataset.omsg]));
   document.querySelectorAll("[data-odate]").forEach(i => i.onchange = () => i.value && upd(i.dataset.odate, { date:i.value, rescheduled:true }, "Date moved to " + fmtDate(parseYmd(i.value))));
   document.querySelectorAll("[data-oslot]").forEach(s => s.onchange = () => upd(s.dataset.oslot, { slot:s.value, rescheduled:true }, "Time updated"));
@@ -1375,9 +1392,18 @@ $("#toolsForm").addEventListener("submit", async e => {
   const tools = {}; document.querySelectorAll("#toolList input:checked").forEach(i => { tools[i.value] = true; });
   try { await db.doc("settings").set({ ...settings, tools }); toast("Tools saved"); } catch(err){ toast("Couldn't save tools"); }
 });
+/* Staff view: put back any tracking record that's missing, so students can always look their code up. */
+const staffHealed = {};
+function staffHealTracks(kind, rows){
+  if(!isOwner || !db) return;
+  rows.forEach(r => {
+    if(!r || !r.tracked || !r.number || staffHealed[r.number]) return; staffHealed[r.number] = true;
+    db.doc("track/" + r.number).get().then(s => { if(!s.exists) return db.doc("track/" + r.number).set(trackOf(kind, r, r.id)); }).catch(() => {});
+  });
+}
 function renderRepairs(snap){
   lastRepairsSnap = snap; setTimeout(renderKpis, 0);
-  const rows = sortNew(snap);
+  const rows = sortNew(snap); staffHealTracks("repair", rows);
   renderBoard(rows);
   if(!rows.length){ $("#repairsBody").innerHTML = `<tr><td colspan="8" class="empty">No repair requests yet.</td></tr>`; return; }
   const rq = $("#rf-q").value.trim().toLowerCase(), rst = $("#rf-status").value;
@@ -1400,7 +1426,7 @@ function renderRepairs(snap){
   });
   document.querySelectorAll("[data-kit]").forEach(b => b.onclick = () => { const id = b.dataset.kit, row = document.getElementById("kit-" + id); const open = row.hidden; row.hidden = !open; b.setAttribute("aria-expanded", String(open)); open ? openKits.add(id) : openKits.delete(id); });
   const byId = Object.fromEntries(rows.map(r => [r.id, r]));
-  const upd = async (id, patch, msg) => { try { await db.doc("repairs/"+id).update(patch); toast(msg); const r = byId[id]; if(r && r.tracked) syncTrack(r.number, patch); } catch(e){ toast("Couldn't save that change"); } };
+  const upd = async (id, patch, msg) => { try { await db.doc("repairs/"+id).update(patch); toast(msg); const r = byId[id]; if(r && r.tracked) syncTrack(r.number, patch, { kind:"repair", data:{ ...r, ...patch }, uid:id }); } catch(e){ toast("Couldn't save that change"); } };
   document.querySelectorAll("[data-rmsg]").forEach(b => b.onclick = () => openMsg("repair", byId[b.dataset.rmsg]));
   document.querySelectorAll("[data-notes]").forEach(b => b.onclick = () => { const id = b.dataset.notes, row = document.getElementById("notes-" + id); const open = row.hidden; row.hidden = !open; b.setAttribute("aria-expanded", String(open)); open ? openNotes.add(id) : openNotes.delete(id); });
   document.querySelectorAll("[data-intake]").forEach(c => c.onchange = () => { const r = byId[c.dataset.intake]; upd(c.dataset.intake, { intake:{ ...(r.intake || {}), [c.dataset.k]:c.checked } }, "Intake saved"); });
@@ -1708,7 +1734,8 @@ async function lookupTrack(raw){
       const first = !trackKey, changed = !first && key !== trackKey; trackKey = key;
       renderTrack(code, t, first || changed);
       if(changed && t) toast("Update: " + statusName(t));
-    }, () => { got = true; clearTimeout(timer); renderTrack(code, null); });
+    }, () => { got = true; clearTimeout(timer); if(trackShown !== code) return;
+      $("#trackResult").innerHTML = `<div class="tr-empty"><svg class="tr-icon" aria-hidden="true"><use href="#i-aperture"/></svg><p class="err">Tracking couldn't be read right now.</p><p class="note">Try again in a minute. If it keeps happening, message us with your code: <span class="contact-line">${esc(contactLine())}</span></p></div>`; });
   } catch(e){ clearTimeout(timer); renderTrack(code, null); }
 }
 $("#trackForm").addEventListener("submit", e => { e.preventDefault(); lookupTrack($("#trackCode").value); });
