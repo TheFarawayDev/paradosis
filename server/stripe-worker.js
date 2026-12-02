@@ -20,9 +20,14 @@
  *   FIREBASE_API_KEY               the web apiKey from the site's settings block
  *   SITE_URL                       https://paradosis.farostechnologiesinc.com
  *   ALLOWED_ORIGIN                 https://paradosis.farostechnologiesinc.com
- *   STRIPE_AUTOMATIC_TAX           "true" to turn on Stripe Tax (only after you add a registration)
- *   STRIPE_TAX_CODE_PART           optional txcd_... for parts (from Stripe's tax code list)
- *   STRIPE_TAX_CODE_FEE            optional txcd_... for labor and fees
+ *
+ * Sales tax (Indiana charges 7% on the parts; separately listed repair labor isn't taxed):
+ *   STRIPE_AUTOMATIC_TAX           "true" = Stripe Tax works out the tax (needs your Indiana
+ *                                  registration added in Stripe → Tax). Otherwise the worker adds
+ *                                  a SALES_TAX_RATE line on the parts, the same way the site shows it.
+ *   SALES_TAX_RATE                 default 0.07
+ *   STRIPE_TAX_CODE_PART           default txcd_99999999 (General - Tangible Goods)
+ *   STRIPE_TAX_CODE_FEE            default txcd_20080005 (Repair of Tangible Personal Property, labor only)
  *   STRIPE_SHIPPING_RATES          for mailed repairs: shipping rate IDs (shr_...,shr_...) made in
  *                                  Dashboard → Product catalog → Shipping rates. The first is preselected.
  *   SHIPPING_FLAT                  or a flat return-shipping price in dollars, like "12.50"
@@ -100,12 +105,21 @@ function shippingOptions(env) {
     type: "fixed_amount", display_name: "Return shipping (USPS)",
     fixed_amount: { amount: flat, currency: "usd" },
     delivery_estimate: { minimum: { unit: "business_day", value: 2 }, maximum: { unit: "business_day", value: 5 } },
-    ...(autoTax(env) ? { tax_behavior: "exclusive", tax_code: "txcd_92010001" } : {})
+    ...(autoTax(env) ? { tax_behavior: "exclusive", tax_code: env.STRIPE_TAX_CODE_SHIPPING || "txcd_92010001" } : {})
   } }];
   return [];
 }
-const taxCode = (env, kind) => (kind === "fee" ? env.STRIPE_TAX_CODE_FEE : env.STRIPE_TAX_CODE_PART) || undefined;
 const autoTax = env => String(env.STRIPE_AUTOMATIC_TAX || "").toLowerCase() === "true";
+const taxCode = (env, kind) => kind === "tax" ? "txcd_00000000"
+  : kind === "fee" ? (env.STRIPE_TAX_CODE_FEE || "txcd_20080005") : (env.STRIPE_TAX_CODE_PART || "txcd_99999999");
+/* Without Stripe Tax, add the state sales tax on the parts as its own line (matches the site's price). */
+function withTax(env, lines) {
+  if (autoTax(env)) return lines;
+  const parts = lines.filter(l => l.kind === "part").reduce((a, l) => a + l.amount, 0);
+  const rate = env.SALES_TAX_RATE !== undefined ? Number(env.SALES_TAX_RATE) : 0.07;
+  const tax = Math.round(parts * rate);
+  return tax > 0 ? lines.concat([{ kind: "tax", name: `Indiana sales tax (${+(rate * 100).toFixed(2)}% on parts)`, amount: tax }]) : lines;
+}
 
 /* Mark a repair paid (from a verified Stripe event). Needs FIREBASE_DB_SECRET. */
 async function markPaid(env, code, stage, amount, ref) {
@@ -196,7 +210,8 @@ export default {
           mode: "payment", ui_mode: "elements", customer_email: email,
           return_url: `${env.SITE_URL}/?checkout={CHECKOUT_SESSION_ID}#track`,
           client_reference_id: code, integration_identifier: INTEGRATION_ID,
-          line_items: d.lines.map(l => ({ quantity: 1, price_data: { currency: "usd", unit_amount: l.amount, product_data: { name: l.name, tax_code: taxCode(env, l.kind) } } })),
+          line_items: withTax(env, d.lines).map(l => ({ quantity: 1, price_data: { currency: "usd", unit_amount: l.amount,
+            tax_behavior: autoTax(env) ? "exclusive" : undefined, product_data: { name: l.name, tax_code: taxCode(env, l.kind) } } })),
           automatic_tax: autoTax(env) ? { enabled: "true" } : undefined,
           metadata: { code, stage },
           payment_intent_data: { description: `Paradosis ${code} ${d.label}`, metadata: { code, stage } },
@@ -223,7 +238,8 @@ export default {
           description: `Paradosis repair ${code}`, automatic_tax: autoTax(env) ? { enabled: "true" } : undefined, metadata: { code, stage },
           shipping_cost: shipOpt || undefined
         });
-        for (const l of d.lines) await stripe(env, "POST", "/v1/invoiceitems", { customer: cust.id, invoice: inv.id, currency: "usd", amount: l.amount, description: l.name, tax_code: taxCode(env, l.kind) });
+        for (const l of withTax(env, d.lines)) await stripe(env, "POST", "/v1/invoiceitems", { customer: cust.id, invoice: inv.id, currency: "usd", amount: l.amount,
+          description: l.name, tax_code: taxCode(env, l.kind), tax_behavior: autoTax(env) ? "exclusive" : undefined });
         let fin = await stripe(env, "POST", `/v1/invoices/${inv.id}/finalize`, {});
         if (mail) fin = await stripe(env, "POST", `/v1/invoices/${inv.id}/send`, {});
         return reply(200, { id: fin.id, url: fin.hosted_invoice_url, emailed: !!mail, amount: (fin.amount_due || 0) / 100 });

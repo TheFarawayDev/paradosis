@@ -149,17 +149,23 @@ const KIND = { part:"Item", fee:"Fee" };
 const BASE_FEE = 40;
 const asLines = v => (Array.isArray(v) ? v : v && typeof v === "object" ? Object.keys(v).sort((a, b) => a - b).map(k => v[k]) : []).filter(l => l && typeof l === "object").map(l => ({ kind: l.kind === "fee" ? "fee" : "part", name: String(l.name || ""), amount: Math.max(0, Number(l.amount) || 0) }));
 const linesTotal = ls => Math.round(ls.reduce((s, l) => s + (Number(l.amount) || 0), 0) * 100) / 100;
-const quoteLabel = r => { const ls = asLines(r && r.lines); return ls.length ? money(linesTotal(ls)) : ((r && r.quote) || ""); };
+/* Indiana sales tax (7%) applies to the parts we sell. Separately listed labor and service fees aren't taxed. */
+const SALES_TAX = { rate: 0.07, label: "Indiana sales tax" };
+const taxOn = items => Math.round(items * SALES_TAX.rate * 100) / 100;
+const quoteLabel = r => { const ls = asLines(r && r.lines); return ls.length ? money(linesTotal(ls) + taxOn(linesTotal(ls.filter(l => l.kind === "part")))) : ((r && r.quote) || ""); };
 function quoteViewHTML(r){
   const ls = asLines(r.lines);
   if(!ls.length) return r.quote ? `<div class="qview"><div class="qv-total"><span>Price</span><b class="tnum">${esc(r.quote)}</b></div></div>` : "";
   const sub = k => linesTotal(ls.filter(l => l.kind === k));
   return `<div class="qview"><ul>${ls.map((l, i) => `<li><span class="qv-n tnum">${String(i + 1).padStart(2, "0")}</span><span class="qv-kind k-${l.kind}">${KIND[l.kind]}</span><span class="qv-name">${esc(l.name)}</span><span class="tnum qv-amt">${money(l.amount)}</span></li>`).join("")}</ul>
-    <div class="qv-sum"><span>Items <b class="tnum">${money(sub("part"))}</b></span><span>Fees <b class="tnum">${money(sub("fee"))}</b></span></div>
-    <div class="qv-total"><span>Total</span><b class="tnum">${money(linesTotal(ls))}</b></div></div>`;
+    <div class="qv-sum"><span>Items <b class="tnum">${money(sub("part"))}</b></span><span>Fees <b class="tnum">${money(sub("fee"))}</b></span>${sub("part") ? `<span>Sales tax <small>7% on items</small> <b class="tnum">${money(taxOn(sub("part")))}</b></span>` : ""}</div>
+    <div class="qv-total"><span>Total</span><b class="tnum">${money(linesTotal(ls) + taxOn(sub("part")))}</b></div></div>`;
 }
-const POLICY_VERSION = "2026-11-30";
-function repairMoney(r){ const ls = asLines(r && r.lines); return { lines:ls, fees:linesTotal(ls.filter(l => l.kind === "fee")), items:linesTotal(ls.filter(l => l.kind === "part")), total:linesTotal(ls) }; }
+const POLICY_VERSION = "2026-12-01";
+function repairMoney(r){
+  const ls = asLines(r && r.lines), fees = linesTotal(ls.filter(l => l.kind === "fee")), items = linesTotal(ls.filter(l => l.kind === "part")), tax = taxOn(items);
+  return { lines:ls, fees, items, tax, balance: Math.round((items + tax) * 100) / 100, total: Math.round((fees + items + tax) * 100) / 100 };
+}
 /* Down payment = the fees, due once the price is approved. Balance = the items, due when the repair is done.
    The device is held until the balance is paid. */
 function repairDue(r){
@@ -167,7 +173,7 @@ function repairDue(r){
   const m = repairMoney(r);
   if(!m.lines.length || !["approved","repairing","ready"].includes(r.status)) return null;
   if(!r.depositPaid && m.fees > 0) return { stage:"deposit", amount:m.fees, label:"Down payment", what:"the fees" };
-  if(r.status === "ready" && !r.balancePaid && m.items > 0) return { stage:"balance", amount:m.items, label:"Balance", what:"the items" };
+  if(r.status === "ready" && !r.balancePaid && m.items > 0) return { stage:"balance", amount:m.balance, label:"Balance", what:"the items plus sales tax" };
   return null;
 }
 const isHeld = r => !!r && r.status === "ready" && !!repairDue(r);
@@ -175,7 +181,7 @@ function paySteps(r){
   const m = repairMoney(r); if(!m.lines.length) return "";
   const depDone = r.depositPaid || m.fees === 0, balDone = r.balancePaid || m.items === 0, due = repairDue(r);
   const cell = (n, label, amt, sub, done, isDue, wait) => `<div class="ps ${done ? "done" : isDue ? "due" : ""}"><span class="meta">${n} · ${label}</span><b class="tnum">${money(amt)}</b><small>${sub}</small>${done ? stamp(amt ? "Paid" : "Nothing due", "good", "sm") : isDue ? stamp("Due now", "warn", "sm") : `<span class="ps-wait">${wait}</span>`}</div>`;
-  return `<div class="paysteps">${cell("1", "Down payment", m.fees, "The fees. Due when you approve.", depDone, due && due.stage === "deposit", "After you approve")}${cell("2", "Balance", m.items, "The items. Due when it's fixed.", balDone, due && due.stage === "balance", "When it's done")}</div>`;
+  return `<div class="paysteps">${cell("1", "Down payment", m.fees, "The fees. Due when you approve.", depDone, due && due.stage === "deposit", "After you approve")}${cell("2", "Balance", m.balance, m.tax ? `The items plus ${money(m.tax)} sales tax. Due when it's fixed.` : "The items. Due when it's fixed.", balDone, due && due.stage === "balance", "When it's done")}</div>`;
 }
 const canDecide = r => !!r && r.status === "quoted" && !!quoteLabel(r);
 function decideHTML(r){
@@ -1355,7 +1361,7 @@ function quoteCell(r){
   return `<div class="qcell">${price ? `<b class="tnum">${esc(price)}</b><span class="sub">${ls.length ? `${n("part")} item${n("part") === 1 ? "" : "s"} · ${n("fee")} fee${n("fee") === 1 ? "" : "s"}` : "Older price"}</span>` : `<span class="sub">No price yet</span>`}
     ${ls.length ? (() => { const m = repairMoney(r), id = esc(r.id);
       const row = (label, amt, paid, stage) => `<span class="qpay"><span>${label} <b class="tnum">${money(amt)}</b></span>${amt === 0 ? `<span class="sub">None</span>` : paid ? `<span class="qpaid">Paid<button type="button" class="qundo" data-runpay="${id}" data-stage="${stage}" aria-label="Undo ${label.toLowerCase()} paid">×</button></span>` : `<button type="button" class="qmark" data-rpay="${id}" data-stage="${stage}">Mark paid</button>`}</span>`;
-      return `<span class="qpays">${row("Down", m.fees, r.depositPaid, "deposit")}${row("Balance", m.items, r.balancePaid, "balance")}</span>${isHeld(r) ? `<span class="sub c-warn">Holding device until paid</span>` : ""}`; })() : ""}
+      return `<span class="qpays">${row("Down", m.fees, r.depositPaid, "deposit")}${row("Balance", m.balance, r.balancePaid, "balance")}</span>${isHeld(r) ? `<span class="sub c-warn">Holding device until paid</span>` : ""}`; })() : ""}
     <button class="qopen" type="button" data-qopen="${esc(r.id)}" aria-expanded="${openQuotes.has(r.id)}">${price ? "Edit quote" : "<span aria-hidden=\"true\">+</span> Build quote"}</button></div>`;
 }
 let lastRepairsSnap = null;
@@ -1440,10 +1446,10 @@ function renderRepairs(snap){
         <button type="button" class="qx" data-qx="${i}" aria-label="Remove line ${i + 1}">×</button></li>`).join("")}</ol>
       <div class="qadds"><button type="button" class="qplus" data-qadd="part"><span aria-hidden="true">+</span>Part at cost</button><button type="button" class="qplus" data-qadd="base" ${ls.some(l => l.kind === "fee" && /base fee/i.test(l.name)) ? "disabled" : ""}><span aria-hidden="true">+</span>Base fee $${BASE_FEE}</button><button type="button" class="qplus" data-qadd="extra"><span aria-hidden="true">+</span>Major rebuild labor</button></div>
       <p class="qhint">Parts go in at exactly what we paid. The base fee is $${BASE_FEE}; add rebuild labor only for a major rebuild.</p>
-      <div class="qfoot"><dl><div><dt>Items</dt><dd class="tnum" data-qt="part">${money(tot("part"))}</dd></div><div><dt>Fees</dt><dd class="tnum" data-qt="fee">${money(tot("fee"))}</dd></div><div class="qtot"><dt>Total</dt><dd class="tnum" data-qt="">${money(tot())}</dd></div></dl>
+      <div class="qfoot"><dl><div><dt>Items</dt><dd class="tnum" data-qt="part">${money(tot("part"))}</dd></div><div><dt>Fees</dt><dd class="tnum" data-qt="fee">${money(tot("fee"))}</dd></div><div><dt>Tax 7%</dt><dd class="tnum" data-qt="tax">${money(taxOn(tot("part")))}</dd></div><div class="qtot"><dt>Total</dt><dd class="tnum" data-qt="all">${money(tot() + taxOn(tot("part")))}</dd></div></dl>
         <div class="qbtns">${sent.length ? `<button class="btn btn-ghost btn-sm" type="button" data-qclear>Withdraw price</button>` : ""}<button class="btn btn-bone btn-sm" type="button" data-qsend ${dirty || !sent.length ? "" : "disabled"}>${sent.length ? "Send updated price" : "Send price to student"}</button></div></div>
       <p class="note c-warn" data-qerr hidden></p>`;
-    const totals = () => box.querySelectorAll("[data-qt]").forEach(d => d.textContent = money(tot(d.dataset.qt)));
+    const totals = () => box.querySelectorAll("[data-qt]").forEach(d => d.textContent = money(d.dataset.qt === "tax" ? taxOn(tot("part")) : d.dataset.qt === "all" ? tot() + taxOn(tot("part")) : tot(d.dataset.qt)));
     box.querySelectorAll("[data-qk]").forEach(b => b.onclick = () => { ls[+b.dataset.qk].kind = b.dataset.k; renderQuote(id); });
     box.querySelectorAll("[data-qname]").forEach(i => i.oninput = () => { ls[+i.dataset.qname].name = i.value; box.querySelector("[data-qsend]").disabled = false; });
     box.querySelectorAll("[data-qamt]").forEach(i => i.oninput = () => { ls[+i.dataset.qamt].amount = i.value === "" ? "" : Math.max(0, parseFloat(i.value) || 0); totals(); box.querySelector("[data-qsend]").disabled = false; });
@@ -1566,9 +1572,9 @@ function composeMsg(kind, r, t){
   const M = {
     received:[`Repair request ${r.number} received`, `Hi ${first},\n\nWe got your repair request for your ${r.model} (${r.issue}).\nHand-off: ${where}\n\nWe'll look at it and send a price before doing any work.`],
     quote:[`Price ready for repair ${r.number}`, `Hi ${first},\n\nHere's the price for your ${r.model} repair (${r.issue}):\n${asLines(r.lines).length ? asLines(r.lines).map(l => `- ${KIND[l.kind]}: ${l.name}, ${money(l.amount)}`).join("\n") + "\nTotal: " + quoteLabel(r) : (r.quote || "Posted on our site")}\n\nApprove or decline on the Track page, or reply to this message. Nothing is fixed until you approve.`],
-    deposit:[`Down payment for repair ${r.number}`, `Hi ${first},\n\nThanks for approving the price. Before we start, the fees are due as a down payment: ${money(repairMoney(r).fees)}.\nPay on the Track page (card, Cash App, or PayPal), or in cash at the Commons.\n\nThe rest (${money(repairMoney(r).items)}, the parts) is due when it's fixed.`],
+    deposit:[`Down payment for repair ${r.number}`, `Hi ${first},\n\nThanks for approving the price. Before we start, the fees are due as a down payment: ${money(repairMoney(r).fees)}.\nPay on the Track page (card, Cash App, or PayPal), or in cash at the Commons.\n\nThe rest (${money(repairMoney(r).balance)}, the parts plus Indiana sales tax) is due when it's fixed.`],
     started:[`Repair ${r.number} started`, `Hi ${first},\n\nYou approved the price, so we've started on your ${r.model}. Most repairs take 1 to 5 school days.`],
-    ready:[`Your ${r.model} is ready`, `Hi ${first},\n\nYour ${r.model} is fixed.${repairMoney(r).lines.length ? `\nBalance due: ${money(r.balancePaid ? 0 : repairMoney(r).items)}` : quoteLabel(r) ? "\nTotal: " + quoteLabel(r) : ""}\nPickup: ${where}\n\nPay the balance on the Track page or in cash at pickup. Per the repair agreement, we hold the device until it's paid.`],
+    ready:[`Your ${r.model} is ready`, `Hi ${first},\n\nYour ${r.model} is fixed.${repairMoney(r).lines.length ? `\nBalance due: ${money(r.balancePaid ? 0 : repairMoney(r).balance)}` : quoteLabel(r) ? "\nTotal: " + quoteLabel(r) : ""}\nPickup: ${where}\n\nPay the balance on the Track page or in cash at pickup. Per the repair agreement, we hold the device until it's paid.`],
     returned:[`Repair ${r.number} complete`, `Hi ${first},\n\nYour ${r.model} is back with you. If anything acts up in the next 30 days, tell us and we'll check it again.`]
   };
   const [subject, body] = M[t] || M.received;
