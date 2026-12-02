@@ -196,6 +196,27 @@ export default {
     }
 
     if (req.method === "OPTIONS") return new Response(null, { status: 204, headers: cors });
+
+    // Opening the server in a browser shows a setup check: only yes/no for each setting, never the values.
+    if (req.method === "GET" && ["/", "/health", "/checkout", "/invoice", "/webhook"].includes(url.pathname)) {
+      const key = String(env.STRIPE_SECRET_KEY || "");
+      return reply(200, {
+        service: "Paradosis payments",
+        note: url.pathname === "/" || url.pathname === "/health" ? "Setup check." : `${url.pathname} only accepts POST requests from the website or Stripe. Opening it in a browser won't do anything.`,
+        ready: !!(key && env.STRIPE_WEBHOOK_SECRET && env.FIREBASE_DB_SECRET && env.FIREBASE_DB && env.SITE_URL && env.ALLOWED_ORIGIN),
+        checks: {
+          STRIPE_SECRET_KEY: key ? (key.startsWith("rk_live_") ? "set (restricted, live)" : key.startsWith("rk_test_") ? "set (restricted, test)" : key.startsWith("sk_") ? "set (full secret key: use a restricted key instead)" : "set, but doesn't look like a Stripe key") : "missing",
+          STRIPE_WEBHOOK_SECRET: env.STRIPE_WEBHOOK_SECRET ? (String(env.STRIPE_WEBHOOK_SECRET).startsWith("whsec_") ? "set" : "set, but doesn't start with whsec_") : "missing",
+          FIREBASE_DB_SECRET: env.FIREBASE_DB_SECRET ? "set" : "missing (repairs won't be marked paid automatically)",
+          FIREBASE_DB: env.FIREBASE_DB || "missing",
+          FIREBASE_API_KEY: env.FIREBASE_API_KEY ? "set" : "missing (staff Card invoice button won't work)",
+          SITE_URL: env.SITE_URL || "missing",
+          ALLOWED_ORIGIN: env.ALLOWED_ORIGIN || "missing",
+          tax: autoTax(env) ? "Stripe Tax" : `flat ${env.SALES_TAX_RATE !== undefined ? env.SALES_TAX_RATE : 0.07} on parts`,
+          returnShipping: env.STRIPE_SHIPPING_RATES ? "shipping rates" : env.SHIPPING_FLAT ? `flat $${env.SHIPPING_FLAT}` : "address only, no charge"
+        }
+      });
+    }
     if (allowed.length && origin && !allowed.includes(origin)) return reply(403, { error: "Not allowed from this site." });
 
     try {
