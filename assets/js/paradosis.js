@@ -852,6 +852,7 @@ async function renderCardStripe(el, o){
     stripeObj = stripeObj || S(STRIPE_CFG().publishableKey);
     const sec = stripeApi("/checkout", { method:"POST", headers:{ "Content-Type":"application/json" }, body:JSON.stringify({ code:o.number, stage:o.kind === "repair" ? o.stage : "order" }) })
       .then(j => { info = j; return (secret = j.clientSecret); });
+    sec.catch(() => {});   // handled below; stops a stray "uncaught" in the console
     const checkout = stripeCheckout = stripeObj.initCheckoutElementsSdk({ clientSecret: sec, elementsOptions: { appearance: STRIPE_LOOK, fonts: STRIPE_FONTS } });
     await sec;
     if(!el.isConnected) return dropStripeCheckout();
@@ -898,8 +899,11 @@ async function renderCardStripe(el, o){
       } catch(e2){ showErr(e2.message || "The payment didn't go through."); btn.disabled = false; btn.textContent = label; }
     };
   } catch(e){
-    q("[data-sxpay]").innerHTML = `<p class="err">${esc(e.message || "Checkout couldn't load.")}</p><p class="note">You can pay cash at the Commons, or message us and we'll send a card invoice: <span class="contact-line">${esc(contactLine())}</span></p>`;
-    btn.hidden = true;
+    // Checkout couldn't start (server not updated yet, or the price needs a check): show the card-invoice route instead of a dead end
+    dropStripeCheckout();
+    const msg = /unknown payment step/i.test(e.message || "") ? "Online checkout for this isn't switched on yet." : (e.message || "Checkout couldn't load.");
+    renderCardInvoice(el, o);
+    el.insertAdjacentHTML("afterbegin", `<p class="err sx-fallback">${esc(msg)} You can still pay by card with a Stripe invoice${o.method === "mail" ? "" : ", or in cash"}:</p>`);
   }
 }
 /* Back from a Stripe redirect (some banks need one): show how it went, then tidy the address bar. */
