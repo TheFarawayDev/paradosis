@@ -2018,7 +2018,7 @@ function route(){
   document.querySelectorAll("[data-nav]").forEach(a => { if(a.dataset.nav === h) a.setAttribute("aria-current", "page"); else a.removeAttribute("aria-current"); });
   $("#statusStrip").hidden = h === "staff";
   document.title = h === "home" ? "Paradosis" : PAGES[h] + " · Paradosis";
-  const n = Object.keys(PAGES).indexOf(h) + 1; $("#tbSheet").textContent = String(n).padStart(2, "0") + " / " + String(Object.keys(PAGES).length).padStart(2, "0") + " · " + (h === "home" ? "Home" : PAGES[h]);
+  const n = Object.keys(PAGES).indexOf(h) + 1; if($("#tbSheet")) $("#tbSheet").textContent = String(n).padStart(2, "0") + " / " + String(Object.keys(PAGES).length).padStart(2, "0") + " · " + (h === "home" ? "Home" : PAGES[h]);
   if(h === "track") renderMyCodes();
   if(polTarget){ if($("#drawer")?.classList.contains("on")) closeCart(); setTimeout(() => document.getElementById(polTarget)?.scrollIntoView({ behavior:"instant", block:"start" }), 30); }
   else if(changed || h !== "home") window.scrollTo(0, 0);

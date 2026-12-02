@@ -2091,3 +2091,55 @@ body:not(.shop-on) .sh-about{grid-column:span 2}
 .sh-split .meta{color:var(--ink)!important;opacity:1!important;font-weight:600;letter-spacing:.14em}
 .sh-title,.sheet>.sh-cell:not(.sh-about):not(.sh-notes):not(nav),.sh-split>div{align-content:start!important}
 .sh-split>div{gap:12px!important}
+
+/* ---------- footer: two rows now (links, then pay + notes) ---------- */
+.sheet>.sh-pay{grid-column:1/-1;display:grid;grid-template-columns:auto minmax(0,1fr);align-items:center;gap:12px 28px!important;padding:18px 24px!important}
+.spay-head{display:grid;gap:6px}
+.spay-head .meta{color:var(--ink)!important;font-weight:600;letter-spacing:.14em}
+.spay-safe{display:inline-flex;align-items:center;gap:6px;font-size:12.5px;color:var(--ink-soft);white-space:nowrap}
+.spay-safe svg,.pw-safe svg{width:14px;height:14px;flex:none;color:var(--good)}
+.paybadges{list-style:none;margin:0;padding:0;display:flex;flex-wrap:wrap;gap:8px;justify-content:flex-end}
+.paybadges li{display:inline-flex;align-items:center;gap:8px;height:34px;padding:0 12px;border:1px solid var(--line-strong);border-radius:5px;background:var(--sheet-2);font-size:13px;font-weight:500;color:var(--ink);white-space:nowrap}
+.paybadges svg{width:17px;height:17px;color:var(--ink-soft)}
+.paybadges .pb-plan{background:var(--ink);border-color:var(--ink);color:#fff}
+.paybadges .pb-plan svg{color:rgba(255,255,255,.85)}
+.sheet>.sh-notes{grid-template-columns:auto minmax(0,1fr) auto!important;gap:8px 18px!important}
+.sh-notes>span:first-child{color:var(--ink);font-weight:500;white-space:nowrap}
+.sh-legal{color:var(--ink-faint)}
+.sh-about .foot-contact{margin-top:2px}
+.sheet .sh-cell ul a::before{flex:none}
+@media (max-width:980px){.sheet>.sh-pay{grid-template-columns:1fr}.paybadges{justify-content:flex-start}.sheet>.sh-notes{grid-template-columns:1fr auto!important}.sh-legal{grid-column:1/-1;grid-row:2}}
+@media (max-width:640px){.sheet>.sh-pay{padding:18px!important}.paybadges li{height:32px;font-size:12.5px;padding:0 10px}.sheet>.sh-notes{grid-template-columns:1fr!important}.sh-notes>span:first-child{white-space:normal}.sh-legal{grid-row:auto}}
+
+/* ---------- Help: ways to pay ---------- */
+.payways{margin-top:var(--blk-gap);border:1px solid var(--blk-line);border-radius:var(--blk-rad);background:var(--sheet-1);box-shadow:var(--lift);overflow:hidden}
+.pw-head{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.1fr);align-items:end;gap:16px 32px;padding:var(--blk-pad);border-bottom:1px solid var(--blk-line)}
+.pw-head h3{font-size:19px;margin-top:4px}
+.pw-safe{display:flex;align-items:flex-start;gap:10px;margin:0;padding:12px 14px;border:1px solid var(--line-strong);border-radius:6px;background:var(--sheet-2);font-size:13.5px;line-height:1.45;color:var(--ink-soft)}
+.pw-safe svg{width:16px;height:16px;margin-top:2px}
+.pw-safe b{color:var(--ink)}
+.pw-grid{list-style:none;margin:0;padding:0;display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:1px;background:#c7d3e0}
+.pw-grid li{display:grid;align-content:start;gap:6px;padding:20px var(--blk-pad);background:var(--sheet-1)}
+.pw-grid svg{width:26px;height:26px;color:var(--ink);margin-bottom:6px}
+.pw-grid b{font-size:15px;color:var(--ink-strong);line-height:1.25}
+.pw-grid span{font-size:13.5px;line-height:1.45;color:var(--ink-soft)}
+.pw-grid a{text-decoration:underline;color:var(--info)}
+.pw-grid .pw-plan{background:#dbe7f4}
+.pw-facts{margin:0;display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:1px;background:#c7d3e0;border-top:1px solid var(--blk-line)}
+.pw-facts>div{padding:14px var(--blk-pad);background:var(--sheet-3)}
+.pw-facts dt{font:600 10.5px var(--f-mono);letter-spacing:.14em;text-transform:uppercase;color:var(--ink)}
+.pw-facts dd{margin:4px 0 0;font-size:13.5px;line-height:1.45;color:var(--ink-soft)}
+@media (max-width:1100px){.pw-grid{grid-template-columns:repeat(3,minmax(0,1fr))}.pw-grid .pw-plan{grid-column:span 2}}
+@media (max-width:760px){.pw-head{grid-template-columns:1fr}.pw-grid{grid-template-columns:1fr 1fr}.pw-grid .pw-plan{grid-column:1/-1}.pw-facts{grid-template-columns:1fr}}
+@media (max-width:420px){.pw-grid{grid-template-columns:1fr}}
+.opt p a{text-decoration:underline;color:var(--info)}
+.sheet .sh-pay ul.paybadges{display:flex!important;flex-wrap:wrap;gap:8px!important}
+.sheet .sh-pay ul.paybadges li{padding:0 12px}
+.payways+.guarantee,.duo+.payways{margin-top:var(--blk-gap)!important}
+@media (max-width:760px){
+  .pw-grid{grid-template-columns:1fr!important}
+  .pw-grid li{grid-template-columns:28px minmax(0,1fr);column-gap:14px;row-gap:2px;padding:14px var(--blk-pad)}
+  .pw-grid li svg{grid-row:span 2;width:22px;height:22px;margin:2px 0 0}
+  .pw-grid .pw-plan{grid-column:auto}
+  .pw-facts>div{padding:12px var(--blk-pad)}
+}
