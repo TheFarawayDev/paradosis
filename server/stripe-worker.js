@@ -33,12 +33,17 @@
  *                                  Dashboard → Product catalog → Shipping rates. The first is preselected.
  *   SHIPPING_FLAT                  or a flat return-shipping price in dollars, like "12.50"
  *
+ * Laptop orders (PD- codes): the price is worked out again from the store's prices in settings and
+ * must match the order. Once staff mark an order "Being prepared" its saved total is charged.
+ * STRIPE_TAX_CODE_SERVICE (default txcd_20030000, General - Services) is used for "Setup and transfer".
+ *
  * Mailed repairs: when the balance is paid (that's when we mail it back), Checkout asks for
  * the return address and adds return shipping. The address is saved to the repair's notes.
  */
 const STRIPE_VERSION = "2026-11-18.endive";
 const INTEGRATION_ID = "paradosis-repair-desk-kqzvtrmw";
 const CODE = /^RX-[A-Z0-9]{4}-[A-Z0-9]{4}$/;
+const ORDER = /^PD-[A-Z0-9]{4}-[A-Z0-9]{4}$/;
 const cents = n => Math.round(Number(n || 0) * 100);
 const asLines = v => (Array.isArray(v) ? v : v && typeof v === "object" ? Object.keys(v).sort((a, b) => a - b).map(k => v[k]) : [])
   .filter(l => l && typeof l === "object")
@@ -96,6 +101,65 @@ async function due(env, code, stage) {
   }
   throw new Error("Unknown payment step.");
 }
+/* What a laptop order owes. The site saves the price; here it's worked out again from the store's
+   own prices (settings), so a changed number in the browser can't lower it. Once staff mark an order
+   "Being prepared" the customer can't edit it anymore, so that saved total is the one we charge. */
+const LAPTOP_ADDONS = { case: "UZBL Air clear case", charger: "Spare 45W USB-C charger", protector: "Screen protector, installed",
+  setup: "Setup and transfer", plan: "1-year protection plan" };
+const ADDON_FITS = { case: ["hp-g9", "dell-3100"] };
+const KIT = ["case", "charger", "protector"];
+const UNTAXED_ADDONS = ["setup"];   // a separately stated service, no goods
+const r2 = n => Math.round(n * 100) / 100;
+async function dueOrder(env, code) {
+  if (typeof code !== "string" || !ORDER.test(code)) throw new Error("That order code isn't valid.");
+  const tr = await db(env, `track/${code}`);
+  if (!tr || tr.kind !== "order" || !tr.uid) throw new Error("We couldn't find that order.");
+  const o = await db(env, `orders/${tr.uid}`);
+  if (!o || o.number !== code) throw new Error("We couldn't find that order.");
+  if (o.pay !== "online") throw new Error("This order is paid in cash at hand-off.");
+  if (o.paid) throw new Error("This order is already paid.");
+  if (!["new", "prep"].includes(o.status)) throw new Error("Nothing is due on this order.");
+  const items = Array.isArray(o.items) ? o.items : Object.values(o.items || {});
+  const set = await db(env, "settings") || {};
+  const priceOf = id => Math.max(0, r2((Number((set.amazon || {})[id]) || 0) - (Number(set.discount) || 0)));
+  const addonPrice = a => r2(Number((set.addonPrices || {})[a]) || 0);
+  const lines = [];
+  let sub = 0, taxable = 0, known = true;
+  for (const it of items) {
+    const id = String(it.id || ""), ad = (Array.isArray(it.addonIds) ? it.addonIds : Object.values(it.addonIds || {}))
+      .filter(a => LAPTOP_ADDONS[a] && (!ADDON_FITS[a] || ADDON_FITS[a].includes(id)));
+    if (!id || !(id in (set.amazon || {}))) known = false;
+    const kit = KIT.every(k => ad.includes(k)) ? Number(set.kitSave) || 0 : 0;
+    const p = priceOf(id), item = r2(p + ad.reduce((s2, a) => s2 + addonPrice(a), 0) - kit), free = ad.filter(a => UNTAXED_ADDONS.includes(a)).reduce((s2, a) => s2 + addonPrice(a), 0);
+    sub = r2(sub + item); taxable = r2(taxable + item - free);
+    lines.push({ kind: "part", name: String(it.model || "Laptop").slice(0, 120), amount: cents(p) });
+    const mine = ad.map(a => ({ kind: UNTAXED_ADDONS.includes(a) ? "service" : "part", name: LAPTOP_ADDONS[a], amount: cents(addonPrice(a)), kit: KIT.includes(a) }));
+    if (kit) spread(mine.filter(l => l.kit), cents(kit));   // the backpack kit savings come off the case, charger, and protector
+    mine.forEach(l => { l.name += l.kit && kit ? " (backpack kit)" : ""; delete l.kit; lines.push(l); });
+  }
+  const promo = (set.promos || []).find(p => p.code === String(o.promo || "").toUpperCase());
+  const off = promo ? r2(Math.min(sub, promo.type === "pct" ? sub * promo.amount / 100 : promo.amount)) : 0;
+  const rate = env.SALES_TAX_RATE !== undefined ? Number(env.SALES_TAX_RATE) : 0.07;
+  const tax = Math.round((sub ? taxable - off * taxable / sub : 0) * rate * 100) / 100;
+  const worked = r2(sub - off + tax), saved = r2(Number(o.total) || 0);
+  if (o.status === "new" && (!known || Math.abs(worked - saved) > 0.01)) throw new Error("The price changed. We'll check your order and message you, then you can pay.");
+  if (known && Math.abs(worked - saved) <= 0.01) return { tr, o, totalCents: cents(saved), lines: foldDiscounts(lines, off), label: "laptop order" };
+  // Staff-confirmed order whose prices have since changed: charge the confirmed total as saved.
+  const savedTax = cents(Number(o.tax) || 0);
+  return { tr, o, totalCents: cents(saved), label: "laptop order",
+    lines: [{ kind: "part", name: `Laptop order ${code}: ${items.map(i => i.model).filter(Boolean).join(", ")}`.slice(0, 120), amount: cents(saved) - savedTax }] };
+}
+/* Checkout can't take negative lines, so a discount is spread over the lines it applies to. */
+function spread(ls, cut) {
+  const base = ls.reduce((a, l) => a + l.amount, 0);
+  if (!(cut > 0) || !(base > 0)) return ls;
+  let left = Math.min(cut, base);
+  const total = left;
+  ls.forEach((l, i) => { const c = Math.min(l.amount, i === ls.length - 1 ? left : Math.round(total * l.amount / base)); l.amount -= c; left -= c; });
+  for (const l of ls) { if (left <= 0) break; const c = Math.min(l.amount, left); l.amount -= c; left -= c; }
+  return ls;
+}
+const foldDiscounts = (lines, off) => spread(lines, cents(off)).filter(l => l.amount > 0);
 /* Return shipping for mailed repairs */
 async function isMailed(env, tr) {
   if (tr.drop) return tr.drop === "mail";
@@ -116,7 +180,8 @@ function shippingOptions(env) {
 }
 const autoTax = env => String(env.STRIPE_AUTOMATIC_TAX || "").toLowerCase() === "true";
 const taxCode = (env, kind) => kind === "tax" ? "txcd_00000000"
-  : kind === "fee" ? (env.STRIPE_TAX_CODE_FEE || "txcd_20080005") : (env.STRIPE_TAX_CODE_PART || "txcd_99999999");
+  : kind === "fee" ? (env.STRIPE_TAX_CODE_FEE || "txcd_20080005")
+  : kind === "service" ? (env.STRIPE_TAX_CODE_SERVICE || "txcd_20030000") : (env.STRIPE_TAX_CODE_PART || "txcd_99999999");
 /* Without Stripe Tax, add the state sales tax on the parts as its own line (matches the site's price). */
 function withTax(env, lines) {
   if (autoTax(env)) return lines;
@@ -128,7 +193,9 @@ function withTax(env, lines) {
 
 /* Mark a repair paid (from a verified Stripe event). Needs FIREBASE_DB_SECRET. */
 async function markPaid(env, code, stage, amount, ref) {
-  if (!CODE.test(code || "") || !env.FIREBASE_DB_SECRET) return;
+  if (!env.FIREBASE_DB_SECRET) return;
+  if (ORDER.test(code || "")) return markOrderPaid(env, code, amount, ref);
+  if (!CODE.test(code || "")) return;
   const tr = await db(env, `track/${code}`);
   if (!tr) return;
   const now = new Date().toISOString(), flags = {};
@@ -138,6 +205,19 @@ async function markPaid(env, code, stage, amount, ref) {
   await db(env, `track/${code}`, send("PATCH", { ...flags, updatedAt: now }));
   if (tr.uid) {
     await db(env, `repairs/${tr.uid}`, send("PATCH", flags));
+    await db(env, `payments/${tr.uid}/${ref.replace(/[.#$\[\]\/]/g, "")}`,
+      send("PUT", { order: code, amount, status: "paid", at: now, method: "stripe", ref: ref.slice(0, 60) }));
+  }
+}
+
+async function markOrderPaid(env, code, amount, ref) {
+  const tr = await db(env, `track/${code}`);
+  if (!tr || tr.kind !== "order") return;
+  const now = new Date().toISOString(), send = (method, b) => ({ method, headers: { "Content-Type": "application/json" }, body: JSON.stringify(b) });
+  await db(env, `track/${code}`, send("PATCH", { paid: true, updatedAt: now }));
+  if (tr.uid) {
+    const o = await db(env, `orders/${tr.uid}`);
+    if (o && o.number === code) await db(env, `orders/${tr.uid}`, send("PATCH", { paid: true }));
     await db(env, `payments/${tr.uid}/${ref.replace(/[.#$\[\]\/]/g, "")}`,
       send("PUT", { order: code, amount, status: "paid", at: now, method: "stripe", ref: ref.slice(0, 60) }));
   }
@@ -235,6 +315,27 @@ async function handle(req, env) {
     try {
       if (url.pathname === "/checkout" && req.method === "POST") {
         const { code, stage } = await req.json();
+        if (stage === "order") {
+          const d = await dueOrder(env, code);
+          const email = /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(String(d.o.contact || "").trim()) ? String(d.o.contact).trim() : undefined;
+          let ls = d.lines;
+          if (!autoTax(env)) {   // the tax line is whatever's left of the saved total, so the charge matches the site to the cent
+            const rest = d.totalCents - ls.reduce((a, l) => a + l.amount, 0);
+            if (rest < 0) throw new Error("The price changed. We'll check your order and message you, then you can pay.");
+            if (rest > 0) ls = ls.concat([{ kind: "tax", name: `Indiana sales tax (${+((env.SALES_TAX_RATE !== undefined ? Number(env.SALES_TAX_RATE) : 0.07) * 100).toFixed(2)}%)`, amount: rest }]);
+          }
+          const s = await stripe(env, "POST", "/v1/checkout/sessions", {
+            mode: "payment", ui_mode: "elements", customer_email: email,
+            return_url: `${SITE_URL(env)}/?checkout={CHECKOUT_SESSION_ID}#track`,
+            client_reference_id: code, integration_identifier: INTEGRATION_ID,
+            line_items: ls.map(l => ({ quantity: 1, price_data: { currency: "usd", unit_amount: l.amount,
+              tax_behavior: autoTax(env) ? "exclusive" : undefined, product_data: { name: l.name, tax_code: taxCode(env, l.kind) } } })),
+            automatic_tax: autoTax(env) ? { enabled: "true" } : undefined,
+            metadata: { code, stage },
+            payment_intent_data: { description: `Paradosis ${code} ${d.label}`, metadata: { code, stage } }
+          });
+          return reply(200, { clientSecret: s.client_secret, needsEmail: !email, shipping: false });
+        }
         if (stage !== "deposit" && stage !== "balance") throw new Error("Unknown payment step.");
         const d = await due(env, code, stage);
         const ship = stage === "balance" && (await isMailed(env, d.tr));

@@ -561,7 +561,12 @@ const saveCart = () => store.set("paradosis-cart", cart);
 let view = "cart", lastOrder = null;
 let draft = store.get("paradosis-draft", {});
 const subtotal = () => r2(cart.reduce((s,i)=>s+itemPrice(i),0));
-const total = () => r2(subtotal() - promoOff(subtotal()));
+/* Indiana sales tax on a laptop order: on the laptops and goods, not on "Setup and transfer" (a
+   separately listed service). A promo comes off before tax. The payment server works this out the same way. */
+const UNTAXED_ADDONS = ["setup"];
+const taxableOf = i => r2(itemPrice(i) - validAddons(i).filter(a => UNTAXED_ADDONS.includes(a)).reduce((s,a)=>s+addonPrice(a),0));
+const salesTax = () => { const sub = subtotal(), tx = r2(cart.reduce((s,i)=>s+taxableOf(i),0)); return sub ? taxOn(tx - promoOff(sub) * tx / sub) : 0; };
+const total = () => r2(subtotal() - promoOff(subtotal()) + salesTax());
 function addToCart(id){ if(soldOut(id)) return; cart.push({ id, addons:[], key:Math.random().toString(36).slice(2,8) }); saveCart(); view = "cart"; renderCart(); openCart(); bumpCart(); toast("Added. Pick any add-ons below."); }
 function openCart(){ $("#drawer").classList.add("on"); $("#scrim").classList.add("on"); $("#drawer").setAttribute("aria-hidden","false"); $("#closeCart").focus(); }
 function closeCart(){ $("#drawer").classList.remove("on"); $("#scrim").classList.remove("on"); $("#drawer").setAttribute("aria-hidden","true"); if(view==="done"){ view="cart"; renderCart(); } }
@@ -589,6 +594,7 @@ function renderCart(){
     <div class="totals tnum"><div><span>Subtotal</span><span>${money(subtotal())}</span></div>
       ${promoOff(subtotal()) ? `<div class="c-good"><span>Promo ${esc(promoCode.toUpperCase())}</span><span>−${money(promoOff(subtotal()))}</span></div>` : ""}
       <div><span>Delivery</span><span>Included</span></div>
+      <div><span>Sales tax <small>Indiana 7%</small></span><span>${money(salesTax())}</span></div>
       <div class="grand"><span>Total</span><span>${money(total())}</span></div><div class="note"><span>Charged today</span><span>$0.00</span></div></div>
     <form id="checkout" novalidate>
       <p class="step-lbl">1 // Delivery</p>
@@ -676,8 +682,8 @@ async function submitOrder(e){
     name:v("name"), grade:v("grade"), contact:v("contact"), method:mth, pay, paid:false,
     addr: mth==="mail" ? v("addr") : "", locker: mth==="locker" ? v("locker") : "", slot: needsSlot ? v("slot") : "",
     date:v("date"), notes:v("notes"),
-    items: cart.map(i => { const m = model(i.id); return { model:m.name, addons:validAddons(i).map(a => ADDONS.find(x=>x.id===a).name), kit:hasKit(i), price:itemPrice(i) }; }),
-    promo: findPromo(promoCode) ? promoCode.toUpperCase() : "", promoOff: promoOff(subtotal()),
+    items: cart.map(i => { const m = model(i.id); return { id:m.id, model:m.name, addonIds:validAddons(i), addons:validAddons(i).map(a => ADDONS.find(x=>x.id===a).name), kit:hasKit(i), price:itemPrice(i) }; }),
+    promo: findPromo(promoCode) ? promoCode.toUpperCase() : "", promoOff: promoOff(subtotal()), tax: salesTax(),
     total: total(), placedAt: placed.toISOString(), status:"new", rescheduled:false,
     agreed:{ doc:"sale", version:POLICY_VERSION, guardian:true, at:placed.toISOString() }
   };
@@ -697,7 +703,7 @@ const itemAddons = i => i.addons || (i.case ? ["UZBL Air clear case"] : []);
 function payText(o){ return o.paid ? "Paid" : PAYS[o.pay]?.name || "Pay at hand-off"; }
 function orderText(o){
   return `Paradosis order ${o.number}\n${o.name} (${o.grade}) · ${o.contact}\n` +
-    o.items.map(i=>`- ${i.model}${itemAddons(i).length ? " + " + itemAddons(i).join(", ") : ""}: ${money(i.price)}`).join("\n") + (o.promo ? `\nPromo ${o.promo}: -${money(o.promoOff)}` : "") +
+    o.items.map(i=>`- ${i.model}${itemAddons(i).length ? " + " + itemAddons(i).join(", ") : ""}: ${money(i.price)}`).join("\n") + (o.promo ? `\nPromo ${o.promo}: -${money(o.promoOff)}` : "") + (o.tax ? `\nIndiana sales tax: ${money(o.tax)}` : "") +
     `\nTotal: ${money(o.total)} · ${payText(o)}\nDelivery: ${whereText(o)}\nDate: ${fmtDate(parseYmd(o.date))}` + (o.notes?`\nNotes: ${o.notes}`:"");
 }
 function payInstructions(o){
@@ -724,7 +730,8 @@ function confirmHTML(o){
       <div class="rc-head"><b>PARADOSIS</b><span>Faros Technologies Inc.</span></div>
       <div class="rc-code"><span>Tracking code</span><b class="tnum">${esc(o.number)}</b></div>
       <ul class="rc-lines">${(o.items||[]).map(i => `<li><span>${esc(i.model)}${itemAddons(i).length ? `<small>+ ${esc(itemAddons(i).join(", "))}</small>` : ""}</span><span class="tnum">${money(i.price)}</span></li>`).join("")}
-        ${o.promo ? `<li><span>Promo ${esc(o.promo)}</span><span class="tnum">−${money(o.promoOff)}</span></li>` : ""}</ul>
+        ${o.promo ? `<li><span>Promo ${esc(o.promo)}</span><span class="tnum">−${money(o.promoOff)}</span></li>` : ""}
+        ${o.tax ? `<li><span>Indiana sales tax <small>7%</small></span><span class="tnum">${money(o.tax)}</span></li>` : ""}</ul>
       <div class="rc-total"><span>Total</span><b class="tnum">${money(o.total)}</b></div>
       <div class="rc-foot"><dl class="rc-meta"><dt>Delivery</dt><dd>${esc(whereText(o))}</dd><dt>Target</dt><dd>${fmtDate(parseYmd(o.date))}</dd><dt>Payment</dt><dd>${esc(PAYS[o.pay]?.name || "")}</dd></dl>
       ${slot(`<span class="stamp t-ok lg ${fresh ? "press late" : ""}">Order received</span>`, "Received", "paper")}</div>
@@ -753,7 +760,7 @@ const paypalReady = () => !!(window.PARADOSIS_CONFIG && window.PARADOSIS_CONFIG.
 const onlineReady = () => paypalReady();
 function renderPayMethod(k, el, o){
   el.className = "paypane";
-  return stripeReady() && o.kind === "repair" ? renderCardStripe(el, o) : ARTIFACT ? renderCardPreview(el, o) : renderCardInvoice(el, o);
+  return stripeReady() ? renderCardStripe(el, o) : ARTIFACT ? renderCardPreview(el, o) : renderCardInvoice(el, o);
 }
 function cardShell(o, fields, button, flag, by){
   return `<div class="cf">
@@ -837,13 +844,13 @@ async function renderCardStripe(el, o){
     try { if(db && myId && ref) await db.doc("payments/" + myId + "/" + ref).set({ order:o.number, amount:Number(o.total), status:"complete", at:new Date().toISOString(), method:"stripe", ref }); } catch(e2){}
     dropStripeCheckout();
     el.innerHTML = `<div class="sq-done">${slot(stamp("Paid", "good", "lg press"), "Payment", "paper")}<p>Payment received. Stripe emails your receipt.</p></div>`;
-    const st = el.parentElement && el.parentElement.querySelector("[data-paystate]"); if(st) st.textContent = "Thanks! Your repair updates as soon as Stripe confirms it.";
+    const st = el.parentElement && el.parentElement.querySelector("[data-paystate]"); if(st) st.textContent = o.kind === "repair" ? "Thanks! Your repair updates as soon as Stripe confirms it." : "Thanks! Your order shows Paid as soon as Stripe confirms it.";
     toast("Payment complete");
   };
   try {
     const S = await loadStripeJs();
     stripeObj = stripeObj || S(STRIPE_CFG().publishableKey);
-    const sec = stripeApi("/checkout", { method:"POST", headers:{ "Content-Type":"application/json" }, body:JSON.stringify({ code:o.number, stage:o.stage }) })
+    const sec = stripeApi("/checkout", { method:"POST", headers:{ "Content-Type":"application/json" }, body:JSON.stringify({ code:o.number, stage:o.kind === "repair" ? o.stage : "order" }) })
       .then(j => { info = j; return (secret = j.clientSecret); });
     const checkout = stripeCheckout = stripeObj.initCheckoutElementsSdk({ clientSecret: sec, elementsOptions: { appearance: STRIPE_LOOK, fonts: STRIPE_FONTS } });
     await sec;
@@ -916,7 +923,7 @@ function renderCardPreview(el, o){
     </div>`, `<button class="btn btn-bone sq-pay" type="button" disabled>Pay ${money(o.total)}</button>`,
     `<p class="cf-flag">Preview. Card checkout turns on once the Stripe endpoint is filled in at the top of assets/js/paradosis.js.</p>`);
 }
-/* Stripe checkout isn't set up yet (or it's a laptop order): we send a Stripe invoice, which any debit or credit card can pay. */
+/* Stripe checkout isn't set up yet: we send a Stripe invoice, which any debit or credit card can pay. */
 function renderCardInvoice(el, o){
   const to = contactLine(), note = payNote(o);
   el.innerHTML = `<div class="cf">
@@ -1085,7 +1092,7 @@ $("#repairForm").addEventListener("submit", async e => {
 
 /* ================= database ================= */
 let db = null, myId = null, isOwner = false, myOrderData = null, myPayments = [], allPayments = {}, lastOrdersSnap = null;
-const myPaid = o => !!o && myPayments.some(p => p.order === o.number && String(p.status).toUpperCase() === "COMPLETED");
+const myPaid = o => !!o && myPayments.some(p => p.order === o.number && /^(COMPLETED?|PAID)$/.test(String(p.status).toUpperCase()));
 /* Firebase Realtime Database, everything kept under /PARADOSIS */
 function makeDb(rtdb){
   const base = rtdb.ref("PARADOSIS");
@@ -1664,6 +1671,7 @@ const fmtStamp = iso => new Date(iso).toLocaleString(undefined, { month:"short",
 function daysUntil(ymdStr){ const d = parseYmd(ymdStr), t = new Date(); t.setHours(0,0,0,0); return Math.round((d - t) / 864e5); }
 let trackUnsub = null, trackShown = "", trackKey = "", trackPct = null, trackWantsPay = false;
 const statusName = t => (t.kind === "repair" ? (isHeld(t) ? "Held until the balance is paid" : REPAIR_STATUS[t.status]?.[0]) : ORDER_STATUS[t.status]?.[0]) || t.status;
+const orderDue = t => !!t && t.kind === "order" && t.pay === "online" && !t.paid && ["new","prep"].includes(t.status) && Number(t.total) > 0 && !myPaid({ number: trackShown });
 function refreshTrackDecide(){
   const r = window.__myRepair;
   const box = $("#trDecide");
@@ -1694,7 +1702,14 @@ function renderTrack(code, t, press){
         <div><span class="meta">Delivery</span><b>${esc(METHODS[t.method]?.name || "—")}</b></div>
         <div><span class="meta">Total</span><b class="tnum">${money(t.total)}</b><small>${t.paid ? "Paid" : t.pay === "online" ? "Due online" : "Cash at hand-off"}</small></div>
         <div><span class="meta">Last update</span><b>${esc(fmtStamp(t.updatedAt))}</b></div>
-      </div>`;
+      </div>
+      ${orderDue(t) ? `<div class="tr-pay"><p class="meta">Payment</p><div id="trOrderPay"></div></div>` : ""}`;
+    const op = $("#trOrderPay");
+    if(op){
+      op.innerHTML = payChooserHTML(`Pay ${money(t.total)}${t.method === "mail" ? " so we can ship it" : ""}`, t.method === "mail" ? "" : `<p class="note">Prefer cash? Pay when we hand it to you and we'll mark it paid.</p>`);
+      wirePayChooser(op, { kind:"order", number:code, total:Number(t.total) || 0, method:t.method, pay:"online", saved:true, contact:(myOrderData && myOrderData.number === code && myOrderData.contact) || "" });
+      if(trackWantsPay){ trackWantsPay = false; setTimeout(() => op.scrollIntoView({ behavior: reduceMotion ? "auto" : "smooth", block:"start" }), 80); }
+    }
   } else {
     const declined = t.status === "declined";
     el.innerHTML = head("Repair", `${esc(t.model)}, ${esc(String(t.issue).toLowerCase())}`, slot(repairStamp(t, "lg" + P), "Repair"))
