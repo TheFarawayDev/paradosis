@@ -1165,10 +1165,11 @@ function applySettings(s){
 }
 
 /* ================= owner ================= */
-document.querySelectorAll("[data-otab]").forEach(b => b.onclick = () => {
-  document.querySelectorAll("[data-otab]").forEach(x => x.setAttribute("aria-pressed", String(x===b)));
-  document.querySelectorAll("[data-opanel]").forEach(p => p.hidden = p.dataset.opanel !== b.dataset.otab);
-});
+function showOtab(k){
+  document.querySelectorAll("[data-otab]").forEach(x => { const on = x.dataset.otab === k; x.setAttribute("aria-pressed", String(on)); if(on) x.scrollIntoView({ block:"nearest", inline:"nearest" }); });
+  document.querySelectorAll("[data-opanel]").forEach(p => p.hidden = p.dataset.opanel !== k);
+}
+document.querySelectorAll("[data-otab]").forEach(b => b.onclick = () => showOtab(b.dataset.otab));
 const slug = s => s.toLowerCase().replace(/[^a-z0-9]+/g,"-");
 function fillSettingsForm(){
   $("#s-discount").value = Number(settings.discount)||0;
@@ -1179,6 +1180,9 @@ function fillSettingsForm(){
   $("#s-promos").value = (settings.promos||[]).map(p => `${p.code} | ${p.type==="pct" ? p.amount + "%" : "$" + p.amount}`).join("\n");
   $("#repairPriceFields").innerHTML = Object.entries(DEVICES).map(([k,d]) => `<details ${k==="phone"?"open":""}><summary>${esc(d.name)}</summary><div class="sgrid" style="margin-top:10px">${d.issues.filter(x=>x!=="Other").map(iss => `<div class="field"><label for="rp-${k}-${slug(iss)}">${esc(iss)}</label><input id="rp-${k}-${slug(iss)}" data-rp="${esc(k+":"+iss)}" value="${esc(settings.repairPrices[k+":"+iss]||"")}" placeholder="Free quote"></div>`).join("")}</div></details>`).join("");
   $("#s-cashapp").value = payHandle("cashapp"); $("#s-paypal").value = payHandle("paypal");
+  const ep = STRIPE_CFG().endpoint || "";
+  $("#payStat").innerHTML = `<div class="ps-row"><span class="ps-dot ${stripeReady() ? "on" : ""}" aria-hidden="true"></span><div><b>Stripe checkout ${stripeReady() ? "is on" : "isn't connected"}</b><span class="note">${stripeReady() ? "Students pay by card, Apple Pay, Google Pay, and the other methods turned on in your Stripe Dashboard. Payments mark orders and repairs paid on their own." : "Fill in the Stripe endpoint and publishable key at the top of assets/js/paradosis.js."}</span></div></div>
+    ${ep ? `<div class="ps-links"><a class="btn btn-ghost btn-sm" href="${esc(ep.replace(/\/$/, ""))}/health" target="_blank" rel="noopener">Check payments server ↗</a><a class="btn btn-ghost btn-sm" href="https://dashboard.stripe.com/payments" target="_blank" rel="noopener">Stripe payments ↗</a><a class="btn btn-ghost btn-sm" href="https://dashboard.stripe.com/settings/payment_methods" target="_blank" rel="noopener">Payment methods ↗</a></div>` : ""}`;
   $("#s-slots").value = settings.slots.join("\n"); $("#s-contact").value = settings.contact || ""; $("#s-site").value = settings.siteUrl || "";
   $("#s-min").value = settings.leadMin; $("#s-max").value = settings.leadMax;
 }
@@ -1204,13 +1208,23 @@ function renderKpis(){
   const today = ymd(new Date()), dueToday = open.filter(o => o.date === today).length;
   const needPrice = repairs.filter(r => r.status === "received").length, ready = repairs.filter(r => r.status === "ready").length;
   const low = (typeof stockRows !== "undefined" ? stockRows : []).filter(r => (Number(r.qty)||0) <= (Number(r.low)||0)).length;
-  const cell = (label, value, note, tone) => `<div class="kpi ${tone || ""}"><span class="meta">${label}</span><b class="tnum">${value}</b><small>${note}</small></div>`;
-  el.innerHTML = cell("Open orders", open.length, `${dueToday} due today`, dueToday ? "warn" : "")
-    + cell("Unpaid", money(unpaid), (n => `${n} order${n === 1 ? "" : "s"}`)(open.filter(o => !o.paid).length), unpaid ? "warn" : "")
-    + cell("Need a price", needPrice, needPrice === 1 ? "repair request" : "repair requests", needPrice ? "warn" : "")
-    + cell("On the bench", repairs.filter(r => r.status === "repairing").length, (n => `${n} at 5+ days`)(repairs.filter(r => !["returned","declined"].includes(r.status) && daysIn(r) >= 5).length), "")
-    + cell("Ready to return", ready, (n => `${n} held for payment`)(repairs.filter(r => isHeld(r)).length), ready ? "good" : "")
-    + cell("Low stock", low, "items", low ? "warn" : "");
+  const cell = (label, value, note, tone, go) => `<button type="button" class="kpi ${tone || ""}" data-kgo="${go}"><span class="meta">${label}</span><b class="tnum">${value}</b><small>${note}</small></button>`;
+  el.innerHTML = cell("Open orders", open.length, `${dueToday} due today`, dueToday ? "warn" : "", "orders")
+    + cell("Unpaid", money(unpaid), (n => `${n} order${n === 1 ? "" : "s"}`)(open.filter(o => !o.paid).length), unpaid ? "warn" : "", "orders:unpaid")
+    + cell("Need a price", needPrice, needPrice === 1 ? "repair request" : "repair requests", needPrice ? "warn" : "", "repairs:received")
+    + cell("On the bench", repairs.filter(r => r.status === "repairing").length, (n => `${n} at 5+ days`)(repairs.filter(r => !["returned","declined"].includes(r.status) && daysIn(r) >= 5).length), "", "repairs:repairing")
+    + cell("Ready to return", ready, (n => `${n} held for payment`)(repairs.filter(r => isHeld(r)).length), ready ? "good" : "", "repairs:ready")
+    + cell("Low stock", low, low === 1 ? "item" : "items", low ? "warn" : "", "stock:low");
+  el.querySelectorAll("[data-kgo]").forEach(b => b.onclick = () => {
+    const [tab, f] = b.dataset.kgo.split(":");
+    if(tab === "orders"){ $("#of-unpaid").checked = f === "unpaid"; $("#of-status").value = ""; if(lastOrdersSnap) renderOrders(lastOrdersSnap); }
+    if(tab === "repairs"){ $("#rf-status").value = f || ""; if(lastRepairsSnap) renderRepairs(lastRepairsSnap); }
+    if(tab === "stock"){ $("#st-filter").value = f || ""; renderStock(); }
+    showOtab(tab);
+    document.querySelector(`[data-opanel="${tab}"]`)?.scrollIntoView({ behavior: reduceMotion ? "auto" : "smooth", block:"start" });
+  });
+  const tc = (k, n) => { const e = document.querySelector(`[data-tcount="${k}"]`); if(e) e.textContent = n ? String(n) : ""; };
+  tc("orders", open.length); tc("repairs", repairs.filter(r => !["returned","declined"].includes(r.status)).length); tc("stock", low);
 }
 function labelRows(tbody){
   const heads = [...tbody.closest("table").querySelectorAll("thead th")].map(th => th.textContent.trim());
@@ -1233,14 +1247,15 @@ function renderOrders(snap){
     <td>${(o.items||[]).map(i=>esc(i.model) + itemAddons(i).map(a=>`<div class="sub">+ ${esc(a)}</div>`).join("")).join("")}<div class="sub tnum">${money(o.total)}${o.promo ? ` · ${esc(o.promo)}` : ""}</div></td>
     <td>${esc(METHODS[o.method]?.name || "")}<div class="sub">${esc(o.method==="mail"?o.addr:o.method==="locker"?o.locker:"")}</div>${o.notes?`<div class="sub">“${esc(o.notes)}”</div>`:""}</td>
     <td><div class="when"><input type="date" id="od-${id}" data-odate="${id}" value="${esc(o.date)}" aria-label="Delivery date">${o.slot ? `<select id="os-${id}" data-oslot="${id}" aria-label="Time">${(settings.slots.includes(o.slot)?settings.slots:[o.slot,...settings.slots]).map(s=>`<option ${s===o.slot?"selected":""}>${esc(s)}</option>`).join("")}</select>` : ""}</div></td>
-    <td><div class="sub">${esc(PAYS[o.pay]?.name || (o.pay === "card" ? "Card" : ""))}</div>${Object.values(allPayments[o.id] || {}).filter(p => p.order === o.number).map(p => `<div class="sub c-good">PayPal ${esc(p.status)} ${money(p.amount)}<br>${esc(p.ref)}</div>`).join("")}<select id="op-${id}" data-opaid="${id}" aria-label="Payment status"><option value="no" ${!o.paid?"selected":""}>Unpaid</option><option value="yes" ${o.paid?"selected":""}>Paid</option></select></td>
+    <td><div class="sub">${esc(PAYS[o.pay]?.name || (o.pay === "card" ? "Card" : ""))}</div>${Object.values(allPayments[o.id] || {}).filter(p => p.order === o.number).map(p => `<div class="sub c-good">${p.method === "paypal" ? "PayPal" : "Stripe"} ${esc(String(p.status).toLowerCase())} ${money(p.amount)}</div>`).join("")}${invLink(o) ? `<a class="sub inv-mini" href="${esc(o.invoiceUrl)}" target="_blank" rel="noopener">Invoice link ↗</a>` : ""}<select id="op-${id}" data-opaid="${id}" aria-label="Payment status"><option value="no" ${!o.paid?"selected":""}>Unpaid</option><option value="yes" ${o.paid?"selected":""}>Paid</option></select></td>
     <td><div class="stat">${orderStamp(o, "sm")}<select id="ost-${id}" data-ostatus="${id}" aria-label="Status">${Object.entries(ORDER_STATUS).map(([k,[l]])=>`<option value="${k}" ${o.status===k?"selected":""}>${l}</option>`).join("")}</select></div></td>
-    <td class="acts-cell"><div class="acts"><button class="del" type="button" data-omsg="${id}">Message</button><button class="del" type="button" data-odel="${id}" aria-label="Delete order ${esc(o.number)}">Delete</button></div></td>
+    <td class="acts-cell"><div class="acts"><button class="del" type="button" data-omsg="${id}">Message</button>${canInvoiceOrder(o) ? `<button class="del" type="button" data-oinv="${id}">Card invoice</button>` : ""}<button class="del del-x" type="button" data-odel="${id}" aria-label="Delete order ${esc(o.number)}">Delete</button></div></td>
   </tr>`; }).join("");
   labelRows($("#ordersBody"));
   const byId = Object.fromEntries(rows.map(o => [o.id, o]));
   const upd = async (id, patch, msg) => { try { await db.doc("orders/"+id).update(patch); toast(msg); const o = byId[id]; if(o && o.tracked) syncTrack(o.number, patch, { kind:"order", data:{ ...o, ...patch }, uid:id }); } catch(e){ toast("Couldn't save that change"); } };
   document.querySelectorAll("[data-omsg]").forEach(b => b.onclick = () => openMsg("order", byId[b.dataset.omsg]));
+  document.querySelectorAll("[data-oinv]").forEach(b => b.onclick = () => openInvoice("order", byId[b.dataset.oinv]));
   document.querySelectorAll("[data-odate]").forEach(i => i.onchange = () => i.value && upd(i.dataset.odate, { date:i.value, rescheduled:true }, "Date moved to " + fmtDate(parseYmd(i.value))));
   document.querySelectorAll("[data-oslot]").forEach(s => s.onchange = () => upd(s.dataset.oslot, { slot:s.value, rescheduled:true }, "Time updated"));
   document.querySelectorAll("[data-opaid]").forEach(s => s.onchange = () => upd(s.dataset.opaid, { paid:s.value==="yes" }, s.value==="yes" ? "Marked paid" : "Marked unpaid"));
@@ -1331,7 +1346,7 @@ const daysIn = r => r.placedAt ? Math.max(0, Math.floor((Date.now() - new Date(r
 function ageTag(r){
   if(["returned","declined"].includes(r.status)) return "";
   const d = daysIn(r);
-  return `<div class="age ${d >= 7 ? "late" : d >= 5 ? "warn" : ""}">${d === 0 ? "Today" : d + (d === 1 ? " day" : " days")} in</div>`;
+  return `<div class="age ${d >= 7 ? "late" : d >= 5 ? "warn" : ""}">In ${d === 0 ? "today" : d + (d === 1 ? " day" : " days")}</div>`;
 }
 function notesHTML(r){
   const id = esc(r.id), it = r.intake || {}, log = asLog(r.log).slice().reverse();
@@ -1423,12 +1438,12 @@ function renderRepairs(snap){
   $("#repairsBody").innerHTML = !view.length ? `<tr><td colspan="8" class="empty">No repairs match those filters.</td></tr>` : view.map(r => { const id = esc(r.id); return `<tr class="st-${esc(r.status)}">
     <td class="tnum">${r.placedAt?fmtDate(new Date(r.placedAt)):""}<div class="sub">${esc(r.number)}</div>${ageTag(r)}</td>
     <td>${esc(r.name)}<div class="sub">${esc(r.contact)}</div></td>
-    <td>${esc(DEVICES[r.device]?.one || "")}: ${esc(r.model)}${r.brand ? `<div class="sub">${esc(r.brand)}</div>` : ""}<div class="sub">${esc(r.issue)}: ${esc(r.details)}</div>${r.ours?`<div class="sub c-good">Bought from Paradosis</div>`:""}</td>
+    <td>${esc(DEVICES[r.device]?.one || "")}: ${esc(r.model)}${r.brand ? `<div class="sub">${esc(r.brand)}</div>` : ""}<div class="sub">${esc(r.issue)}${r.details ? ": " + esc(r.details) : ""}</div>${r.ours?`<div class="sub c-good">Bought from Paradosis</div>`:""}</td>
     <td>${r.drop==="mail"?"Mailing it in":r.drop==="locker"?"Locker "+esc(r.locker):"Commons, "+esc(r.slot)}</td>
     <td>${quoteCell(r)}</td>
     <td>${r.decision==="approved"?stamp("Approved","good","sm"):r.decision==="declined"?stamp("Declined","bad","sm"):`<span class="sub">Waiting</span>`}</td>
     <td><div class="stat">${repairStamp(r, "sm")}<select id="rst-${id}" data-rstatus="${id}" aria-label="Repair status">${Object.entries(REPAIR_STATUS).map(([k,[l]])=>`<option value="${k}" ${r.status===k?"selected":""}>${l}</option>`).join("")}</select></div></td>
-    <td class="acts-cell"><div class="acts"><button class="del kit-btn" type="button" data-notes="${id}" aria-expanded="${openNotes.has(r.id)}">Notes${asLog(r.log).length ? ` <span class="tnum">${asLog(r.log).length}</span>` : ""}</button><button class="del kit-btn" type="button" data-kit="${id}" aria-expanded="${openKits.has(r.id)}">Fix kit</button><button class="del" type="button" data-rmsg="${id}">Message</button><button class="del" type="button" data-rdel="${id}" aria-label="Delete repair ${esc(r.number)}">Delete</button></div></td>
+    <td class="acts-cell"><div class="acts"><button class="del kit-btn" type="button" data-notes="${id}" aria-expanded="${openNotes.has(r.id)}">Notes${asLog(r.log).length ? ` <span class="tnum">${asLog(r.log).length}</span>` : ""}</button><button class="del kit-btn" type="button" data-kit="${id}" aria-expanded="${openKits.has(r.id)}">Fix kit</button><button class="del" type="button" data-rmsg="${id}">Message</button>${repairDue(r) && r.tracked !== false && STRIPE_CFG().endpoint ? `<button class="del" type="button" data-binv="${id}">Card invoice</button>` : ""}<button class="del del-x" type="button" data-rdel="${id}" aria-label="Delete repair ${esc(r.number)}">Delete</button></div></td>
   </tr><tr class="kit-row quote-row" ${openQuotes.has(r.id) ? "" : "hidden"} id="qrow-${id}"><td colspan="8"><div class="qed" id="qed-${id}"></div></td></tr><tr class="kit-row" ${openNotes.has(r.id) ? "" : "hidden"} id="notes-${id}"><td colspan="8">${notesHTML(r)}</td></tr><tr class="kit-row" ${openKits.has(r.id) ? "" : "hidden"} id="kit-${id}"><td colspan="8">${kitHTML(r)}</td></tr>`; }).join("");
   labelRows($("#repairsBody"));
   document.querySelectorAll("[data-gotkit]").forEach(b => b.onclick = async () => {
@@ -1446,18 +1461,7 @@ function renderRepairs(snap){
     const r = byId[f.dataset.noteform]; const log = asLog(r.log).concat([{ at:nowIso(), text:text.slice(0, 300) }]).slice(-50);
     upd(f.dataset.noteform, { log }, "Note added");
   });
-  document.querySelectorAll("[data-binv]").forEach(b => b.onclick = async () => {
-    const r = byId[b.dataset.binv], d = repairDue(r); if(!r || !d) return;
-    b.disabled = true; b.textContent = "Sending…";
-    try {
-      const token = await fb.auth.currentUser.getIdToken();
-      const email = /@/.test(r.contact || "") ? String(r.contact).trim() : "";
-      const j = await stripeApi("/invoice", { method:"POST", headers:{ "Content-Type":"application/json", Authorization:"Bearer " + token }, body:JSON.stringify({ code:r.number, stage:d.stage, email, name:r.name || "" }) });
-      try { await navigator.clipboard.writeText(j.url); } catch(e){}
-      const log = asLog(r.log).concat([{ at:nowIso(), text:`Stripe invoice ${j.emailed ? "emailed" : "created"} for ${money(j.amount)}: ${j.url}`.slice(0, 300) }]).slice(-50);
-      upd(r.id, { log }, j.emailed ? "Invoice emailed. Link copied." : "Invoice created. Link copied to text them.");
-    } catch(e){ toast(e.message || "Couldn't create the invoice"); b.disabled = false; b.textContent = "Card invoice"; }
-  });
+  document.querySelectorAll("[data-binv]").forEach(b => b.onclick = () => openInvoice("repair", byId[b.dataset.binv]));
   document.querySelectorAll("[data-bact]").forEach(b => b.onclick = () => {
     const id = b.dataset.bid, r = byId[id], a = b.dataset.bact;
     if(a === "quote"){ const q = document.querySelector(`[data-qopen="${CSS.escape(id)}"]`); if(q){ if(q.getAttribute("aria-expanded") !== "true") q.click(); document.getElementById("qrow-" + id)?.scrollIntoView({ behavior: reduceMotion ? "auto" : "smooth", block:"center" }); } return; }
@@ -1654,6 +1658,55 @@ document.addEventListener("keydown", e => { if(e.key === "Escape") closeMsg(); }
 $("#msgCopy").onclick = async () => {
   const txt = $("#msgSubject").value + "\n\n" + $("#msgBody").value;
   try { await navigator.clipboard.writeText(txt); toast("Message copied"); } catch(e){ $("#msgBody").select(); toast("Selected. Press Ctrl+C to copy"); }
+};
+
+/* ================= card invoice (staff) ================= */
+const isEmail = v => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(String(v || "").trim());
+const invLink = r => /^https:\/\/invoice\.stripe\.com\//.test(String((r && r.invoiceUrl) || "")) ? r.invoiceUrl : "";
+const canInvoiceOrder = o => !!STRIPE_CFG().endpoint && o.tracked !== false && !o.paid && ["new","prep"].includes(o.status) && Number(o.total) > 0;
+let invCtx = null;
+function openInvoice(kind, r){
+  if(!r) return;
+  const d = kind === "repair" ? repairDue(r) : null;
+  if(kind === "repair" && !d) return toast("Nothing is due on this repair right now.");
+  const amount = kind === "repair" ? d.amount : Number(r.total) || 0;
+  invCtx = { kind, r, stage: kind === "repair" ? d.stage : "order", amount };
+  $("#invSum").innerHTML = `<div><span class="meta">${kind === "repair" ? (d.stage === "deposit" ? "Repair down payment" : "Repair balance") : "Laptop order"}</span><b class="tnum">${esc(r.number)}</b><small>${esc(r.name || "")}${kind === "order" && r.pay === "cash" ? " · chose cash" : ""}</small></div><b class="inv-amt tnum">${money(amount)}</b>`;
+  const email = isEmail(r.contact) ? String(r.contact).trim() : "";
+  $("#invEmail").value = email; $("#invName").value = r.name || "";
+  $("#invEmailNote").textContent = email ? "From their order. Change it if they want it sent somewhere else." : r.contact ? `They gave ${r.contact}. Type an email to send it, or leave it blank and text them the link.` : "Type an email to send it, or leave it blank and copy the link.";
+  $("#invErr").hidden = true; $("#invOut").hidden = true; $("#invCancel").textContent = "Cancel";
+  $("#invGo").disabled = false; $("#invGo").hidden = false; $("#invSend").checked = true; syncInvSend();
+  if(invLink(r)) showInvOut(r.invoiceUrl, "An invoice was already made for this. Creating another one makes a new link.");
+  $("#invDrawer").classList.add("on"); $("#scrim").classList.add("on"); $("#invDrawer").setAttribute("aria-hidden", "false"); setTimeout(() => $("#invEmail").focus(), 60);
+}
+function syncInvSend(){ const ok = isEmail($("#invEmail").value); $("#invSend").disabled = !ok; if(!ok) $("#invSend").checked = false; $("#invGo").textContent = ok && $("#invSend").checked ? "Create and email invoice" : "Create payment link"; }
+function showInvOut(url, note){ $("#invUrl").value = url; $("#invOpen").href = url; $("#invOutNote").textContent = note; $("#invOut").hidden = false; }
+function closeInv(){ $("#invDrawer").classList.remove("on"); $("#invDrawer").setAttribute("aria-hidden", "true"); if(!$("#drawer").classList.contains("on") && !$("#msgDrawer").classList.contains("on")) $("#scrim").classList.remove("on"); }
+$("#invEmail").addEventListener("input", () => { const was = $("#invSend").disabled; syncInvSend(); if(was && !$("#invSend").disabled) { $("#invSend").checked = true; syncInvSend(); } });
+$("#invSend").addEventListener("change", syncInvSend);
+$("#closeInv").onclick = closeInv; $("#invCancel").onclick = closeInv;
+$("#scrim").addEventListener("click", closeInv);
+document.addEventListener("keydown", e => { if(e.key === "Escape") closeInv(); });
+$("#invCopy").onclick = async () => { try { await navigator.clipboard.writeText($("#invUrl").value); toast("Link copied"); } catch(e){ $("#invUrl").select(); toast("Selected. Press Ctrl+C to copy"); } };
+$("#invForm").onsubmit = async e => {
+  e.preventDefault(); if(!invCtx) return;
+  const { kind, r, stage } = invCtx, email = $("#invEmail").value.trim(), err = $("#invErr");
+  if(email && !isEmail(email)){ err.textContent = "That email doesn't look right."; err.hidden = false; return; }
+  err.hidden = true; const go = $("#invGo"); go.disabled = true; go.textContent = "Creating…";
+  try {
+    const token = await fb.auth.currentUser.getIdToken();
+    const j = await stripeApi("/invoice", { method:"POST", headers:{ "Content-Type":"application/json", Authorization:"Bearer " + token },
+      body:JSON.stringify({ code:r.number, stage, email, name:$("#invName").value.trim(), send:$("#invSend").checked }) });
+    try { await navigator.clipboard.writeText(j.url); } catch(e2){}
+    showInvOut(j.url, j.emailed ? `Stripe emailed it to ${email} for ${money(j.amount)}. The link is copied too.` : `Made for ${money(j.amount)}. Text or send them this link (it's copied).`);
+    go.hidden = true; $("#invCancel").textContent = "Done";
+    const col = kind === "repair" ? "repairs/" : "orders/";
+    const patch = { invoiceUrl: j.url };
+    if(kind === "repair") patch.log = asLog(r.log).concat([{ at:nowIso(), text:`Stripe invoice ${j.emailed ? "emailed to " + email : "link made"} for ${money(j.amount)}: ${j.url}`.slice(0, 300) }]).slice(-50);
+    db.doc(col + r.id).update(patch).catch(() => {});
+    toast(j.emailed ? "Invoice emailed" : "Payment link ready");
+  } catch(e2){ err.textContent = e2.message || "Couldn't create the invoice."; err.hidden = false; go.disabled = false; syncInvSend(); }
 };
 
 /* ================= track page ================= */
