@@ -1,23 +1,44 @@
 # Paradosis (static site + Firebase database)
 
-The site is three files at the root of this repo (`index.html`, `paradosis.js`, `paradosis.css`), served by GitHub Pages at https://paradosis.farostechnologiesinc.com (see `CNAME`). Data lives under `/PARADOSIS` in the fti-tools Realtime Database, so it sits alongside your other tools without touching them. No Cloud Functions and no Firebase Hosting are used.
+The site is one page, one stylesheet, and one script, served by GitHub Pages at https://paradosis.farostechnologiesinc.com (see `CNAME`). Data lives under `/PARADOSIS` in the fti-tools Realtime Database, so it sits alongside your other tools without touching them. No Cloud Functions and no Firebase Hosting are used.
 
 ```
-index.html
-paradosis.css
-paradosis.js         ← settings block at the top (CONFIG START … CONFIG END): add adminEmail there
-database.rules.json  ← merge the "PARADOSIS" block into your Realtime Database rules
-CNAME                ← custom domain for GitHub Pages
+index.html                    ← the whole site (pages switch by #hash)
+assets/
+  css/paradosis.css           ← all styles
+  js/paradosis.js             ← all behavior; settings block at the top (CONFIG START … CONFIG END)
+firebase/
+  database.rules.json         ← merge the "PARADOSIS" block into your Realtime Database rules
+server/
+  square-worker.js            ← card payment server (Cloudflare Worker); holds the Square secret
+CNAME                         ← custom domain for GitHub Pages
+.nojekyll                     ← serve files as-is
 ```
 
 ## Setup (one time)
 
 1. **Hosting:** GitHub Pages → Settings → Pages → Deploy from branch `main`, folder `/ (root)`. Add a DNS CNAME record `paradosis` → `thefarawaydev.github.io`. Then in Firebase Authentication → Settings → Authorized domains, add `paradosis.farostechnologiesinc.com`.
-2. **Database rules:** open `database.rules.json` and copy the whole `"PARADOSIS": { ... }` block into your existing rules, inside `"rules"`. Keep your other tools' rules as they are. Publish from the Firebase console (Realtime Database → Rules) or run `firebase deploy --only database`.
+2. **Database rules:** open `firebase/database.rules.json` and copy the whole `"PARADOSIS": { ... }` block into your existing rules, inside `"rules"`. Keep your other tools' rules as they are. Publish from the Firebase console (Realtime Database → Rules) or run `firebase deploy --only database`.
 3. **Sign-in methods:** in Authentication → Sign-in method, turn on **Anonymous** (students get a private ID automatically, no login) and **Email/Password** (for the staff account).
-4. **Staff account:** in Authentication → Users → Add user, create the staff account. Use the staff passcode as its password. Put that email in `adminEmail` in the settings block at the top of `paradosis.js`.
-5. **Admin list:** copy the new user's UID. In Realtime Database → Data, add `PARADOSIS/admins/<that UID>` with the value `true` (boolean).
-6. **Card and PayPal checkout (optional):** create a PayPal Business account, then a REST app at developer.paypal.com, and paste the **Live Client ID** into `paypalClientId` in the settings block at the top of `paradosis.js`. That turns on the Card tab (debit/credit card, no PayPal account needed) and PayPal checkout. Until then the Card tab is hidden and the Cash App and PayPal tabs show your handle (meastwood2008@icloud.com by default; change it in Staff → Settings).
+4. **Staff account:** in Authentication → Users → Add user, create **developer@farostechnologiesinc.com** with the staff passcode as its password. (That email is already set as `adminEmail` at the top of `assets/js/paradosis.js`. If you use a different one, change it there too.)
+5. **Admin list:** copy the new user's UID (Authentication → Users). In Realtime Database → Data, add `PARADOSIS/admins/<that UID>` with the value `true` (boolean). If you skip this, the staff sign-in shows the exact path to add.
+6. **Card payments with Square:** see [Square setup](#square-setup) below. Until it's set up, the Card tab tells the customer we'll send a Square invoice they can pay with any debit or credit card.
+7. **PayPal checkout (optional):** paste a PayPal REST app's **Live Client ID** into `paypalClientId` to turn on PayPal checkout in the PayPal tab. Without it, the Cash App and PayPal tabs show your handle (meastwood2008@icloud.com by default; change it in Staff → Settings).
+
+## Square setup
+
+The card form is Square's own secure field, so card numbers never touch this site. Taking the payment needs Square's secret access token, which can't go in a public website, so a tiny free server does that one step: `server/square-worker.js` (a Cloudflare Worker). It reads the repair's posted price from the database and charges only what's due, never an amount the browser sends.
+
+1. **Square app:** at developer.squareup.com, create an application. Under **Credentials** copy the **Application ID** and the **Access token** (use Sandbox first to test, then Production). Under **Locations** copy your **Location ID**.
+2. **Server:** at dash.cloudflare.com → Workers → Create → paste `server/square-worker.js` → Deploy. In the worker's Settings → Variables, add:
+   - `SQUARE_ACCESS_TOKEN` as an **encrypted secret** (the token goes here and nowhere else)
+   - `SQUARE_LOCATION_ID`, `SQUARE_ENV` (`sandbox` or `production`)
+   - `FIREBASE_DB` = `https://fti-tools-default-rtdb.firebaseio.com`
+   - `ALLOWED_ORIGIN` = `https://paradosis.farostechnologiesinc.com`
+3. **Site:** in the settings block at the top of `assets/js/paradosis.js`, fill in `square.applicationId`, `square.locationId`, `square.environment`, and `square.endpoint` (the worker's URL, like `https://paradosis-pay.<you>.workers.dev`).
+4. **Test** in sandbox with Square's test card `4111 1111 1111 1111`, any future date, any CVV. Then switch both the worker and the site to production.
+
+Each card payment saves a record under `PARADOSIS/payments/<student>/<square id>` and shows in Staff. Check it in your Square dashboard, then press Mark paid.
 
 ## Back office security (3 layers)
 
@@ -29,13 +50,13 @@ Students can only read and write their own order and repair. They can't mark an 
 
 ## Payments
 
-- **Pay online:** students pick Card, Cash App, or PayPal. Card and PayPal checkout run through PayPal once a Client ID is set; a record is saved under `PARADOSIS/payments/<student>/<paypal id>` and shows in Staff. Check the amount in your PayPal account, then mark it paid. Cash App payments arrive in your Cash App; mark them paid by hand.
+- **Pay online:** students pick Card, Cash App, or PayPal. Cards run through Square (see above); PayPal checkout runs through PayPal once a Client ID is set. Both save a record under `PARADOSIS/payments/<student>/<id>` that shows in Staff. Check the amount in Square or PayPal, then mark it paid. Cash App payments arrive in your Cash App; mark them paid by hand.
 - **Cash at hand-off:** for the Commons and locker drops.
 - Mailed orders must be paid online before they ship.
 
 ## Changing the passcode
 
-The hash in `paradosis.js` (`const PASS = ...`) has to match the staff account password. To change the passcode, change the Firebase password and generate a new hash.
+The hash in `assets/js/paradosis.js` (`const PASS = ...`) has to match the staff account password. To change the passcode, change the Firebase password and generate a new hash.
 
 ## Repair quotes
 
@@ -60,7 +81,7 @@ Square card charging was removed: it needs a server to hold the secret access to
 
 ## Laptop shop (hidden)
 
-The site opens as a repair desk. The laptop shop, cart, and laptop FAQs only appear when the link carries `?shop`, for example `https://paradosis.farostechnologiesinc.com/?shop` (or `#shop` where a link can't carry a query string). Once opened that way it stays on for that visit. Orders still show in Staff → Orders either way.
+The site opens as a repair desk. The laptop shop, cart, and laptop FAQs only appear when the address carries `?shop=true`, for example `https://paradosis.farostechnologiesinc.com/?shop=true`. Nothing is remembered, so every link to the laptops needs it. Orders still show in Staff → Orders either way.
 
 ## Back desk
 

@@ -1109,3 +1109,30 @@ body:not(.shop-on) .tiles{grid-template-columns:repeat(3,minmax(0,1fr))}
 .rtable .nt-add input{max-width:none;width:auto;flex:1}
 .rt-steps span{min-width:0}.rhero>div{min-width:0}
 .foot-contact a{overflow-wrap:anywhere;text-decoration-color:var(--line)}
+
+/* footer: repair-only layout (no Shop column) and a title that always fits */
+.sh-brand{min-width:0}
+.sh-title b{font-size:clamp(24px,2.4vw,36px);white-space:nowrap}
+@media (min-width:901px){
+  body.shop-off .sh-about{grid-column:span 2}
+}
+@media (max-width:900px) and (min-width:561px){
+  body.shop-off .sheet{grid-template-columns:repeat(2,minmax(0,1fr))}
+  body.shop-off .sh-about,body.shop-off .sh-title,body.shop-off .sh-notes{grid-column:1/-1}
+  body.shop-off .sh-split{grid-column:1/-1}
+}
+.sh-split{align-content:stretch}
+.sh-cell ul a{align-items:flex-start}
+.sh-cell ul a::before{flex:none;margin-top:.72em}
+.lu-grade{white-space:normal;overflow:visible;text-overflow:clip}
+@media (max-width:480px){.rt-steps span{white-space:normal;line-height:1.25;letter-spacing:.02em;padding:6px 1px;display:flex;align-items:center;justify-content:center}}
+.lu-top span{white-space:normal}.lu-top .lu-no{white-space:nowrap}.lu-grade{min-width:0}
+/* card tab without a PayPal Client ID: pay a PayPal invoice by card */
+.cf-inv{list-style:none;margin:0;padding:0;display:grid;gap:10px}
+.cf-inv li{display:grid;grid-template-columns:26px 1fr;gap:12px;align-items:start}
+.cf-inv li>span{width:26px;height:26px;display:grid;place-items:center;border:1px solid var(--line-strong);font:600 12px var(--f-mono);color:var(--bone)}
+.cf-inv p{margin:0;font-size:14.5px;line-height:1.5;color:var(--ink-soft)}
+.cf-inv b{color:var(--ink)}
+.cf-ref{display:flex;flex-wrap:wrap;align-items:center;gap:10px;border:1px dashed var(--line-strong);padding:10px 12px}
+.cf-ref b{flex:1;min-width:0;overflow-wrap:anywhere}
+.sq-card{min-height:96px}
