@@ -187,15 +187,34 @@ const canDecide = r => !!r && r.status === "quoted" && !!quoteLabel(r);
 function decideHTML(r){
   return `<div class="decide"><button class="btn btn-bone" type="button" data-decide="approved">Approve ${esc(quoteLabel(r))}</button><button class="btn btn-ghost" type="button" data-decide="declined">Decline</button><span class="note">Nothing is fixed until you approve.</span></div>`;
 }
-function wireDecide(root){
+/* Approve or decline. On the device that booked it, this updates the repair itself. Anywhere else, the
+   tracking code is enough: it updates the tracking record, and the booking device and the Staff page pick it up. */
+function wireDecide(root, forRepair){
   root.querySelectorAll("[data-decide]").forEach(b => b.onclick = async () => {
-    const d = b.dataset.decide, r = window.__myRepair;
+    const d = b.dataset.decide, r = forRepair || window.__myRepair;
     if(d === "declined" && b.dataset.confirm !== "1"){ b.dataset.confirm = "1"; b.textContent = "Tap again to decline"; return; }
-    if(!db || !myId || !r) return toast("Open this on the device you sent the request from.");
+    if(!db || !r || !r.number) return toast("Couldn't reach the shop. Try again in a minute.");
+    const mine = !!myId && window.__myRepair && window.__myRepair.number === r.number;
     root.querySelectorAll("[data-decide]").forEach(x => x.disabled = true);
-    try { await db.doc("repairs/" + myId).update({ decision:d, status:d }); if(r.tracked) await syncTrack(r.number, { decision:d, status:d }); toast(d === "approved" ? "Approved. We'll start the repair." : "Declined. We'll return it as is."); }
+    try {
+      if(mine){ await db.doc("repairs/" + myId).update({ decision:d, status:d }); if(r.tracked !== false) await syncTrack(r.number, { decision:d, status:d }); }
+      else await db.doc("track/" + r.number).update({ decision:d, status:d, updatedAt:nowIso() });
+      toast(d === "approved" ? "Approved. We'll start the repair." : "Declined. We'll return it as is.");
+    }
     catch(e){ root.querySelectorAll("[data-decide]").forEach(x => x.disabled = false); toast("Couldn't send that. Try again."); }
   });
+}
+/* The repair shown on the Track page: this device's own record if it's the same code, otherwise the tracking record. */
+let trackData = null;
+function trackRepair(){
+  const mine = window.__myRepair;
+  if(mine && mine.number === trackShown) return mine;
+  return trackData && trackData.kind === "repair" ? { ...trackData, number: trackShown, tracked: true } : null;
+}
+/* An approval made with the code on another device: bring this device's record (or the Staff copy) in line with it. */
+function adoptDecision(r, t, write){
+  if(!r || !t || r.status !== "quoted" || !["approved","declined"].includes(t.status) || t.decision !== t.status) return;
+  write({ status:t.status, decision:t.decision });
 }
 /* The public tracking record only ever gets these fields. Staff notes, intake, logs, and contact info stay private. */
 const TRACK_FIELDS = { repair:["status","model","issue","quote","lines","decision","depositPaid","balancePaid"], order:["status","date","slot","method","pay","paid","rescheduled","items","total"] };
@@ -213,7 +232,10 @@ const healed = {};
 function healTrack(kind, r){
   if(!db || !myId || !r || !r.tracked || !r.number || healed[r.number]) return;
   healed[r.number] = true;
-  db.doc("track/" + r.number).get().then(s => { if(!s.exists) return db.doc("track/" + r.number).set(trackOf(kind, r, myId)); }).catch(() => {});
+  db.doc("track/" + r.number).get().then(s => {
+    if(!s.exists) return db.doc("track/" + r.number).set(trackOf(kind, r, myId));
+    if(kind === "repair") adoptDecision(r, s.data(), p => db.doc("repairs/" + myId).update(p));
+  }).catch(() => {});
 }
 const reduceMotion = matchMedia("(prefers-reduced-motion: reduce)").matches;
 let tT; function toast(msg){ const t=$("#toast"); t.textContent=msg; t.classList.add("on"); clearTimeout(tT); tT=setTimeout(()=>t.classList.remove("on"),2200); }
@@ -1401,9 +1423,22 @@ function staffHealTracks(kind, rows){
     db.doc("track/" + r.number).get().then(s => { if(!s.exists) return db.doc("track/" + r.number).set(trackOf(kind, r, r.id)); }).catch(() => {});
   });
 }
+/* Staff view: when a customer approves with their code on another device, apply it to the repair. */
+const staffWatch = {};
+function staffWatchDecisions(rows){
+  if(!isOwner || !db) return;
+  rows.filter(r => r.status === "quoted" && r.tracked && r.number && !staffWatch[r.number]).forEach(r => {
+    const off = db.doc("track/" + r.number).onSnapshot(s => {
+      const cur = lastRepairsSnap ? sortNew(lastRepairsSnap).find(x => x.id === r.id) : null;
+      if(!cur || cur.status !== "quoted") return;
+      adoptDecision(cur, s.exists ? s.data() : null, p => db.doc("repairs/" + r.id).update(p).then(() => toast(`${r.number} ${p.status} by the customer`)));
+    }, () => {});
+    staffWatch[r.number] = true; officeUnsubs.push(() => { off(); delete staffWatch[r.number]; });
+  });
+}
 function renderRepairs(snap){
   lastRepairsSnap = snap; setTimeout(renderKpis, 0);
-  const rows = sortNew(snap); staffHealTracks("repair", rows);
+  const rows = sortNew(snap); staffHealTracks("repair", rows); staffWatchDecisions(rows);
   renderBoard(rows);
   if(!rows.length){ $("#repairsBody").innerHTML = `<tr><td colspan="8" class="empty">No repair requests yet.</td></tr>`; return; }
   const rq = $("#rf-q").value.trim().toLowerCase(), rst = $("#rf-status").value;
@@ -1667,14 +1702,14 @@ const statusName = t => (t.kind === "repair" ? (isHeld(t) ? "Held until the bala
 function refreshTrackDecide(){
   const r = window.__myRepair;
   const box = $("#trDecide");
-  if(box){ box.innerHTML = canDecide(r) ? decideHTML(r) : ""; wireDecide(box); }
+  if(box){ const tr = trackRepair(); box.innerHTML = canDecide(tr) ? decideHTML(tr) : ""; wireDecide(box, tr); }
   const pb = $("#trPayBox");
   if(pb){
-    const due = r && r.number === trackShown ? repairDue(r) : null, key = due ? due.stage + due.amount : "";
+    const pr = trackRepair(), due = pr ? repairDue(pr) : null, key = due ? due.stage + due.amount : "";
     if(pb.dataset.key === key) return; pb.dataset.key = key;
     if(!due){ pb.innerHTML = ""; return; }
     pb.innerHTML = payChooserHTML(`Pay ${money(due.amount)} ${due.stage === "deposit" ? "down payment" : "balance"}`, `<p class="note">Prefer cash? Pay in person at the Commons at lunch and we'll mark it paid.</p>`);
-    wirePayChooser(pb, { kind:"repair", stage:due.stage, number:r.number, total:due.amount, method:"", pay:"online", saved:true });
+    wirePayChooser(pb, { kind:"repair", stage:due.stage, number:pr.number, total:due.amount, method:"", pay:"online", saved:true, contact:(window.__myRepair && window.__myRepair.number === pr.number && window.__myRepair.contact) || "" });
     if(trackWantsPay){ trackWantsPay = false; setTimeout(() => pb.scrollIntoView({ behavior: reduceMotion ? "auto" : "smooth", block:"start" }), 80); }
   }
 }
@@ -1707,8 +1742,8 @@ function renderTrack(code, t, press){
       </div>
       ${isHeld(t) ? `<p class="tr-hold"><b>Held for payment.</b> It's fixed and waiting. We'll hand it back once the balance is paid.</p>` : ""}
       ${quoteLabel(t) ? `<div class="tr-quote"><p class="meta">Price breakdown</p>${quoteViewHTML(t)}</div>` : ""}
-      ${repairMoney(t).lines.length && t.status !== "declined" ? `<div class="tr-pay"><p class="meta">Payments</p>${paySteps(t)}${myId && t.uid === myId && repairDue(t) ? `<div id="trPayBox"></div>` : ""}</div>` : ""}
-      ${t.status === "quoted" ? (myId && t.uid === myId ? `<div id="trDecide" class="tr-decide"></div>` : `<p class="note">To approve, open this page on the device you sent the request from, or reply to our message.</p>`) : ""}`;
+      ${repairMoney(t).lines.length && t.status !== "declined" ? `<div class="tr-pay"><p class="meta">Payments</p>${paySteps(t)}${repairDue(t) ? `<div id="trPayBox"></div>` : ""}</div>` : ""}
+      ${t.status === "quoted" ? `<div id="trDecide" class="tr-decide"></div>` : ""}`;
   }
   if($("#trDecide") || $("#trPayBox")) refreshTrackDecide();
   const pr = el.querySelector(".prog");
@@ -1729,7 +1764,7 @@ async function lookupTrack(raw){
     trackUnsub = db.doc("track/" + code).onSnapshot(s => {
       if(trackShown !== code) return;
       got = true; clearTimeout(timer);
-      const t = s.exists ? s.data() : null;
+      const t = s.exists ? s.data() : null; trackData = t;
       const key = t ? [t.status, t.paid ? 1 : 0, quoteLabel(t), t.date || "", t.decision || "", t.depositPaid ? 1 : 0, t.balancePaid ? 1 : 0].join("|") : "none";
       const first = !trackKey, changed = !first && key !== trackKey; trackKey = key;
       renderTrack(code, t, first || changed);
