@@ -9,7 +9,7 @@
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='-60 -60 120 120'%3E%3Crect x='-60' y='-60' width='120' height='120' rx='18' fill='%23152a3f'/%3E%3Cg fill='none' stroke='%23ece7db' stroke-width='6' stroke-linecap='round'%3E%3Ccircle r='46'/%3E%3Cpath d='M0.00 -12.00L45.91 2.92 M7.05 -9.71L35.43 29.34 M11.41 -3.71L11.41 44.56 M11.41 3.71L-16.96 42.76 M7.05 9.71L-38.85 24.62 M0.00 12.00L-45.91 -2.92 M-7.05 9.71L-35.43 -29.34 M-11.41 3.71L-11.41 -44.56 M-11.41 -3.71L16.96 -42.76 M-7.05 -9.71L38.85 -24.62'/%3E%3C/g%3E%3C/svg%3E">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Archivo:wdth,wght@62..125,400..900&family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:wght@400;500;600&display=swap">
-<link rel="stylesheet" href="assets/css/paradosis.css?v=20261202p">
+<link rel="stylesheet" href="assets/css/paradosis.css?v=20261202q">
 </head>
 <body>
 <svg width="0" height="0" style="position:absolute" aria-hidden="true">
@@ -639,21 +639,42 @@
   </div>
 </aside>
 <aside class="drawer" id="invDrawer" aria-label="Card invoice" aria-hidden="true">
-  <div class="d-head"><h2>Card invoice</h2><button class="close" id="closeInv" type="button" aria-label="Close card invoice">×</button></div>
+  <div class="d-head"><h2 id="invTitle">Card invoice</h2><button class="close" id="closeInv" type="button" aria-label="Close invoices">×</button></div>
   <form class="d-body" id="invForm" novalidate>
     <div class="inv-sum" id="invSum"></div>
-    <p class="note">Stripe makes a secure invoice the customer can pay by card, Apple Pay, or Google Pay. It marks the order or repair paid on its own when it goes through.</p>
-    <div class="field"><label for="invEmail">Customer email</label><input id="invEmail" type="email" autocomplete="off" placeholder="name@example.com"><span class="note" id="invEmailNote"></span></div>
-    <div class="field"><label for="invName">Name on the invoice</label><input id="invName" autocomplete="off" maxlength="80"></div>
-    <label class="check" for="invSend"><input type="checkbox" id="invSend" checked> Email it to them from Stripe</label>
-    <p class="err" id="invErr" hidden></p>
+    <div id="invMake">
+      <p class="note">Stripe makes a secure invoice page they can pay by card, Apple Pay, or Google Pay, with a PDF and receipt. It marks the order or repair paid on its own when it goes through.</p>
+      <div id="invWhenBox">
+        <div class="inv-when" role="radiogroup" aria-label="When to send">
+          <button type="button" role="radio" data-invwhen="now" aria-checked="true"><b>Send now</b><small>Email it or make a link</small></button>
+          <button type="button" role="radio" data-invwhen="later" aria-checked="false"><b>Schedule</b><small>Email it on a date</small></button>
+        </div>
+        <div class="row2">
+          <div class="field" id="invOnBox" hidden><label for="invOn">Send on</label><input id="invOn" type="date"></div>
+          <div class="field" id="invDueBox"><label for="invDue">Due</label><select id="invDue"><option value="1">1 day after it's sent</option><option value="3" selected>3 days after it's sent</option><option value="7">7 days after it's sent</option><option value="14">14 days after it's sent</option></select></div>
+        </div>
+        <p class="note" id="invDueNote"></p>
+      </div>
+      <div id="invPlanBox" hidden>
+        <div class="field"><label for="invLead">Email each invoice</label><select id="invLead"><option value="0">On its due date</option><option value="1">1 day before it's due</option><option value="2">2 days before</option><option value="3" selected>3 days before</option><option value="5">5 days before</option><option value="7">A week before</option></select></div>
+        <ol class="inv-plan" id="invPlanList"></ol>
+        <p class="note">Anything due sooner than that goes out right away. If they pay a payment in cash, tap Mark paid and its invoice is cancelled for you.</p>
+      </div>
+      <div class="field"><label for="invEmail">Customer email</label><input id="invEmail" type="email" autocomplete="off" placeholder="name@example.com"><span class="note" id="invEmailNote"></span></div>
+      <div class="field"><label for="invName">Name on the invoice</label><input id="invName" autocomplete="off" maxlength="80"></div>
+      <div class="field"><label for="invMemo">Note on the invoice <span class="lbl-opt">Optional</span></label><textarea id="invMemo" rows="2" maxlength="300" placeholder="Shows above the lines, like: Thanks for choosing Paradosis!"></textarea></div>
+      <label class="check" for="invSend" id="invSendRow"><input type="checkbox" id="invSend" checked> Email it to them from Stripe</label>
+      <p class="note" id="invWhenNote"></p>
+      <p class="err" id="invErr" hidden></p>
+    </div>
     <div class="inv-acts"><button class="btn btn-bone" type="submit" id="invGo">Create invoice</button><button class="btn btn-ghost" type="button" id="invCancel">Cancel</button></div>
     <div class="inv-out" id="invOut" hidden>
-      <span class="meta">Payment link</span>
-      <div class="inv-link"><input id="invUrl" readonly aria-label="Invoice link"><button class="btn btn-ghost btn-sm" type="button" id="invCopy">Copy</button></div>
+      <span class="meta">Done</span>
+      <div class="inv-link" id="invLinkRow"><input id="invUrl" readonly aria-label="Invoice link"><button class="btn btn-ghost btn-sm" type="button" id="invCopy">Copy</button></div>
       <p class="note" id="invOutNote"></p>
       <a class="btn btn-ghost btn-sm" id="invOpen" href="#" target="_blank" rel="noopener">Open invoice ↗</a>
     </div>
+    <section class="inv-hist" id="invHist" aria-label="Invoice history"></section>
   </form>
 </aside>
 <datalist id="ql-part"><option value="Screen assembly"><option value="Battery"><option value="Charging port"><option value="Keyboard"><option value="Trackpad"><option value="Hinge"><option value="Back glass"><option value="Camera"><option value="Speaker"><option value="Adhesive kit"></datalist>
@@ -667,6 +688,6 @@
 <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-app-compat.js"></script>
 <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-auth-compat.js"></script>
 <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-database-compat.js"></script>
-<script src="assets/js/paradosis.js?v=20261202p"></script>
+<script src="assets/js/paradosis.js?v=20261202q"></script>
 </body>
 </html>
