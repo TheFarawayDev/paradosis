@@ -97,7 +97,7 @@ const METHODS = {
 };
 const PAYS = {
   cash:{ name:"Cash at hand-off", note:"Pay when you get it", icon:"i-cash" },
-  online:{ name:"Pay online", note:"Card, Cash App, or PayPal", icon:"i-card" }
+  online:{ name:"Pay online", note:"Card, Apple Pay, Google Pay, and more", icon:"i-card" }
 };
 const ORDER_STATUS = { new:["Order received","c-warn"], prep:["Being prepared","c-info"], delivered:["Delivered","c-good"], cancelled:["Cancelled","c-dim"] };
 const REPAIR_STATUS = { received:["Request received","c-warn"], quoted:["Price ready","c-info"], approved:["Approved","c-info"], declined:["Declined","c-dim"], repairing:["On the bench","c-info"], ready:["Fixed, ready to return","c-good"], returned:["Returned","c-good"] };
@@ -161,7 +161,7 @@ function quoteViewHTML(r){
     <div class="qv-sum"><span>Items <b class="tnum">${money(sub("part"))}</b></span><span>Fees <b class="tnum">${money(sub("fee"))}</b></span>${sub("part") ? `<span>Sales tax <small>7% on items</small> <b class="tnum">${money(taxOn(sub("part")))}</b></span>` : ""}</div>
     <div class="qv-total"><span>Total</span><b class="tnum">${money(linesTotal(ls) + taxOn(sub("part")))}</b></div></div>`;
 }
-const POLICY_VERSION = "2026-12-01";
+const POLICY_VERSION = "2026-12-02";
 function repairMoney(r){
   const ls = asLines(r && r.lines), fees = linesTotal(ls.filter(l => l.kind === "fee")), items = linesTotal(ls.filter(l => l.kind === "part")), tax = taxOn(items);
   return { lines:ls, fees, items, tax, balance: Math.round((items + tax) * 100) / 100, total: Math.round((fees + items + tax) * 100) / 100 };
@@ -640,9 +640,8 @@ function renderCart(){
     const pv = f.elements.pay.value;
     $("#slotLbl").textContent = mth === "locker" && pv !== "online" ? "Meet us to pay at" : "Time";
     $("#slotWrap").hidden = mth === "mail" || (mth === "locker" && pv === "online");
-    const h = handles();
     $("#payNote").textContent = mth === "mail" ? "Mailed orders are paid online before they ship." :
-      pv === "online" ? "After you place the order, choose how to pay: debit or credit card, Cash App, or PayPal." :
+      pv === "online" ? "After you place the order, pay online: card, Apple Pay, Google Pay, and more through Stripe." :
       mth === "locker" ? "For locker drops paid at hand-off, we meet you at the time you pick to collect payment, then leave it in your locker." :
       "You'll pay when we hand it to you, after you've checked it over.";
   };
@@ -684,7 +683,7 @@ async function submitOrder(e){
   };
   $("#placeBtn").disabled = true; $("#placeBtn").textContent = "Placing order…";
   const saved = await writeMine("orders", order);
-  if(saved){ try { await db.doc("track/" + order.number).set(trackOf("order", order, myId)); } catch(e){} }
+  if(saved){ try { await db.doc("track/" + order.number).set(trackOf("order", order, myId)); } catch(e){} rememberCode(order); }
   lastOrder = { ...order, saved };
   cart = []; saveCart(); draft = {}; store.del("paradosis-draft"); promoCode = ""; store.del("paradosis-promo");
   view = "done"; renderCart();
@@ -707,20 +706,15 @@ function payInstructions(o){
 }
 const contactLine = () => settings.contact || DEFAULTS.contact;
 function payChooserHTML(title, extra){
-  return `<div class="paybox paychoose"><b>${title}</b>
-    <div class="paytabs" role="tablist" aria-label="Payment method">
-      <button type="button" role="tab" data-paytab="card" aria-selected="true"><svg aria-hidden="true"><use href="#i-card"/></svg><b>Card</b><small>Apple Pay, Google Pay, more</small></button>
-      <button type="button" role="tab" data-paytab="cashapp" aria-selected="false"><svg aria-hidden="true"><use href="#i-cashapp"/></svg><b>Cash App</b><small>Send to email</small></button>
-      <button type="button" role="tab" data-paytab="paypal" aria-selected="false"><svg aria-hidden="true"><use href="#i-paypal"/></svg><b>PayPal</b><small>Friends &amp; family</small></button>
-    </div>
+  return `<div class="paybox paychoose">
+    <div class="pc-head"><b>${title}</b><span class="pc-safe"><svg aria-hidden="true"><use href="#i-lock"/></svg>Secure checkout</span></div>
     <div class="paypane" data-paypane></div><span class="note" data-paystate aria-live="polite"></span>${extra || ""}</div>`;
 }
 function wirePayChooser(root, o){
-  const tabs = root.querySelectorAll("[data-paytab]"), pane = root.querySelector("[data-paypane]"), st = root.querySelector("[data-paystate]");
+  const pane = root.querySelector("[data-paypane]"), st = root.querySelector("[data-paystate]");
   if(!pane) return;
-  const pick = k => { tabs.forEach(t => t.setAttribute("aria-selected", String(t.dataset.paytab === k))); if(st) st.textContent = ""; renderPayMethod(k, pane, o); };
-  tabs.forEach(t => t.onclick = () => pick(t.dataset.paytab));
-  pick("card");
+  if(st) st.textContent = "";
+  renderPayMethod("card", pane, o);
 }
 function confirmHTML(o){
   const contact = contactLine() ? `<p>Send it to: <span class="contact-line">${esc(contactLine())}</span></p>` : "";
@@ -754,28 +748,12 @@ function wireConfirm(){
   if(lastOrder && lastOrder.pay === "online" && pc) wirePayChooser(pc, lastOrder);
 }
 
-/* ================= online payments: card (through PayPal, no account needed), Cash App, PayPal ================= */
+/* ================= online payments: Stripe (cards, wallets, and more) ================= */
 const paypalReady = () => !!(window.PARADOSIS_CONFIG && window.PARADOSIS_CONFIG.paypalClientId);
 const onlineReady = () => paypalReady();
-let ppPromise = null;
-function loadPayPal(){
-  if(window.paypal) return Promise.resolve(window.paypal);
-  if(!paypalReady()) return Promise.reject(new Error("no client id"));
-  if(!ppPromise) ppPromise = new Promise((res, rej) => {
-    const sc = document.createElement("script");
-    sc.src = "https://www.paypal.com/sdk/js?client-id=" + encodeURIComponent(window.PARADOSIS_CONFIG.paypalClientId) + "&currency=USD&intent=capture&disable-funding=venmo,paylater";
-    sc.onload = () => res(window.paypal); sc.onerror = () => { ppPromise = null; rej(new Error("load failed")); };
-    document.head.appendChild(sc);
-  });
-  return ppPromise;
-}
-function renderPayButtons(el, o){ return renderPayMethod("card", el, o); }
 function renderPayMethod(k, el, o){
-  el.className = "paypane pp-" + k;
-  if(k !== "card") dropStripeCheckout();
-  if(k === "card") return stripeReady() && o.kind === "repair" ? renderCardStripe(el, o) : ARTIFACT ? renderCardPreview(el, o) : renderCardInvoice(el, o);
-  if(k === "paypal" && paypalReady()) return renderPayPal(el, o, "paypal");
-  return renderHandle(k, el, o);
+  el.className = "paypane";
+  return stripeReady() && o.kind === "repair" ? renderCardStripe(el, o) : ARTIFACT ? renderCardPreview(el, o) : renderCardInvoice(el, o);
 }
 function cardShell(o, fields, button, flag, by){
   return `<div class="cf">
@@ -833,16 +811,35 @@ const STRIPE_FONTS = [{ cssSrc: "https://fonts.googleapis.com/css2?family=IBM+Pl
 async function renderCardStripe(el, o){
   dropStripeCheckout();
   el.innerHTML = `<form class="cf sx" novalidate>
-    <div class="cf-head"><span class="meta">Card and more</span><span class="cf-amt tnum" data-sxamt>${money(o.total)}</span></div>
+    <div class="cf-head"><span class="meta">Amount due</span><span class="cf-amt tnum" data-sxamt>${money(o.total)}</span></div>
+    <div class="sx-express" data-sxexwrap hidden>
+      <div class="sx-exhead"><span class="meta">Fast checkout</span><button class="sx-hint" type="button" data-sxhint hidden aria-label="Show more fast checkout options">More <span aria-hidden="true">→</span></button></div>
+      <div class="sx-scroll" data-sxscroll tabindex="0" aria-label="Fast checkout options"><div class="sx-row" data-sxex></div></div>
+      <div class="sx-or"><span>or pay another way</span></div>
+    </div>
     <div class="sx-slot" data-sxcontact hidden></div>
     <div class="sx-slot" data-sxship hidden><span class="meta">Mail it back to</span><div data-sxaddr></div><div class="sx-rates" data-sxrates></div></div>
-    <div class="sx-slot" data-sxpay><p class="note">Loading secure checkout…</p></div>
+    <div class="sx-slot sx-pe" data-sxpay><div class="sx-skel" aria-hidden="true"><i></i><i></i><i></i></div><p class="note">Loading secure checkout…</p></div>
     <button class="btn btn-bone sq-pay" type="submit" data-sxbtn disabled>Pay ${money(o.total)}</button>
     <p class="err" data-sxerr hidden></p>
     <p class="cf-note"><svg aria-hidden="true"><use href="#i-lock"/></svg>Processed by Stripe. Your card and bank details go to Stripe, never to Paradosis.</p></form>`;
   const q = s => el.querySelector(s), btn = q("[data-sxbtn]"), err = q("[data-sxerr]");
   const showErr = m => { err.textContent = m; err.hidden = !m; };
-  let info = null, secret = "";
+  let info = null, secret = "", actions = null;
+  const getActions = async checkout => {
+    if(actions) return actions;
+    const la = await checkout.loadActions();
+    if(la.type === "error") throw new Error((la.error && la.error.message) || "Checkout isn't ready yet.");
+    return (actions = la.actions);
+  };
+  const done = async () => {
+    const ref = String(secret.split("_secret_")[0] || "").slice(0, 60);
+    try { if(db && myId && ref) await db.doc("payments/" + myId + "/" + ref).set({ order:o.number, amount:Number(o.total), status:"complete", at:new Date().toISOString(), method:"stripe", ref }); } catch(e2){}
+    dropStripeCheckout();
+    el.innerHTML = `<div class="sq-done">${slot(stamp("Paid", "good", "lg press"), "Payment", "paper")}<p>Payment received. Stripe emails your receipt.</p></div>`;
+    const st = el.parentElement && el.parentElement.querySelector("[data-paystate]"); if(st) st.textContent = "Thanks! Your repair updates as soon as Stripe confirms it.";
+    toast("Payment complete");
+  };
   try {
     const S = await loadStripeJs();
     stripeObj = stripeObj || S(STRIPE_CFG().publishableKey);
@@ -851,11 +848,27 @@ async function renderCardStripe(el, o){
     const checkout = stripeCheckout = stripeObj.initCheckoutElementsSdk({ clientSecret: sec, elementsOptions: { appearance: STRIPE_LOOK, fonts: STRIPE_FONTS } });
     await sec;
     if(!el.isConnected) return dropStripeCheckout();
+    // One-tap wallets (Apple Pay, Google Pay, Link, Amazon Pay, Klarna…) in one row that scrolls sideways
+    try {
+      const ex = checkout.createExpressCheckoutElement({ buttonHeight: 48, layout: { maxColumns: 8, maxRows: 1, overflow: "never" }, buttonTheme: { applePay: "white", googlePay: "white" } });
+      ex.on("availablepaymentmethodschange", ev => {
+        const n = ev && ev.paymentMethods ? Object.values(ev.paymentMethods).filter(Boolean).length : 0;
+        q("[data-sxexwrap]").hidden = !n;
+        q("[data-sxex]").style.minWidth = n > 2 ? `${n * 168}px` : "";
+        const sc = q("[data-sxscroll]"); requestAnimationFrame(() => { q("[data-sxhint]").hidden = !(sc.scrollWidth > sc.clientWidth + 4); });
+      });
+      ex.on("confirm", async ev => {
+        showErr("");
+        try { const a = await getActions(checkout); const res = await a.confirm({ expressCheckoutConfirmEvent: ev }); if(res && res.type === "error") throw new Error(res.error && res.error.message); await done(); }
+        catch(e3){ showErr(e3.message || "That didn't go through. Try another way."); }
+      });
+      ex.mount(q("[data-sxex]"));
+      q("[data-sxhint]").onclick = () => { const sc = q("[data-sxscroll]"); const end = sc.scrollLeft + sc.clientWidth >= sc.scrollWidth - 4; sc.scrollBy({ left: end ? -sc.scrollWidth : Math.round(sc.clientWidth * .8), behavior: reduceMotion ? "auto" : "smooth" }); };
+    } catch(e4){ /* wallets are optional */ }
     if(info.needsEmail){ q("[data-sxcontact]").hidden = false; checkout.createContactDetailsElement().mount(q("[data-sxcontact]")); }
     if(info.shipping){ q("[data-sxship]").hidden = false; checkout.createShippingAddressElement().mount(q("[data-sxaddr]")); }
     q("[data-sxpay]").innerHTML = "";
     checkout.createPaymentElement({ layout: { type: "tabs" } }).mount(q("[data-sxpay]"));
-    let actions = null;
     const shown = { rates: "" };
     checkout.on("change", ss => {
       btn.disabled = !ss.canConfirm;
@@ -866,25 +879,20 @@ async function renderCardStripe(el, o){
       if(info.shipping && opts.length && key !== shown.rates){
         shown.rates = key;
         q("[data-sxrates]").innerHTML = opts.map(x => `<label class="sx-rate"><input type="radio" name="sxrate" value="${esc(x.id)}" ${x.id === pick ? "checked" : ""}><span>${esc(x.displayName || "Shipping")}</span><b class="tnum">${esc((x.amount && (x.amount.amount || x.amount)) || "")}</b></label>`).join("");
-        q("[data-sxrates]").querySelectorAll("input").forEach(r => r.onchange = async () => { const a = actions || (await checkout.loadActions()).actions; actions = a; a.updateShippingOption(r.value); });
+        q("[data-sxrates]").querySelectorAll("input").forEach(r => r.onchange = async () => { (await getActions(checkout)).updateShippingOption(r.value); });
       }
     });
     el.querySelector("form").onsubmit = async e => {
       e.preventDefault(); showErr(""); btn.disabled = true; const label = btn.textContent; btn.textContent = "Processing…";
       try {
-        if(!actions){ const la = await checkout.loadActions(); if(la.type === "error") throw new Error(la.error && la.error.message); actions = la.actions; }
-        const res = await actions.confirm();
+        const res = await (await getActions(checkout)).confirm();
         if(res && res.type === "error") throw new Error(res.error && res.error.message);
-        const ref = String(secret.split("_secret_")[0] || "").slice(0, 60);
-        try { if(db && myId && ref) await db.doc("payments/" + myId + "/" + ref).set({ order:o.number, amount:Number(o.total), status:"complete", at:new Date().toISOString(), method:"stripe", ref }); } catch(e2){}
-        dropStripeCheckout();
-        el.innerHTML = `<div class="sq-done">${slot(stamp("Paid", "good", "lg press"), "Payment", "paper")}<p>Payment received. Stripe emails your receipt.</p></div>`;
-        const st = el.parentElement && el.parentElement.querySelector("[data-paystate]"); if(st) st.textContent = "Thanks! Your repair updates as soon as Stripe confirms it.";
-        toast("Payment complete");
+        await done();
       } catch(e2){ showErr(e2.message || "The payment didn't go through."); btn.disabled = false; btn.textContent = label; }
     };
   } catch(e){
-    q("[data-sxpay]").innerHTML = `<p class="err">${esc(e.message || "Checkout couldn't load.")} You can pay with Cash App or PayPal, or cash at the Commons.</p>`;
+    q("[data-sxpay]").innerHTML = `<p class="err">${esc(e.message || "Checkout couldn't load.")}</p><p class="note">You can pay cash at the Commons, or message us and we'll send a card invoice: <span class="contact-line">${esc(contactLine())}</span></p>`;
+    btn.hidden = true;
   }
 }
 /* Back from a Stripe redirect (some banks need one): show how it went, then tidy the address bar. */
@@ -898,7 +906,7 @@ async function renderCardStripe(el, o){
     else toast("That payment didn't finish. You can try again from your repair.");
   }).catch(() => {});
 })();
-/* Shown when there's no PayPal Client ID yet (like the Claude preview). Fields are disabled: nothing is typed or sent. */
+/* Shown in previews where Stripe isn't connected (like the Claude preview). Fields are disabled: nothing is typed or sent. */
 function renderCardPreview(el, o){
   el.innerHTML = cardShell(o, `<div class="cfp" aria-label="Card form preview">
       <label class="cfp-f cfp-num"><span>Card number</span><input disabled placeholder="1234 1234 1234 1234"></label>
@@ -928,48 +936,6 @@ function renderCardInvoice(el, o){
   });
 }
 const payNote = o => o.kind === "repair" ? o.number + (o.stage === "deposit" ? " down payment" : " balance") : o.number;
-function renderHandle(k, el, o){
-  const name = k === "cashapp" ? "Cash App" : "PayPal", h = payHandle(k);
-  const open = k === "cashapp" ? "https://cash.app/" : "https://www.paypal.com/myaccount/transfer/homepage/pay";
-  if(!h){ el.innerHTML = `<p class="note">We'll send a ${name} request to ${esc(o.contact)}.</p>`; return; }
-  el.innerHTML = `<div class="hd-head"><svg aria-hidden="true"><use href="#i-${k}"/></svg><div><b>Pay with ${name}</b><span class="note">${k === "cashapp" ? "Send it from your Cash App to our email." : "Send it as Friends &amp; Family so there's no fee."}</span></div></div><ol class="hd-steps">
-      <li><span>Send</span><b class="tnum">${money(o.total)}</b></li>
-      <li><span>To</span><b class="contact-line hd-to">${esc(h).replace("@","@<wbr>")}</b><button class="btn btn-ghost sm" type="button" data-copy="${esc(h)}">Copy</button></li>
-      <li><span>Note</span><b class="contact-line tnum">${esc(payNote(o))}</b><button class="btn btn-ghost sm" type="button" data-copy="${esc(payNote(o))}">Copy</button></li>
-    </ol>
-    <a class="btn btn-bone hd-open" href="${open}" target="_blank" rel="noopener noreferrer">Open ${name} ↗</a>
-    <p class="note">${k === "cashapp" ? "In Cash App, tap Pay and type the email above." : "Choose “Send to a friend” so there's no fee."} We mark the order paid once it shows up.</p>`;
-  el.querySelectorAll("[data-copy]").forEach(b => b.onclick = async () => {
-    try { await navigator.clipboard.writeText(b.dataset.copy); toast("Copied"); }
-    catch(e){ const r = document.createRange(); r.selectNodeContents(b.previousElementSibling); const s = getSelection(); s.removeAllRanges(); s.addRange(r); toast("Selected. Press Ctrl+C to copy"); }
-  });
-}
-function renderPayPal(el, o, funding, pane){
-  const host = pane || el, state = host.parentElement && host.parentElement.querySelector("[data-paystate]");
-  el.innerHTML = `<p class="note">Loading secure checkout…</p>`;
-  loadPayPal().then(pp => {
-    el.innerHTML = "";
-    const btn = pp.Buttons({
-      fundingSource: funding === "card" ? pp.FUNDING.CARD : pp.FUNDING.PAYPAL,
-      style:{ layout:"vertical", shape:"rect", color: funding === "card" ? "black" : "white", label:"pay", height:44 },
-      createOrder:(d, actions) => actions.order.create({ purchase_units:[{ reference_id:o.number, custom_id:o.number, description:"Paradosis " + payNote(o), amount:{ currency_code:"USD", value:Number(o.total).toFixed(2) } }] }),
-      onApprove:(d, actions) => actions.order.capture().then(async det => {
-        const cap = det?.purchase_units?.[0]?.payments?.captures?.[0];
-        const rec = { order:o.number, amount:Number(cap?.amount?.value || o.total), status:String(det?.status || "COMPLETED"), at:new Date().toISOString(), method:"paypal", ref:String(cap?.id || det?.id || "") };
-        try { if(db && myId) await db.doc("payments/" + myId + "/" + (det.id || ("p" + Date.now()))).set(rec); } catch(e){}
-        el.innerHTML = `<div class="sq-done">${slot(stamp("Payment sent", "info", "lg press"), "Payment", "paper")}<p>Receipt <span class="tnum">${esc(rec.ref)}</span></p></div>`; if(state) state.textContent = `We'll mark it paid as soon as we confirm it.`;
-        toast("Payment sent");
-      }),
-      onCancel:() => { if(state) state.textContent = "Checkout closed. You can pay any time from your order on this page."; },
-      onError:() => { if(state) state.textContent = "The payment didn't go through. Try again, or choose cash at hand-off."; }
-    });
-    if(!btn.isEligible()){ el.innerHTML = `<p class="note">Card checkout isn't available in this browser. Try the Cash App or PayPal tab.</p>`; return; }
-    return btn.render(el);
-  }).catch(() => {
-    const h = handles();
-    el.innerHTML = `<p class="note">Online checkout isn't available right now. ${h.length ? "Send it to " + h.map(([n,v]) => esc(n) + " " + esc(v)).join(" or ") + " with your order number in the note." : "We'll send you a payment request."}</p>`;
-  });
-}
 function openPayView(o){
   lastOrder = { ...o, saved:true }; view = "done"; renderCart(); openCart();
 }
@@ -1103,7 +1069,7 @@ $("#repairForm").addEventListener("submit", async e => {
     agreed:{ doc:"repair", version:POLICY_VERSION, sign:val("#r-sign").slice(0, 80), guardian:true, at:new Date().toISOString() } };
   $("#repairBtn").disabled = true;
   const saved = await writeMine("repairs", rep);
-  if(saved){ try { await db.doc("track/" + rep.number).set(trackOf("repair", rep, myId)); } catch(e){} }
+  if(saved){ try { await db.doc("track/" + rep.number).set(trackOf("repair", rep, myId)); } catch(e){} rememberCode(rep); }
   $("#repairBtn").disabled = false;
   const note = $("#repairNote"); note.hidden = false;
   if(saved){ note.innerHTML = `<div class="ticket print"><div class="tk-head"><b>Repair ticket</b><span class="tnum">${esc(rep.number)}</span></div>
@@ -1137,7 +1103,7 @@ function makeDb(rtdb){
 }
 async function writeMine(col, data){ if(!db || !myId) return false; try { await db.doc(col + "/" + myId).set(data); return true; } catch(e){ return false; } }
 function renderMyOrder(o){
-  myOrderData = o; healTrack("order", o);
+  myOrderData = o; healTrack("order", o); if(o && o.tracked) rememberCode(o);
   const el = $("#myOrder");
   if(!o){ el.innerHTML = ""; return; }
   const okey = o.number + o.status + o.paid, opress = lastOrderKey !== null && okey !== lastOrderKey ? "press" : ""; lastOrderKey = okey;
@@ -1156,7 +1122,7 @@ function renderMyOrder(o){
   };
 }
 function renderMyRepair(r){
-  window.__myRepair = r || null; healTrack("repair", r); if(currentPage === "track") renderMyCodes();
+  window.__myRepair = r || null; healTrack("repair", r); if(r && r.tracked) rememberCode(r); else if(currentPage === "track") renderMyCodes();
   const el = $("#myRepair");
   if(!r){ el.innerHTML = ""; return; }
   const rkey = r.number + r.status, rpress = lastRepairKey !== null && rkey !== lastRepairKey ? "press" : ""; lastRepairKey = rkey;
@@ -1183,8 +1149,7 @@ function applySettings(s){
   if(settings.contact && settings.contact !== DEFAULTS.contact){ $("#footContact").textContent = settings.contact; $("#footContactRow").hidden = false; } else $("#footContactRow").hidden = true;
   document.querySelectorAll(".pol-contact").forEach(e => e.textContent = contactLine());
   $("#factDays").textContent = "~" + (Number(settings.leadMax)||7) + " days";
-  const h = handles();
-  $("#payAheadCopy").textContent = "Debit or credit card, Cash App, or PayPal. Card checkout runs through PayPal, so your card number never touches this site.";
+  $("#payAheadCopy").textContent = "Card, Apple Pay, Google Pay, and more, through Stripe. Your card number never touches this site.";
   if(isOwner){ fillSettingsForm(); renderToolsPanel(); if(lastRepairsSnap) renderRepairs(lastRepairsSnap); }
 }
 
@@ -1633,7 +1598,7 @@ function composeMsg(kind, r, t){
   const M = {
     received:[`Repair request ${r.number} received`, `Hi ${first},\n\nWe got your repair request for your ${r.model} (${r.issue}).\nHand-off: ${where}\n\nWe'll look at it and send a price before doing any work.`],
     quote:[`Price ready for repair ${r.number}`, `Hi ${first},\n\nHere's the price for your ${r.model} repair (${r.issue}):\n${asLines(r.lines).length ? asLines(r.lines).map(l => `- ${KIND[l.kind]}: ${l.name}, ${money(l.amount)}`).join("\n") + "\nTotal: " + quoteLabel(r) : (r.quote || "Posted on our site")}\n\nApprove or decline on the Track page, or reply to this message. Nothing is fixed until you approve.`],
-    deposit:[`Down payment for repair ${r.number}`, `Hi ${first},\n\nThanks for approving the price. Before we start, the fees are due as a down payment: ${money(repairMoney(r).fees)}.\nPay on the Track page (card, Cash App, or PayPal), or in cash at the Commons.\n\nThe rest (${money(repairMoney(r).balance)}, the parts plus Indiana sales tax) is due when it's fixed.`],
+    deposit:[`Down payment for repair ${r.number}`, `Hi ${first},\n\nThanks for approving the price. Before we start, the fees are due as a down payment: ${money(repairMoney(r).fees)}.\nPay on the Track page (card, Apple Pay, Google Pay, and more), or in cash at the Commons.\n\nThe rest (${money(repairMoney(r).balance)}, the parts plus Indiana sales tax) is due when it's fixed.`],
     started:[`Repair ${r.number} started`, `Hi ${first},\n\nYou approved the price, so we've started on your ${r.model}. Most repairs take 1 to 5 school days.`],
     ready:[`Your ${r.model} is ready`, `Hi ${first},\n\nYour ${r.model} is fixed.${repairMoney(r).lines.length ? `\nBalance due: ${money(r.balancePaid ? 0 : repairMoney(r).balance)}` : quoteLabel(r) ? "\nTotal: " + quoteLabel(r) : ""}\nPickup: ${where}\n\nPay the balance on the Track page or in cash at pickup. Per the repair agreement, we hold the device until it's paid.`],
     returned:[`Repair ${r.number} complete`, `Hi ${first},\n\nYour ${r.model} is back with you. If anything acts up in the next 30 days, tell us and we'll check it again.`]
@@ -1757,7 +1722,7 @@ async function lookupTrack(raw){
   $("#trackCode").value = code;
   if(!db){ err.textContent = "Tracking isn't available right now. Try again in a minute."; err.hidden = false; return; }
   if(trackUnsub){ try { trackUnsub(); } catch(e){} trackUnsub = null; }
-  trackShown = code; trackKey = ""; trackPct = null;
+  trackShown = code; trackKey = ""; trackPct = null; renderMyCodes();
   $("#trackResult").innerHTML = `<p class="note">Looking up ${esc(code)}…</p>`;
   let got = false; const timer = setTimeout(() => { if(!got && trackShown === code) renderTrack(code, null); }, 10000);
   try {
@@ -1775,12 +1740,41 @@ async function lookupTrack(raw){
 }
 $("#trackForm").addEventListener("submit", e => { e.preventDefault(); lookupTrack($("#trackCode").value); });
 $("#homeTrack").addEventListener("submit", e => { e.preventDefault(); const v = $("#homeCode").value; location.hash = "#track"; setTimeout(() => lookupTrack(v), 60); });
-function renderMyCodes(){
-  const codes = [myOrderData, ...(window.__myRepair ? [window.__myRepair] : [])].filter(x => x && x.tracked).map(x => x.number);
-  $("#myCodes").innerHTML = codes.length ? `<p class="note">On this device: ${codes.map(c => `<button class="linkbtn tnum" type="button" data-code="${esc(c)}">${esc(c)}</button>`).join(" ")}</p>` : "";
-  document.querySelectorAll("[data-code]").forEach(b => b.onclick = () => lookupTrack(b.dataset.code));
+/* Codes made on this device, kept in this browser so they're one tap away (newest first, up to 12). */
+const MY_CODES = "paradosis-my-codes";
+function savedCodes(){ try { const v = JSON.parse(localStorage.getItem(MY_CODES) || "[]"); return Array.isArray(v) ? v.filter(x => x && normCode(x.code)) : []; } catch(e){ return []; } }
+function rememberCode(c){
+  if(!c || !c.number || !normCode(c.number)) return;
+  const repair = c.number.startsWith("RX");
+  const label = repair ? [c.model, c.issue].filter(Boolean).join(" · ") || "Repair" : ((c.items || []).map(i => (i && i.model) || i).filter(Boolean).join(", ") || "Laptop order");
+  const list = savedCodes().filter(x => x.code !== c.number);
+  const old = savedCodes().find(x => x.code === c.number);
+  list.unshift({ code:c.number, kind: repair ? "repair" : "order", label:String(label).slice(0, 80), at:(old && old.at) || c.placedAt || new Date().toISOString() });
+  list.sort((a, b) => String(b.at).localeCompare(String(a.at)));
+  try { localStorage.setItem(MY_CODES, JSON.stringify(list.slice(0, 12))); } catch(e){}
+  if(currentPage === "track") renderMyCodes();
 }
-
+function forgetCode(code){ try { localStorage.setItem(MY_CODES, JSON.stringify(savedCodes().filter(x => x.code !== code))); } catch(e){} renderMyCodes(); }
+const codeStatus = {};
+function renderMyCodes(){
+  const box = $("#myCodes"); if(!box) return;
+  [myOrderData, window.__myRepair].forEach(x => { if(x && x.tracked && !savedCodes().some(y => y.code === x.number)) rememberCode(x); });
+  const list = savedCodes();
+  if(!list.length){ box.innerHTML = ""; return; }
+  box.innerHTML = `<div class="mycodes"><div class="mc-head"><span class="meta">On this device</span><span class="note">${list.length} saved</span></div>
+    <ul>${list.map(x => `<li class="${x.code === trackShown ? "on" : ""}"><button class="mc-open" type="button" data-code="${esc(x.code)}">
+      <svg aria-hidden="true"><use href="#i-${x.kind === "repair" ? "wrench" : "laptop"}"/></svg>
+      <span class="mc-main"><b class="tnum">${esc(x.code)}</b><small>${esc(x.label)}</small></span>
+      <span class="mc-st" data-mcst="${esc(x.code)}">${esc(codeStatus[x.code] || "")}</span></button>
+      <button class="mc-x" type="button" data-forget="${esc(x.code)}" aria-label="Remove ${esc(x.code)} from this device">×</button></li>`).join("")}</ul>
+    <p class="note">Saved in this browser only. Your code works on any device.</p></div>`;
+  box.querySelectorAll("[data-code]").forEach(b => b.onclick = () => { $("#trackCode").value = b.dataset.code; lookupTrack(b.dataset.code); });
+  box.querySelectorAll("[data-forget]").forEach(b => b.onclick = () => forgetCode(b.dataset.forget));
+  if(db) list.forEach(x => {
+    if(codeStatus[x.code] !== undefined) return; codeStatus[x.code] = "";
+    db.doc("track/" + x.code).get().then(sn => { if(!sn.exists) return; codeStatus[x.code] = statusName(sn.data()); const el = box.querySelector(`[data-mcst="${x.code}"]`); if(el) el.textContent = codeStatus[x.code]; }).catch(() => {});
+  });
+}
 /* ================= pages ================= */
 const PAGES = { home:"Paradosis", laptops:"Laptops", repairs:"Repairs", track:"Track", delivery:"Delivery and payment", faq:"FAQ", policies:"Policies", staff:"Staff" };
 const POL_ALIAS = { "repair-agreement":"pol-repair", terms:"pol-sale", privacy:"pol-privacy" };
