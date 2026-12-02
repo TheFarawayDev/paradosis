@@ -101,7 +101,7 @@ In Staff → Repairs, press **+ Build quote** on a repair. Each line is an **Ite
 
 ## Policies and agreements
 
-The Policies page (`#repair-agreement`, `#terms`, `#privacy`) holds the Repair Agreement and Terms of Sale (revision 2026-12-01, which adds Indiana sales tax) and the Privacy Policy (revision 2026-11-30). The repair form requires agreeing, a parent/guardian confirmation for under-18s, and a typed signature; checkout requires agreeing to the Terms and Privacy Policy. The version, signature, and time are saved with each order and repair (`agreed`). If you change a policy, update its revision date in `index.html` and `POLICY_VERSION` in `paradosis.js`.
+The Policies page (`#repair-agreement`, `#terms`, `#privacy`) holds the Repair Agreement, Terms of Sale, and Privacy Policy (revision 2026-12-02: Indiana sales tax, and payments through Stripe). The repair form requires agreeing, a parent/guardian confirmation for under-18s, and a typed signature; checkout requires agreeing to the Terms and Privacy Policy. The version, signature, and time are saved with each order and repair (`agreed`). If you change a policy, update its revision date in `index.html` and `POLICY_VERSION` in `paradosis.js`.
 
 These documents are a plain-language starting point, not legal advice. Have a parent, a business teacher, or a lawyer read them before you rely on them, especially the hold and abandoned-device terms (section 3 of the Repair Agreement).
 
