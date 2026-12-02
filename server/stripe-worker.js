@@ -61,7 +61,7 @@ const ORDER = /^PD-[A-Z0-9]{4}-[A-Z0-9]{4}$/;
 const cents = n => Math.round(Number(n || 0) * 100);
 const asLines = v => (Array.isArray(v) ? v : v && typeof v === "object" ? Object.keys(v).sort((a, b) => a - b).map(k => v[k]) : [])
   .filter(l => l && typeof l === "object")
-  .map(l => ({ kind: l.kind === "fee" ? "fee" : "part", name: String(l.name || (l.kind === "fee" ? "Fee" : "Part")).slice(0, 120), amount: cents(l.amount) }))
+  .map(l => ({ kind: l.kind === "fee" || l.kind === "discount" ? l.kind : "part", name: String(l.name || (l.kind === "fee" ? "Fee" : l.kind === "discount" ? "Discount" : "Part")).slice(0, 120), amount: cents(l.amount) }))
   .filter(l => l.amount > 0);
 
 /* Stripe takes form-encoded bodies with bracketed keys */
@@ -98,12 +98,17 @@ async function due(env, code, stage) {
   if (!tr || tr.kind !== "repair") throw new Error("We couldn't find that repair.");
   const ls = asLines(tr.lines);
   const sum = k => ls.filter(l => !k || l.kind === k).reduce((a, l) => a + l.amount, 0);
+  // Discounts (promo codes and the like) come off the labor and fees only, never the parts.
+  const off = sum("discount"), fees = sum("fee");
+  if (off > fees) throw new Error("The discount is more than the fees. We'll fix the price and message you.");
   const posted = cents(String(tr.quote || "").replace(/[^0-9.]/g, ""));
-  if (!ls.length || posted !== sum()) throw new Error("The price changed. Refresh the page and try again.");
+  if (!ls.length || posted !== sum("part") + fees - off) throw new Error("The price changed. Refresh the page and try again.");
+  const feeLines = () => spread(ls.filter(l => l.kind === "fee").map(l => ({ ...l, name: off ? `${l.name} (after discount)`.slice(0, 120) : l.name })), off).filter(l => l.amount > 0);
   const live = ["approved", "repairing", "ready"].includes(tr.status);
   if (stage === "deposit") {
     if (!live || tr.depositPaid) throw new Error("The down payment isn't due right now.");
-    return { tr, lines: ls.filter(l => l.kind === "fee"), label: "down payment" };
+    if (!(fees - off > 0)) throw new Error("There's no down payment on this price.");
+    return { tr, lines: feeLines(), label: "down payment" };
   }
   if (stage === "balance") {
     if (tr.status !== "ready" || tr.balancePaid || !tr.depositPaid) throw new Error("The balance isn't due yet.");
@@ -111,7 +116,7 @@ async function due(env, code, stage) {
   }
   if (stage === "full") {
     if (!live || (tr.depositPaid && tr.balancePaid)) throw new Error("Nothing is due on this repair.");
-    return { tr, lines: ls.filter(l => (l.kind === "fee" && !tr.depositPaid) || (l.kind === "part" && !tr.balancePaid)), label: "repair" };
+    return { tr, lines: (tr.depositPaid ? [] : feeLines()).concat(tr.balancePaid ? [] : ls.filter(l => l.kind === "part")), label: "repair" };
   }
   throw new Error("Unknown payment step.");
 }
@@ -161,7 +166,7 @@ async function dueOrder(env, code, staff) {
     if (kit) spread(mine.filter(l => l.kit), cents(kit));   // the backpack kit savings come off the case, charger, and protector
     mine.forEach(l => { l.name += l.kit && kit ? " (backpack kit)" : ""; delete l.kit; lines.push(l); });
   }
-  const promo = (set.promos || []).find(p => p.code === String(o.promo || "").toUpperCase());
+  const promo = (set.promos || []).find(p => p && p.code === String(o.promo || "").toUpperCase() && p.on !== "repairs");
   const off = promo ? r2(Math.min(sub, promo.type === "pct" ? sub * promo.amount / 100 : promo.amount)) : 0;
   const rate = env.SALES_TAX_RATE !== undefined ? Number(env.SALES_TAX_RATE) : 0.07;
   const tax = Math.round((sub ? taxable - off * taxable / sub : 0) * rate * 100) / 100;

@@ -83,6 +83,7 @@ const DEFAULTS = {
   kitSave:5,
   stock:{},
   promos:[],
+  fees:{ base:50, hard:60, major:70 },
   repairPrices:{},
   tools:{},
   pay:{ cashapp:"meastwood2008@icloud.com", paypal:"meastwood2008@icloud.com" },
@@ -107,6 +108,7 @@ const $ = s => document.querySelector(s);
 const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 const r2 = n => Math.round(n*100)/100;
 const money = n => "$" + (Number(n)||0).toFixed(2);
+const money0 = n => Number.isInteger(Number(n)) ? "$" + Number(n) : money(n);
 const price = id => Math.max(0, r2((Number(settings.amazon[id])||0) - (Number(settings.discount)||0)));
 const addonPrice = a => r2(Number(settings.addonPrices?.[a])||0);
 const model = id => MODELS.find(m => m.id === id);
@@ -115,8 +117,18 @@ const hasKit = i => KIT.every(k => validAddons(i).includes(k));
 const itemPrice = i => r2(price(i.id) + validAddons(i).reduce((s,a)=>s+addonPrice(a),0) - (hasKit(i) ? (Number(settings.kitSave)||0) : 0));
 const stockOf = id => { const v = settings.stock?.[id]; return (v === "" || v === null || v === undefined) ? null : Number(v); };
 const soldOut = id => stockOf(id) === 0;
-function findPromo(code){ const c = String(code||"").trim().toUpperCase(); if(!c) return null; return (settings.promos||[]).find(p => p.code === c) || null; }
-function promoOff(sub){ const p = findPromo(promoCode); if(!p) return 0; return r2(Math.min(sub, p.type === "pct" ? sub * p.amount / 100 : p.amount)); }
+/* Promotions: a code takes a percent or a dollar amount off. Laptop codes come off the order before tax;
+   repair codes come off the labor only, never the parts (those are always at cost). A code can end on a date,
+   be paused, and be featured on the site with a short headline. Codes saved before scopes existed are laptop codes. */
+const promoScope = p => p && ["laptops","repairs","both"].includes(p.on) ? p.on : "laptops";
+const promoLive = p => !!p && !p.paused && !(p.until && p.until < ymd(new Date()));
+const promoFits = (p, scope) => promoScope(p) === "both" || promoScope(p) === scope;
+function findPromo(code, scope){ const c = String(code||"").trim().toUpperCase(); if(!c) return null; return (settings.promos||[]).find(p => p && p.code === c && promoLive(p) && promoFits(p, scope || "laptops")) || null; }
+function promoOff(sub){ const p = findPromo(promoCode, "laptops"); if(!p) return 0; return r2(Math.min(sub, p.type === "pct" ? sub * p.amount / 100 : p.amount)); }
+const promoWhat = (p, scope) => `${p.type === "pct" ? `${+p.amount}%` : money0(p.amount)} off ${scope === "repairs" ? "labor" : "your order"}${p.until ? ` through ${fmtDate(parseYmd(p.until))}` : ""}`;
+/* A repair promo's discount: off the labor and fees only, never more than they add up to. */
+const repairPromoOff = (p, feeTotal) => !p ? 0 : r2(Math.min(feeTotal, p.type === "pct" ? feeTotal * p.amount / 100 : p.amount));
+const featuredPromo = () => (settings.promos||[]).find(p => p && p.show && promoLive(p) && promoFits(p, "repairs")) || (settings.promos||[]).find(p => p && p.show && promoLive(p)) || null;
 const pad = n => String(n).padStart(2,"0");
 const ymd = d => `${d.getFullYear()}-${pad(d.getMonth()+1)}-${pad(d.getDate())}`;
 const parseYmd = s => { const [y,m,d] = String(s).split("-").map(Number); return new Date(y, m-1, d); };
@@ -145,20 +157,27 @@ function trackOf(kind, r, uid){
     : { kind:"repair", uid, status:r.status, model:r.model || "", issue:r.issue || "", quote:r.quote || "", lines:asLines(r.lines), decision:r.decision || "", depositPaid:!!r.depositPaid, balancePaid:!!r.balancePaid, ...(planRows(r.plan) ? { plan:r.plan } : {}), updatedAt:nowIso() };
 }
 /* Itemized repair quotes: each line is an item (a part) or a fee. */
-const KIND = { part:"Item", fee:"Fee" };
-const BASE_FEE = 40;
-const asLines = v => (Array.isArray(v) ? v : v && typeof v === "object" ? Object.keys(v).sort((a, b) => a - b).map(k => v[k]) : []).filter(l => l && typeof l === "object").map(l => ({ kind: l.kind === "fee" ? "fee" : "part", name: String(l.name || ""), amount: Math.max(0, Number(l.amount) || 0) }));
-const linesTotal = ls => Math.round(ls.reduce((s, l) => s + (Number(l.amount) || 0), 0) * 100) / 100;
+const KIND = { part:"Item", fee:"Fee", discount:"Discount" };
+/* Labor: a flat base fee, or a higher one for hard or major jobs. Staff can change them in Settings. */
+const LABOR = [["base", "Base fee", "Most repairs"], ["hard", "Hard repair labor", "Tough jobs, like a fused screen or a tight laptop"], ["major", "Major repair labor", "Board-level work or a full rebuild"]];
+const fee = k => Number((settings.fees || {})[k]) || DEFAULTS.fees[k];
+const feeRange = () => fee("hard") === fee("major") ? money0(fee("hard")) : `${money0(fee("hard"))}–${money0(fee("major")).replace("$", "")}`;
+const isLabor = l => l && l.kind === "fee" && LABOR.some(([, name]) => name === l.name);
+const isPromoLine = l => l && l.kind === "discount" && /^Promo [A-Z0-9-]+$/.test(l.name);
+const asLines = v => (Array.isArray(v) ? v : v && typeof v === "object" ? Object.keys(v).sort((a, b) => a - b).map(k => v[k]) : []).filter(l => l && typeof l === "object").map(l => ({ kind: l.kind === "fee" || l.kind === "discount" ? l.kind : "part", name: String(l.name || ""), amount: Math.max(0, Number(l.amount) || 0) }));
+const linesTotal = ls => Math.round(ls.reduce((s, l) => s + (l.kind === "discount" ? -1 : 1) * (Number(l.amount) || 0), 0) * 100) / 100;
+/* Labor and fees after any discount (a discount never goes below zero, and never touches the parts). */
+const netFees = ls => Math.max(0, linesTotal(ls.filter(l => l.kind === "fee" || l.kind === "discount")));
 /* Indiana sales tax (7%) applies to the parts we sell. Separately listed labor and service fees aren't taxed. */
 const SALES_TAX = { rate: 0.07, label: "Indiana sales tax" };
 const taxOn = items => Math.round(items * SALES_TAX.rate * 100) / 100;
-const quoteLabel = r => { const ls = asLines(r && r.lines); return ls.length ? money(linesTotal(ls) + taxOn(linesTotal(ls.filter(l => l.kind === "part")))) : ((r && r.quote) || ""); };
+const quoteLabel = r => { const ls = asLines(r && r.lines); return ls.length ? money(linesTotal(ls.filter(l => l.kind === "part")) + netFees(ls) + taxOn(linesTotal(ls.filter(l => l.kind === "part")))) : ((r && r.quote) || ""); };
 function quoteViewHTML(r){
   const ls = asLines(r.lines);
   if(!ls.length) return r.quote ? `<div class="qview qv2"><div class="qv-grand"><span>Price</span><b class="tnum">${esc(r.quote)}</b></div></div>` : "";
-  const parts = ls.filter(l => l.kind === "part"), fees = ls.filter(l => l.kind === "fee"), pt = linesTotal(parts), ft = linesTotal(fees), tax = taxOn(pt);
+  const parts = ls.filter(l => l.kind === "part"), fees = ls.filter(l => l.kind === "fee" || l.kind === "discount"), pt = linesTotal(parts), ft = netFees(ls), tax = taxOn(pt);
   let n = 0;
-  const row = l => `<li><span class="qv-n tnum">${String(++n).padStart(2, "0")}</span><span class="qv-name">${esc(l.name)}</span><span class="qv-lead" aria-hidden="true"></span><span class="tnum qv-amt">${money(l.amount)}</span></li>`;
+  const row = l => `<li class="${l.kind === "discount" ? "qv-disc" : ""}"><span class="qv-n tnum">${String(++n).padStart(2, "0")}</span><span class="qv-name">${esc(l.name)}</span><span class="qv-lead" aria-hidden="true"></span><span class="tnum qv-amt">${l.kind === "discount" ? "−" : ""}${money(l.amount)}</span></li>`;
   const grp = (title, note, arr, tot) => arr.length ? `<div class="qv-grp"><div class="qv-gh"><span class="meta">${title}</span><small>${note}</small></div><ul>${arr.map(row).join("")}</ul><div class="qv-gt"><span>${title} subtotal</span><b class="tnum">${money(tot)}</b></div></div>` : "";
   return `<div class="qview qv2">
     ${grp("Parts", "At exactly what we paid. No markup.", parts, pt)}
@@ -172,7 +191,7 @@ function quoteViewHTML(r){
 }
 const POLICY_VERSION = "2026-12-02";
 function repairMoney(r){
-  const ls = asLines(r && r.lines), fees = linesTotal(ls.filter(l => l.kind === "fee")), items = linesTotal(ls.filter(l => l.kind === "part")), tax = taxOn(items);
+  const ls = asLines(r && r.lines), fees = netFees(ls), items = linesTotal(ls.filter(l => l.kind === "part")), tax = taxOn(items);
   return { lines:ls, fees, items, tax, balance: Math.round((items + tax) * 100) / 100, total: Math.round((fees + items + tax) * 100) / 100 };
 }
 /* Down payment = the fees, due once the price is approved. Balance = the items, due when the repair is done.
@@ -1165,6 +1184,7 @@ $("#repairForm").addEventListener("submit", async e => {
   if(miss.length){ err.textContent = "Please add " + miss.join(", ") + "."; err.hidden = false; return; }
   if(!$("#r-agree").checked || !$("#r-adult").checked){ err.textContent = "Please read and agree to the Repair Agreement. If you're under 18, a parent or guardian needs to agree too."; err.hidden = false; return; }
   if(!val("#r-sign")){ err.textContent = "Type your full name to sign the agreement."; err.hidden = false; return; }
+  if(val("#r-promo") && !findPromo(val("#r-promo"), "repairs")){ err.textContent = "That promo code doesn't work for repairs. Fix it or clear it to send your request."; err.hidden = false; $("#r-promo").focus(); return; }
   err.hidden = true;
   const drop = val("#r-drop"), dev = val("#r-device");
   const brand = document.querySelector('#brandTags input:checked')?.value || "";
@@ -1172,7 +1192,7 @@ $("#repairForm").addEventListener("submit", async e => {
     issue: document.querySelector('#issueTags input:checked')?.value || "Other", details:val("#r-details"), drop,
     locker: drop==="locker" ? val("#r-extra") : "", slot: drop==="commons" ? val("#r-extra") : "",
     name:val("#r-name"), contact:val("#r-contact"), ours: dev==="laptop" && $("#r-ours").checked,
-    status:"received", quote:"", decision:"", placedAt:new Date().toISOString(),
+    status:"received", quote:"", decision:"", placedAt:new Date().toISOString(), ...(findPromo(val("#r-promo"), "repairs") ? { promo: findPromo(val("#r-promo"), "repairs").code } : {}),
     agreed:{ doc:"repair", version:POLICY_VERSION, sign:val("#r-sign").slice(0, 80), guardian:true, at:new Date().toISOString() } };
   $("#repairBtn").disabled = true;
   const saved = await writeMine("repairs", rep);
@@ -1183,7 +1203,7 @@ $("#repairForm").addEventListener("submit", async e => {
       <div class="rc-foot"><dl class="rc-meta"><dt>Device</dt><dd>${esc(rep.model)}</dd><dt>Issue</dt><dd>${esc(rep.issue)}</dd><dt>Hand-off</dt><dd>${esc(rep.drop === "mail" ? "Mailing it in" : rep.drop === "locker" ? "Locker " + rep.locker : "The Commons, " + rep.slot)}</dd></dl>
       ${slot(`<span class="stamp t-warn lg press late">Price pending</span>`, "Price", "paper")}</div></div>
       <p class="note" style="margin-top:10px">We'll message you at ${esc(rep.contact)} with a price before doing any work. Check it any time on the <a href="#track">Track page</a> with code ${esc(rep.number)}.</p>`;
-    setTimeout(() => note.scrollIntoView({ behavior: reduceMotion ? "auto" : "smooth", block:"center" }), 60); e.target.reset(); setDevice(currentDevice); syncRepairDrop(); toast("Repair request sent"); }
+    setTimeout(() => note.scrollIntoView({ behavior: reduceMotion ? "auto" : "smooth", block:"center" }), 60); e.target.reset(); setDevice(currentDevice); syncRepairDrop(); syncRepairPromo(); toast("Repair request sent"); }
   else {
     const txt = `Paradosis repair ${rep.number}\n${rep.name} · ${rep.contact}\n${DEVICES[dev].one}: ${rep.model}\nIssue: ${rep.issue}\n${rep.details}\nPickup: ${drop==="mail"?"Mailing it in":drop==="locker"?"Locker "+rep.locker:"Commons at "+rep.slot}`;
     note.innerHTML = `This request couldn't be sent from here. Copy it and send it to Paradosis${contactLine() ? ` at <span class="contact-line">${esc(contactLine())}</span>` : ""}:<span class="summary-box" style="display:block;margin-top:8px">${esc(txt)}</span>`;
@@ -1247,7 +1267,7 @@ function renderMyRepair(r){
 }
 function applySettings(s){
   if(s){
-    settings = { ...DEFAULTS, ...s, amazon:{ ...DEFAULTS.amazon, ...(s.amazon||{}) }, addonPrices:{ ...DEFAULTS.addonPrices, ...(s.addonPrices||{}) }, stock:{ ...(s.stock||{}) }, promos: Array.isArray(s.promos) ? s.promos : [], pay:{ ...DEFAULTS.pay, ...(s.pay||{}) }, repairPrices:{ ...(s.repairPrices||{}) }, tools:{ ...(s.tools||{}) } };
+    settings = { ...DEFAULTS, ...s, amazon:{ ...DEFAULTS.amazon, ...(s.amazon||{}) }, addonPrices:{ ...DEFAULTS.addonPrices, ...(s.addonPrices||{}) }, stock:{ ...(s.stock||{}) }, promos: Array.isArray(s.promos) ? s.promos : Object.values(s.promos || {}), fees:{ ...DEFAULTS.fees, ...(s.fees||{}) }, pay:{ ...DEFAULTS.pay, ...(s.pay||{}) }, repairPrices:{ ...(s.repairPrices||{}) }, tools:{ ...(s.tools||{}) } };
     if(!Array.isArray(settings.slots) || !settings.slots.length) settings.slots = DEFAULTS.slots.slice();
   }
   renderLineup(); renderMenu(); if(view==="cart") renderCart();
@@ -1257,8 +1277,45 @@ function applySettings(s){
   document.querySelectorAll(".pol-contact").forEach(e => e.textContent = contactLine());
   $("#factDays").textContent = "~" + (Number(settings.leadMax)||7) + " days";
   $("#payAheadCopy").textContent = "Card, Apple Pay, Google Pay, and more, through Stripe. Your card number never touches this site.";
+  syncFeeCopy(); renderPromoStrips(); syncRepairPromo();
   if(isOwner){ fillSettingsForm(); renderToolsPanel(); if(lastRepairsSnap) renderRepairs(lastRepairsSnap); }
 }
+
+/* Prices written on the page follow the labor set in Settings. */
+function syncFeeCopy(){
+  document.querySelectorAll('[data-fee="base"]').forEach(e => e.textContent = money0(fee("base")));
+  document.querySelectorAll('[data-fee="base2"]').forEach(e => e.textContent = money(fee("base")));
+  document.querySelectorAll('[data-fee="range"]').forEach(e => e.textContent = feeRange());
+  document.querySelectorAll('[data-fee="extot"]').forEach(e => e.textContent = money(59.99 + fee("base") + taxOn(59.99)));
+}
+/* The featured promotion, as a strip on the home page and above the repair desk */
+function renderPromoStrips(){
+  const p = featuredPromo();
+  document.querySelectorAll("[data-promostrip]").forEach(el => {
+    if(!p){ el.hidden = true; el.innerHTML = ""; return; }
+    const scope = promoScope(p) === "laptops" ? "laptops" : "repairs";
+    el.innerHTML = `<span class="ps-tag">Promo</span><span class="ps-text"><b>${esc(p.label || (scope === "repairs" ? `${p.type === "pct" ? +p.amount + "%" : money0(p.amount)} off repair labor` : `${p.type === "pct" ? +p.amount + "%" : money0(p.amount)} off laptops`))}</b><small>${esc(promoWhat(p, scope))}. Use code</small></span><button type="button" class="ps-code" data-pscode="${esc(p.code)}" title="Copy the code">${esc(p.code)}</button>`;
+    el.hidden = false;
+  });
+}
+document.addEventListener("click", async e => {
+  const b = e.target.closest("[data-pscode]"); if(!b) return;
+  const code = b.dataset.pscode, f = $("#r-promo");
+  if(f && findPromo(code, "repairs")){ f.value = code; syncRepairPromo(); }
+  try { await navigator.clipboard.writeText(code); toast(`Copied ${code}`); } catch(er){ toast(`Code: ${code}`); }
+});
+/* Repair form: check the promo code as they type */
+function syncRepairPromo(){
+  const f = $("#r-promo"), note = $("#r-promo-note"); if(!f || !note) return null;
+  const c = f.value.trim().toUpperCase(); if(f.value !== c) f.value = c;
+  if(!c){ note.textContent = ""; note.className = "note"; return null; }
+  const p = findPromo(c, "repairs");
+  if(p){ note.textContent = `${p.code}: ${promoWhat(p, "repairs")}. It shows on your price as its own line.`; note.className = "note c-good"; return p; }
+  const any = (settings.promos || []).find(x => x && x.code === c);
+  note.textContent = any && promoLive(any) && !promoFits(any, "repairs") ? "That code is for laptops, not repairs." : any ? "That code has ended." : "We don't have that code. Check the spelling, or leave it blank.";
+  note.className = "note c-warn"; return null;
+}
+$("#r-promo").addEventListener("input", syncRepairPromo);
 
 /* ================= owner ================= */
 function showOtab(k){
@@ -1273,7 +1330,9 @@ function fillSettingsForm(){
   $("#stockFields").innerHTML = MODELS.map(m => `<div class="field"><label for="st-${m.id}">${esc(m.short)}</label><input id="st-${m.id}" type="number" min="0" step="1" value="${stockOf(m.id) ?? ""}" placeholder="Not shown"></div>`).join("");
   $("#addonFields").innerHTML = ADDONS.map(a => `<div class="field"><label for="sa-${a.id}">${esc(a.name)}</label><input id="sa-${a.id}" type="number" step="0.01" min="0" value="${addonPrice(a.id).toFixed(2)}">${a.id==="case" ? `<span class="note">HP: <a href="${MODELS[0].case.url}" target="_blank" rel="noopener">listing ↗</a> · Dell: <a href="${MODELS[1].case.url}" target="_blank" rel="noopener">listing ↗</a></span>` : ""}</div>`).join("");
   $("#s-kit").value = Number(settings.kitSave)||0;
-  $("#s-promos").value = (settings.promos||[]).map(p => `${p.code} | ${p.type==="pct" ? p.amount + "%" : "$" + p.amount}`).join("\n");
+  promoDraft = (settings.promos || []).filter(p => p && p.code).map(p => ({ code:p.code, type:p.type === "pct" ? "pct" : "flat", amount:p.amount, on:promoScope(p), until:p.until || "", label:p.label || "", show:!!p.show, paused:!!p.paused }));
+  renderPromoList();
+  $("#s-fee-base").value = fee("base"); $("#s-fee-hard").value = fee("hard"); $("#s-fee-major").value = fee("major");
   $("#repairPriceFields").innerHTML = Object.entries(DEVICES).map(([k,d]) => `<details ${k==="phone"?"open":""}><summary>${esc(d.name)}</summary><div class="sgrid" style="margin-top:10px">${d.issues.filter(x=>x!=="Other").map(iss => `<div class="field"><label for="rp-${k}-${slug(iss)}">${esc(iss)}</label><input id="rp-${k}-${slug(iss)}" data-rp="${esc(k+":"+iss)}" value="${esc(settings.repairPrices[k+":"+iss]||"")}" placeholder="Free quote"></div>`).join("")}</div></details>`).join("");
   $("#s-cashapp").value = payHandle("cashapp"); $("#s-paypal").value = payHandle("paypal");
   const ep = STRIPE_CFG().endpoint || "";
@@ -1288,13 +1347,60 @@ $("#settingsForm").addEventListener("submit", async e => {
   MODELS.forEach(m => amazon[m.id] = Math.max(0, parseFloat($("#sp-"+m.id).value) || 0));
   MODELS.forEach(m => { const v = $("#st-"+m.id).value.trim(); stock[m.id] = v === "" ? "" : Math.max(0, parseInt(v) || 0); });
   ADDONS.forEach(a => addonPrices[a.id] = Math.max(0, parseFloat($("#sa-"+a.id).value) || 0));
-  const promos = $("#s-promos").value.split("\n").map(l => { const [c, v] = l.split("|").map(x => (x||"").trim()); if(!c || !v) return null; const pct = v.endsWith("%"); const amount = parseFloat(v.replace(/[$%]/g,"")); return isFinite(amount) && amount > 0 ? { code:c.toUpperCase(), type: pct ? "pct" : "flat", amount } : null; }).filter(Boolean);
+  const promos = collectPromos(); if(!promos) return;
+  const fees = { base: Math.max(0, parseFloat($("#s-fee-base").value) || DEFAULTS.fees.base), hard: Math.max(0, parseFloat($("#s-fee-hard").value) || DEFAULTS.fees.hard), major: Math.max(0, parseFloat($("#s-fee-major").value) || DEFAULTS.fees.major) };
   document.querySelectorAll("[data-rp]").forEach(i => { if(i.value.trim()) repairPrices[i.dataset.rp] = i.value.trim(); });
   const lo = Math.max(0, parseInt($("#s-min").value) || 0), hi = Math.max(lo+1, parseInt($("#s-max").value) || 7);
-  const next = { amazon, addonPrices, stock, promos, discount: Math.max(0, parseFloat($("#s-discount").value) || 0), kitSave: Math.max(0, parseFloat($("#s-kit").value) || 0), repairPrices, pay:{ cashapp:$("#s-cashapp").value.trim(), paypal:$("#s-paypal").value.trim() },
+  const next = { amazon, addonPrices, stock, promos, fees, discount: Math.max(0, parseFloat($("#s-discount").value) || 0), kitSave: Math.max(0, parseFloat($("#s-kit").value) || 0), repairPrices, pay:{ cashapp:$("#s-cashapp").value.trim(), paypal:$("#s-paypal").value.trim() },
     slots: $("#s-slots").value.split("\n").map(s=>s.trim()).filter(Boolean), contact: $("#s-contact").value.trim(), siteUrl: $("#s-site").value.trim() || DEFAULTS.siteUrl, tools: settings.tools || {}, leadMin:lo, leadMax:hi };
   try { await db.doc("settings").set(next); toast("Settings saved"); } catch(err){ toast("Couldn't save settings"); }
 });
+/* Settings: the promotions editor */
+let promoDraft = [];
+const PROMO_CODE = /^[A-Z0-9-]{2,20}$/;
+function promoState(p){
+  if(p.paused) return stamp("Paused", "dim", "sm");
+  if(p.until && p.until < ymd(new Date())) return stamp("Ended", "dim", "sm");
+  return p.show ? stamp("Live · featured", "good", "sm") : stamp("Live", "good", "sm");
+}
+function renderPromoList(){
+  const box = $("#promoList"); if(!box) return;
+  box.innerHTML = promoDraft.length ? promoDraft.map((p, i) => `<div class="prow" data-pi="${i}">
+    <div class="field"><label for="pf-${i}-code">Code</label><input id="pf-${i}-code" data-pf="code" value="${esc(p.code)}" maxlength="20" autocapitalize="characters" spellcheck="false" placeholder="WELCOME10"></div>
+    <div class="field"><label for="pf-${i}-amount">Discount</label><div class="pr-amt"><input id="pf-${i}-amount" data-pf="amount" type="number" min="0" step="0.01" value="${esc(p.amount)}" placeholder="10"><select data-pf="type" aria-label="Percent or dollars"><option value="pct" ${p.type === "pct" ? "selected" : ""}>% off</option><option value="flat" ${p.type !== "pct" ? "selected" : ""}>$ off</option></select></div></div>
+    <div class="field"><label for="pf-${i}-on">For</label><select id="pf-${i}-on" data-pf="on"><option value="repairs" ${p.on === "repairs" ? "selected" : ""}>Repairs (labor)</option><option value="laptops" ${p.on === "laptops" ? "selected" : ""}>Laptops</option><option value="both" ${p.on === "both" ? "selected" : ""}>Both</option></select></div>
+    <div class="field"><label for="pf-${i}-until">Ends <span class="lbl-opt">Optional</span></label><input id="pf-${i}-until" data-pf="until" type="date" value="${esc(p.until)}"></div>
+    <div class="field pr-head"><label for="pf-${i}-label">Headline <span class="lbl-opt">Shown when featured</span></label><input id="pf-${i}-label" data-pf="label" maxlength="70" value="${esc(p.label)}" placeholder="Your first repair: $10 off labor"></div>
+    <div class="pr-flags"><label class="check"><input type="checkbox" data-pf="show" ${p.show ? "checked" : ""}> Feature on the site</label><label class="check"><input type="checkbox" data-pf="paused" ${p.paused ? "checked" : ""}> Paused</label></div>
+    <div class="pr-end">${promoState(p)}<button type="button" class="qx" data-prx="${i}" aria-label="Remove promotion ${esc(p.code || i + 1)}">×</button></div>
+  </div>`).join("") : `<p class="note">No promotions yet. Add one, or start from an idea above.</p>`;
+  box.querySelectorAll("[data-pf]").forEach(inp => { const ev = inp.type === "checkbox" || inp.tagName === "SELECT" || inp.type === "date" ? "change" : "input";
+    inp.addEventListener(ev, () => { const i = +inp.closest("[data-pi]").dataset.pi, k = inp.dataset.pf;
+      promoDraft[i][k] = inp.type === "checkbox" ? inp.checked : k === "code" ? inp.value.toUpperCase().replace(/[^A-Z0-9-]/g, "") : inp.value;
+      if(k === "code" && inp.value !== promoDraft[i].code) inp.value = promoDraft[i].code;
+      if(k === "show" && inp.checked) promoDraft.forEach((x, j) => { if(j !== i) x.show = false; });
+      if(ev === "change") renderPromoList(); else { const st = inp.closest("[data-pi]").querySelector(".pr-end .stamp"); if(st) st.outerHTML = promoState(promoDraft[i]); } }); });
+  box.querySelectorAll("[data-prx]").forEach(b => b.onclick = () => { if(b.dataset.c !== "1"){ b.dataset.c = "1"; b.textContent = "?"; b.title = "Tap again to remove"; return; } promoDraft.splice(+b.dataset.prx, 1); renderPromoList(); });
+}
+$("#promoAdd").onclick = () => { promoDraft.push({ code:"", type:"flat", amount:"", on:"repairs", until:"", label:"", show:false, paused:false }); renderPromoList(); const ins = $("#promoList").querySelectorAll('[data-pf="code"]'); ins[ins.length - 1]?.focus(); };
+document.querySelectorAll("[data-pidea]").forEach(b => b.onclick = () => {
+  const [code, type, amount, on, label] = b.dataset.pidea.split("|");
+  if(promoDraft.some(p => p.code === code)) return toast(`${code} is already in the list`);
+  promoDraft.push({ code, type, amount:+amount, on, until:"", label, show:false, paused:false }); renderPromoList(); toast(`Added ${code}. Save settings to turn it on.`);
+});
+function collectPromos(){
+  const out = [], seen = new Set();
+  for(const [i, p] of promoDraft.entries()){
+    if(!p.code && !p.amount) continue;
+    const amount = Math.round((parseFloat(p.amount) || 0) * 100) / 100, say = m => { toast(`Promotion ${i + 1}: ${m}`); $(`#pf-${i}-code`)?.focus(); return null; };
+    if(!PROMO_CODE.test(p.code)) return say("codes are 2 to 20 letters, numbers, or dashes.");
+    if(seen.has(p.code)) return say(`${p.code} is listed twice.`);
+    if(!(amount > 0) || (p.type === "pct" && amount > 100)) return say(p.type === "pct" ? "pick a percent from 1 to 100." : "add a dollar amount.");
+    seen.add(p.code);
+    out.push({ code:p.code, type:p.type === "pct" ? "pct" : "flat", amount, on:p.on, ...(p.until ? { until:p.until } : {}), ...(p.label.trim() ? { label:p.label.trim().slice(0, 70) } : {}), ...(p.show ? { show:true } : {}), ...(p.paused ? { paused:true } : {}) });
+  }
+  return out;
+}
 const sortNew = snap => snap.docs.map(d => ({ id:d.id, ...d.data() })).sort((a,b)=>String(b.placedAt).localeCompare(String(a.placedAt)));
 function renderKpis(){
   const el = $("#kpis"); if(!el) return;
@@ -1565,7 +1671,7 @@ function renderRepairs(snap){
   $("#repairsBody").innerHTML = !view.length ? `<tr><td colspan="8" class="empty">No repairs match those filters.</td></tr>` : view.map(r => { const id = esc(r.id); return `<tr class="st-${esc(r.status)}">
     <td class="tnum">${r.placedAt?fmtDate(new Date(r.placedAt)):""}<div class="sub">${esc(r.number)}</div>${ageTag(r)}</td>
     <td>${esc(r.name)}<div class="sub">${esc(r.contact)}</div></td>
-    <td>${esc(DEVICES[r.device]?.one || "")}: ${esc(r.model)}${r.brand ? `<div class="sub">${esc(r.brand)}</div>` : ""}<div class="sub">${esc(r.issue)}${r.details ? ": " + esc(r.details) : ""}</div>${r.ours?`<div class="sub c-good">Bought from Paradosis</div>`:""}</td>
+    <td>${esc(DEVICES[r.device]?.one || "")}: ${esc(r.model)}${r.brand ? `<div class="sub">${esc(r.brand)}</div>` : ""}<div class="sub">${esc(r.issue)}${r.details ? ": " + esc(r.details) : ""}</div>${r.ours?`<div class="sub c-good">Bought from Paradosis</div>`:""}${r.promo?`<div class="sub c-good">Promo ${esc(r.promo)}</div>`:""}</td>
     <td>${r.drop==="mail"?"Mailing it in":r.drop==="locker"?"Locker "+esc(r.locker):"Commons, "+esc(r.slot)}</td>
     <td>${quoteCell(r)}</td>
     <td>${r.decision==="approved"?stamp("Approved","good","sm"):r.decision==="declined"?stamp("Declined","bad","sm"):`<span class="sub">Waiting</span>`}</td>
@@ -1601,42 +1707,69 @@ function renderRepairs(snap){
   const renderQuote = id => {
     const box = document.getElementById("qed-" + id), r = byId[id]; if(!box || !r) return;
     const sent = asLines(r.lines);
-    const ls = quoteDrafts[id] || (quoteDrafts[id] = sent.length ? sent.map(l => ({ ...l })) : [{ kind:"part", name:"", amount:"" }, { kind:"fee", name:"Base fee", amount:BASE_FEE }]);
+    const first = () => { const out = [{ kind:"part", name:"", amount:"" }, { kind:"fee", name:"Base fee", amount:fee("base") }]; const p = findPromo(r.promo, "repairs"); if(p) out.push({ kind:"discount", name:"Promo " + p.code, amount:0 }); return out; };
+    const ls = quoteDrafts[id] || (quoteDrafts[id] = sent.length ? sent.map(l => ({ ...l })) : first());
+    // A promo line's amount follows the labor: recalculated whenever the fees change.
+    const syncPromo = () => ls.forEach(l => { if(isPromoLine(l)){ const p = (settings.promos || []).find(x => x && x.code === l.name.slice(6)); if(p) l.amount = repairPromoOff(p, linesTotal(ls.filter(x => x.kind === "fee"))); } });
+    syncPromo();
     const norm = a => JSON.stringify(a.map(l => [l.kind, String(l.name).trim(), Number(l.amount) || 0]));
     const dirty = norm(ls) !== norm(sent);
-    const tot = k => linesTotal(ls.filter(l => !k || l.kind === k));
-    box.innerHTML = `<div class="qed-head"><div><p class="meta">Quote · ${esc(r.number)}</p><b>${esc(r.model)}, ${esc(r.issue)}</b></div>
+    const tot = k => k === "fee" ? netFees(ls) : k ? linesTotal(ls.filter(l => l.kind === k)) : linesTotal(ls.filter(l => l.kind === "part")) + netFees(ls);
+    const labor = ls.find(isLabor), promoLine = ls.find(isPromoLine);
+    const usable = (settings.promos || []).filter(p => p && promoFits(p, "repairs") && (promoLive(p) || (promoLine && promoLine.name === "Promo " + p.code)));
+    box.innerHTML = `<div class="qed-head"><div><p class="meta">Quote · ${esc(r.number)}</p><b>${esc(r.model)}, ${esc(r.issue)}</b>${r.promo ? `<span class="sub c-good">Asked for promo ${esc(r.promo)}${findPromo(r.promo, "repairs") ? "" : " (not valid now)"}</span>` : ""}</div>
         <span class="qed-state">${!sent.length ? `<span class="sub">Not sent</span>` : dirty ? `<span class="sub c-warn">Unsent changes</span>` : r.decision === "approved" ? stamp("Approved", "good", "sm") : r.decision === "declined" ? stamp("Declined", "bad", "sm") : stamp("Sent", "info", "sm")}</span></div>
       <ol class="qlines">${ls.map((l, i) => `<li class="qline k-${l.kind}">
         <span class="qn tnum">${String(i + 1).padStart(2, "0")}</span>
-        <span class="qkind" role="group" aria-label="Line ${i + 1} type"><button type="button" data-qk="${i}" data-k="part" aria-pressed="${l.kind === "part"}">Item</button><button type="button" data-qk="${i}" data-k="fee" aria-pressed="${l.kind === "fee"}">Fee</button></span>
-        <input class="qname" data-qname="${i}" list="ql-${l.kind}" value="${esc(l.name)}" maxlength="80" placeholder="${l.kind === "part" ? "Which part? e.g. Screen assembly" : "Which fee? e.g. Base fee"}" aria-label="Line ${i + 1} ${KIND[l.kind].toLowerCase()}">
-        <span class="qamt"><span aria-hidden="true">$</span><input type="number" inputmode="decimal" step="0.01" min="0" max="5000" data-qamt="${i}" value="${l.amount === "" ? "" : esc(l.amount)}" placeholder="0.00" aria-label="Line ${i + 1} amount"></span>
+        <span class="qkind" role="group" aria-label="Line ${i + 1} type">${["part","fee","discount"].map(k => `<button type="button" data-qk="${i}" data-k="${k}" aria-pressed="${l.kind === k}">${k === "part" ? "Item" : k === "fee" ? "Fee" : "Off"}</button>`).join("")}</span>
+        <input class="qname" data-qname="${i}" list="ql-${l.kind}" value="${esc(l.name)}" maxlength="80" placeholder="${l.kind === "part" ? "Which part? e.g. Screen assembly" : l.kind === "discount" ? "Why? e.g. Returning customer" : "Which fee? e.g. Base fee"}" aria-label="Line ${i + 1} ${KIND[l.kind].toLowerCase()}" ${isPromoLine(l) ? "readonly" : ""}>
+        <span class="qamt">${l.kind === "discount" ? `<span aria-hidden="true">−$</span>` : `<span aria-hidden="true">$</span>`}<input type="number" inputmode="decimal" step="0.01" min="0" max="5000" data-qamt="${i}" value="${l.amount === "" ? "" : esc(l.amount)}" placeholder="0.00" aria-label="Line ${i + 1} amount" ${isPromoLine(l) ? "readonly title=\"Worked out from the labor\"" : ""}></span>
         <button type="button" class="qx" data-qx="${i}" aria-label="Remove line ${i + 1}">×</button></li>`).join("")}</ol>
-      <div class="qadds"><button type="button" class="qplus" data-qadd="part"><span aria-hidden="true">+</span>Part at cost</button><button type="button" class="qplus" data-qadd="base" ${ls.some(l => l.kind === "fee" && /base fee/i.test(l.name)) ? "disabled" : ""}><span aria-hidden="true">+</span>Base fee $${BASE_FEE}</button><button type="button" class="qplus" data-qadd="extra"><span aria-hidden="true">+</span>Major rebuild labor</button></div>
-      <p class="qhint">Parts go in at exactly what we paid. The base fee is $${BASE_FEE}; add rebuild labor only for a major rebuild.</p>
-      <div class="qfoot"><dl><div><dt>Items</dt><dd class="tnum" data-qt="part">${money(tot("part"))}</dd></div><div><dt>Fees</dt><dd class="tnum" data-qt="fee">${money(tot("fee"))}</dd></div><div><dt>Tax 7%</dt><dd class="tnum" data-qt="tax">${money(taxOn(tot("part")))}</dd></div><div class="qtot"><dt>Total</dt><dd class="tnum" data-qt="all">${money(tot() + taxOn(tot("part")))}</dd></div></dl>
+      <div class="qtiers" role="group" aria-label="Labor"><span class="meta">Labor</span>${LABOR.map(([k, name, hint]) => `<button type="button" class="qtier" data-qtier="${k}" aria-pressed="${!!labor && labor.name === name}" title="${esc(hint)}"><b class="tnum">${money0(fee(k))}</b><span>${k === "base" ? "Base" : k === "hard" ? "Hard" : "Major"}</span></button>`).join("")}</div>
+      <div class="qadds"><button type="button" class="qplus" data-qadd="part"><span aria-hidden="true">+</span>Part at cost</button><button type="button" class="qplus" data-qadd="fee"><span aria-hidden="true">+</span>Other fee</button><button type="button" class="qplus" data-qadd="discount"><span aria-hidden="true">+</span>Discount</button>
+        ${usable.length ? `<select class="qpromo" data-qpromo aria-label="Promotion"><option value="">${promoLine ? "Remove promo" : "Apply a promo…"}</option>${usable.map(p => `<option value="${esc(p.code)}" ${promoLine && promoLine.name === "Promo " + p.code ? "selected" : ""}>${esc(p.code)} · ${p.type === "pct" ? +p.amount + "%" : money0(p.amount)} off labor</option>`).join("")}</select>` : ""}</div>
+      <p class="qhint">Parts go in at exactly what we paid. Labor is ${money0(fee("base"))} for most repairs, ${money0(fee("hard"))} for a hard one, and ${money0(fee("major"))} for major work. Discounts come off the labor only.</p>
+      <div class="qfoot"><dl><div><dt>Items</dt><dd class="tnum" data-qt="part">${money(tot("part"))}</dd></div><div><dt>Labor${ls.some(l => l.kind === "discount") ? " after discount" : ""}</dt><dd class="tnum" data-qt="fee">${money(tot("fee"))}</dd></div><div><dt>Tax 7%</dt><dd class="tnum" data-qt="tax">${money(taxOn(tot("part")))}</dd></div><div class="qtot"><dt>Total</dt><dd class="tnum" data-qt="all">${money(tot() + taxOn(tot("part")))}</dd></div></dl>
         <div class="qbtns">${sent.length ? `<button class="btn btn-ghost btn-sm" type="button" data-qclear>Withdraw price</button>` : ""}<button class="btn btn-bone btn-sm" type="button" data-qsend ${dirty || !sent.length ? "" : "disabled"}>${sent.length ? "Send updated price" : "Send price to student"}</button></div></div>
       <p class="note c-warn" data-qerr hidden></p>`;
-    const totals = () => box.querySelectorAll("[data-qt]").forEach(d => d.textContent = money(d.dataset.qt === "tax" ? taxOn(tot("part")) : d.dataset.qt === "all" ? tot() + taxOn(tot("part")) : tot(d.dataset.qt)));
-    box.querySelectorAll("[data-qk]").forEach(b => b.onclick = () => { ls[+b.dataset.qk].kind = b.dataset.k; renderQuote(id); });
+    const totals = () => { syncPromo(); box.querySelectorAll("[data-qamt]").forEach(inp => { const l = ls[+inp.dataset.qamt]; if(isPromoLine(l)) inp.value = l.amount; }); box.querySelectorAll("[data-qt]").forEach(d => d.textContent = money(d.dataset.qt === "tax" ? taxOn(tot("part")) : d.dataset.qt === "all" ? tot() + taxOn(tot("part")) : tot(d.dataset.qt))); };
+    box.querySelectorAll("[data-qk]").forEach(b => b.onclick = () => { const l = ls[+b.dataset.qk]; if(isPromoLine(l)) return; l.kind = b.dataset.k; renderQuote(id); });
     box.querySelectorAll("[data-qname]").forEach(i => i.oninput = () => { ls[+i.dataset.qname].name = i.value; box.querySelector("[data-qsend]").disabled = false; });
     box.querySelectorAll("[data-qamt]").forEach(i => i.oninput = () => { ls[+i.dataset.qamt].amount = i.value === "" ? "" : Math.max(0, parseFloat(i.value) || 0); totals(); box.querySelector("[data-qsend]").disabled = false; });
     box.querySelectorAll("[data-qx]").forEach(b => b.onclick = () => { ls.splice(+b.dataset.qx, 1); renderQuote(id); });
+    // One labor line: picking a tier replaces whichever tier is there.
+    box.querySelectorAll("[data-qtier]").forEach(b => b.onclick = () => {
+      const [k, name] = LABOR.find(x => x[0] === b.dataset.qtier), at = ls.findIndex(isLabor);
+      if(at >= 0 && ls[at].name === name){ ls.splice(at, 1); }
+      else if(at >= 0) ls[at] = { kind:"fee", name, amount:fee(k) };
+      else { const d = ls.findIndex(l => l.kind === "discount"); ls.splice(d < 0 ? ls.length : d, 0, { kind:"fee", name, amount:fee(k) }); }
+      renderQuote(id);
+    });
+    const ps = box.querySelector("[data-qpromo]");
+    if(ps) ps.onchange = () => {
+      const at = ls.findIndex(isPromoLine);
+      if(at >= 0) ls.splice(at, 1);
+      if(ps.value) ls.push({ kind:"discount", name:"Promo " + ps.value, amount:0 });
+      renderQuote(id);
+    };
     box.querySelectorAll("[data-qadd]").forEach(bt => bt.onclick = () => {
       const k = bt.dataset.qadd;
-      if(k === "base") ls.push({ kind:"fee", name:"Base fee", amount:BASE_FEE });
-      else if(k === "extra") ls.push({ kind:"fee", name:"Major rebuild labor", amount:"" });
-      else ls.splice(ls.findIndex(l => l.kind === "fee") < 0 ? ls.length : ls.findIndex(l => l.kind === "fee"), 0, { kind:"part", name:"", amount:"" });
+      if(k === "fee") { const d = ls.findIndex(l => l.kind === "discount"); ls.splice(d < 0 ? ls.length : d, 0, { kind:"fee", name:"", amount:"" }); }
+      else if(k === "discount") ls.push({ kind:"discount", name:"", amount:"" });
+      else ls.splice(ls.findIndex(l => l.kind !== "part") < 0 ? ls.length : ls.findIndex(l => l.kind !== "part"), 0, { kind:"part", name:"", amount:"" });
       renderQuote(id);
       const n = [...box.querySelectorAll("[data-qamt]")].find(x => x.value === ""); (n ? box.querySelector(`[data-qname="${n.dataset.qamt}"]`) : null)?.focus();
     });
     box.querySelector("[data-qsend]").onclick = async () => {
       const err = box.querySelector("[data-qerr]"); err.hidden = true;
-      const keep = ls.filter(l => String(l.name).trim() || l.amount !== "");
+      syncPromo();
+      const keep = ls.filter(l => String(l.name).trim() || l.amount !== "").filter(l => !(isPromoLine(l) && !(Number(l.amount) > 0)));
       const bad = keep.findIndex(l => !String(l.name).trim() || l.amount === "");
       if(!keep.length || bad >= 0){ err.textContent = !keep.length ? "Add at least one line." : `Line ${ls.indexOf(keep[bad]) + 1} needs a name and an amount.`; err.hidden = false; return; }
       const clean = keep.map(l => ({ kind:l.kind, name:String(l.name).trim().slice(0, 80), amount:Math.round(Math.min(5000, Number(l.amount)) * 100) / 100 }));
+      const feesIn = linesTotal(clean.filter(l => l.kind === "fee")), off = linesTotal(clean.filter(l => l.kind === "discount").map(l => ({ ...l, kind:"fee" })));
+      if(off > feesIn){ err.textContent = `Discounts (${money(off)}) can't be more than the labor and fees (${money(feesIn)}). Parts are always at cost.`; err.hidden = false; return; }
+      if(clean.length > 20){ err.textContent = "That's more than 20 lines. Combine a few."; err.hidden = false; return; }
       quoteDrafts[id] = clean.map(l => ({ ...l }));
       await upd(id, { lines:clean, quote:money(linesTotal(clean)), status:"quoted", decision:"" }, "Price sent to student");
     };
@@ -1741,7 +1874,7 @@ function composeMsg(kind, r, t){
   const where = r.drop === "mail" ? "Mail it to us" : r.drop === "locker" ? "Locker " + r.locker : "The Commons, " + r.slot;
   const M = {
     received:[`Repair request ${r.number} received`, `Hi ${first},\n\nWe got your repair request for your ${r.model} (${r.issue}).\nHand-off: ${where}\n\nWe'll look at it and send a price before doing any work.`],
-    quote:[`Price ready for repair ${r.number}`, `Hi ${first},\n\nHere's the price for your ${r.model} repair (${r.issue}):\n${asLines(r.lines).length ? asLines(r.lines).map(l => `- ${KIND[l.kind]}: ${l.name}, ${money(l.amount)}`).join("\n") + "\nTotal: " + quoteLabel(r) : (r.quote || "Posted on our site")}\n\nApprove or decline on the Track page, or reply to this message. Nothing is fixed until you approve.`],
+    quote:[`Price ready for repair ${r.number}`, `Hi ${first},\n\nHere's the price for your ${r.model} repair (${r.issue}):\n${asLines(r.lines).length ? asLines(r.lines).map(l => `- ${KIND[l.kind]}: ${l.name}, ${l.kind === "discount" ? "−" : ""}${money(l.amount)}`).join("\n") + "\nTotal: " + quoteLabel(r) : (r.quote || "Posted on our site")}\n\nApprove or decline on the Track page, or reply to this message. Nothing is fixed until you approve.`],
     deposit:[`Down payment for repair ${r.number}`, `Hi ${first},\n\nThanks for approving the price. Before we start, the fees are due as a down payment: ${money(repairMoney(r).fees)}.\nPay on the Track page (card, Apple Pay, Google Pay, and more), or in cash at the Commons.\n\nThe rest (${money(repairMoney(r).balance)}, the parts plus Indiana sales tax) is due when it's fixed.`],
     started:[`Repair ${r.number} started`, `Hi ${first},\n\nYou approved the price, so we've started on your ${r.model}. Most repairs take 1 to 5 school days.`],
     ready:[`Your ${r.model} is ready`, `Hi ${first},\n\nYour ${r.model} is fixed.${repairMoney(r).lines.length ? `\nBalance due: ${money(r.balancePaid ? 0 : repairMoney(r).balance)}` : quoteLabel(r) ? "\nTotal: " + quoteLabel(r) : ""}\nPickup: ${where}\n\nPay the balance on the Track page or in cash at pickup. Per the repair agreement, we hold the device until it's paid.`],
