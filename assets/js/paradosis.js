@@ -15,13 +15,25 @@ window.PARADOSIS_CONFIG = {
 
   /* The staff account you create in Firebase Authentication (Email/Password).
      Its password must be the staff passcode. */
-  adminEmail: "",
+  adminEmail: "developer@farostechnologiesinc.com",
 
   /* PayPal REST app Client ID (developer.paypal.com → Apps & Credentials → Live).
      This is public and safe here. It turns on debit/credit card checkout in the
-     Card tab (no PayPal account needed) and PayPal checkout in the PayPal tab.
-     Leave blank: the Card tab is hidden and the PayPal tab shows your handle. */
+     PayPal checkout in the PayPal tab. Leave blank: the PayPal tab shows your handle.
+     Cards go through Square (below). */
   paypalClientId: "",
+
+  /* Square card payments (squareup.com → Developer Console → your app).
+     applicationId and locationId are public. The access token is secret: it lives only
+     in the small payment server (server/square-worker.js), never in this file.
+     endpoint is that server's URL. Leave any of these blank and the Card tab offers a
+     Square invoice instead, which any debit or credit card can pay. */
+  square: {
+    applicationId: "",
+    locationId: "",
+    environment: "production",   // "sandbox" while testing
+    endpoint: ""
+  },
 
 };
 /* ===== CONFIG END ===== */
@@ -666,9 +678,7 @@ function wirePayChooser(root, o){
   if(!pane) return;
   const pick = k => { tabs.forEach(t => t.setAttribute("aria-selected", String(t.dataset.paytab === k))); if(st) st.textContent = ""; renderPayMethod(k, pane, o); };
   tabs.forEach(t => t.onclick = () => pick(t.dataset.paytab));
-  const cardOn = paypalReady() || ARTIFACT;
-  if(!cardOn){ const c = root.querySelector('[data-paytab="card"]'); if(c) c.remove(); root.querySelector(".paytabs")?.classList.add("two"); }
-  pick(cardOn ? "card" : "cashapp");
+  pick("card");
 }
 function confirmHTML(o){
   const contact = contactLine() ? `<p>Send it to: <span class="contact-line">${esc(contactLine())}</span></p>` : "";
@@ -720,21 +730,74 @@ function loadPayPal(){
 function renderPayButtons(el, o){ return renderPayMethod("card", el, o); }
 function renderPayMethod(k, el, o){
   el.className = "paypane pp-" + k;
-  if(k === "card") return paypalReady() ? renderCardLive(el, o) : renderCardPreview(el, o);
+  if(k === "card") return squareReady() && o.kind === "repair" ? renderCardSquare(el, o) : ARTIFACT ? renderCardPreview(el, o) : renderCardInvoice(el, o);
   if(k === "paypal" && paypalReady()) return renderPayPal(el, o, "paypal");
   return renderHandle(k, el, o);
 }
-function cardShell(o, fields, button, flag){
+function cardShell(o, fields, button, flag, by){
   return `<div class="cf">
     <div class="cf-head"><span class="meta">Card payment</span><span class="cf-amt tnum">${money(o.total)}</span></div>
     <div class="cf-fields">${fields}</div>
     ${button}
-    <p class="cf-note"><svg aria-hidden="true"><use href="#i-lock"/></svg>Processed by PayPal. No PayPal account needed. Your card number goes to PayPal, never to Paradosis.</p>
+    <p class="cf-note"><svg aria-hidden="true"><use href="#i-lock"/></svg>Processed by ${by || "Square"}. Your card number goes to ${by || "Square"}, never to Paradosis.</p>
     ${flag || ""}</div>`;
 }
-function renderCardLive(el, o){
-  el.innerHTML = cardShell(o, `<div class="paypal-box" data-ppcard></div>`, "");
-  renderPayPal(el.querySelector("[data-ppcard]"), o, "card", el);
+/* Square Web Payments SDK: the card form is Square's own iframe, so the card number never touches this page.
+   The one-time token goes to our payment server, which checks the amount against the posted price and charges it. */
+const SQ = () => (window.PARADOSIS_CONFIG && window.PARADOSIS_CONFIG.square) || {};
+const squareReady = () => !!(SQ().applicationId && SQ().locationId && SQ().endpoint);
+let squareLoad = null;
+function loadSquare(){
+  if(window.Square) return Promise.resolve(window.Square);
+  if(squareLoad) return squareLoad;
+  const src = SQ().environment === "sandbox" ? "https://sandbox.web.squarecdn.com/v1/square.js" : "https://web.squarecdn.com/v1/square.js";
+  squareLoad = new Promise((ok, no) => {
+    const s = document.createElement("script"); s.src = src; s.async = true;
+    s.onload = () => window.Square ? ok(window.Square) : no(new Error("Square didn't load"));
+    s.onerror = () => { squareLoad = null; no(new Error("Square didn't load")); };
+    document.head.appendChild(s);
+  });
+  return squareLoad;
+}
+async function renderCardSquare(el, o){
+  el.innerHTML = cardShell(o, `<div class="sq-card" data-sqcard><p class="note">Loading the secure card form…</p></div>`,
+    `<button class="btn btn-bone sq-pay" type="button" data-sqpay disabled>Pay ${money(o.total)}</button>`, "", "Square");
+  const host = el.querySelector("[data-sqcard]"), btn = el.querySelector("[data-sqpay]");
+  const st = el.parentElement && el.parentElement.querySelector("[data-paystate]");
+  const say = t => { if(st) st.textContent = t; };
+  let card;
+  try {
+    const Sq = await loadSquare();
+    const payments = Sq.payments(SQ().applicationId, SQ().locationId);
+    card = await payments.card({ style:{
+      input:{ backgroundColor:"#10202f", color:"#eaf2f8", fontSize:"16px" },
+      "input::placeholder":{ color:"#7d99b2" },
+      ".input-container":{ borderColor:"#4d6a86", borderRadius:"0px" },
+      ".input-container.is-focus":{ borderColor:"#ece7db" },
+      ".input-container.is-error":{ borderColor:"#f2b3a6" },
+      ".message-text":{ color:"#a9c1d5" }, ".message-icon":{ color:"#a9c1d5" }
+    }});
+    host.innerHTML = ""; await card.attach(host); btn.disabled = false;
+  } catch(e){
+    host.innerHTML = `<p class="err">The card form couldn't load. Choose Cash App or PayPal, or pay cash at the Commons.</p>`; return;
+  }
+  btn.onclick = async () => {
+    btn.disabled = true; btn.textContent = "Processing…"; say("");
+    try {
+      const tk = await card.tokenize({ amount:Number(o.total).toFixed(2), currencyCode:"USD", intent:"CHARGE", customerInitiated:true, sellerKeyedIn:false, billingContact:{} });
+      if(!tk || tk.status !== "OK") throw new Error((tk && tk.errors && tk.errors[0] && tk.errors[0].message) || "Check the card details and try again.");
+      const res = await fetch(SQ().endpoint, { method:"POST", headers:{ "Content-Type":"application/json" }, body:JSON.stringify({ token:tk.token, code:o.number, stage:o.stage, amount:Number(o.total) }) });
+      const j = await res.json().catch(() => ({}));
+      if(!res.ok || !j.ok) throw new Error(j.error || "The payment didn't go through. Your card wasn't charged.");
+      const rec = { order:o.number, amount:Number(j.amount), status:String(j.status || "COMPLETED").slice(0, 30), at:new Date().toISOString(), method:"square", ref:String(j.id || "").slice(0, 60) };
+      try { if(db && myId) await db.doc("payments/" + myId + "/" + String(j.id || ("s" + Date.now())).replace(/[.#$\[\]\/]/g, "")).set(rec); } catch(e){}
+      try { card.destroy(); } catch(e){}
+      el.innerHTML = `<div class="sq-done">${slot(stamp("Paid", "good", "lg press"), "Payment", "paper")}<p>Paid <b class="tnum">${money(rec.amount)}</b> by card. Receipt <span class="tnum">${esc(rec.ref)}</span>${j.receiptUrl && /^https:\/\//.test(j.receiptUrl) ? ` · <a href="${esc(j.receiptUrl)}" target="_blank" rel="noopener noreferrer">View receipt ↗</a>` : ""}</p></div>`;
+      say("Thanks! We'll update your repair as soon as we see it."); toast("Payment complete");
+    } catch(e){
+      btn.disabled = false; btn.textContent = `Pay ${money(o.total)}`; say(e.message || "The payment didn't go through.");
+    }
+  };
 }
 /* Shown when there's no PayPal Client ID yet (like the Claude preview). Fields are disabled: nothing is typed or sent. */
 function renderCardPreview(el, o){
@@ -744,7 +807,26 @@ function renderCardPreview(el, o){
       <label class="cfp-f"><span>CVV</span><input disabled placeholder="123"></label>
       <label class="cfp-f"><span>ZIP</span><input disabled placeholder="46804"></label>
     </div>`, `<button class="btn btn-bone sq-pay" type="button" disabled>Pay ${money(o.total)}</button>`,
-    `<p class="cf-flag">Preview. Card checkout turns on once a PayPal Client ID is added to the settings in paradosis.js.</p>`);
+    `<p class="cf-flag">Preview. Card checkout turns on once the Square settings are filled in at the top of assets/js/paradosis.js.</p>`);
+}
+/* Square isn't set up yet (or it's a laptop order): we send a Square invoice, which any debit or credit card can pay. */
+function renderCardInvoice(el, o){
+  const to = contactLine(), note = payNote(o);
+  el.innerHTML = `<div class="cf">
+    <div class="cf-head"><span class="meta">Card payment</span><span class="cf-amt tnum">${money(o.total)}</span></div>
+    <ol class="cf-inv">
+      <li><span>1</span><p>We send a secure Square invoice for <b class="tnum">${money(o.total)}</b> to <b>${esc(o.contact || "the email or phone you gave us")}</b>.</p></li>
+      <li><span>2</span><p>Open it and pay with any debit or credit card. No account needed.</p></li>
+      <li><span>3</span><p>We mark it paid as soon as it goes through. You'll see it here.</p></li>
+    </ol>
+    <div class="cf-ref"><span class="meta">Your reference</span><b class="contact-line tnum">${esc(note)}</b><button class="btn btn-ghost sm" type="button" data-copy="${esc(note)}">Copy</button></div>
+    <p class="note">Need it sooner? Message <span class="contact-line">${esc(to)}</span> with your reference and we'll send the invoice right away.</p>
+    <p class="cf-note"><svg aria-hidden="true"><use href="#i-lock"/></svg>Paid through Square. Your card number goes to Square, never to Paradosis.</p>
+  </div>`;
+  el.querySelectorAll("[data-copy]").forEach(b => b.onclick = async () => {
+    try { await navigator.clipboard.writeText(b.dataset.copy); toast("Copied"); }
+    catch(e){ const r = document.createRange(); r.selectNodeContents(b.previousElementSibling); const s = getSelection(); s.removeAllRanges(); s.addRange(r); toast("Selected. Press Ctrl+C to copy"); }
+  });
 }
 const payNote = o => o.kind === "repair" ? o.number + (o.stage === "deposit" ? " down payment" : " balance") : o.number;
 function renderHandle(k, el, o){
@@ -1568,15 +1650,11 @@ function renderMyCodes(){
 /* ================= pages ================= */
 const PAGES = { home:"Paradosis", laptops:"Laptops", repairs:"Repairs", track:"Track", delivery:"Delivery and payment", faq:"FAQ", policies:"Policies", staff:"Staff" };
 const POL_ALIAS = { "repair-agreement":"pol-repair", terms:"pol-sale", privacy:"pol-privacy" };
-/* The laptop shop is hidden unless the link carries ?shop (or #shop in places that drop query strings).
-   Once opened that way it stays on for the rest of the visit. */
-const SHOP_KEY = "paradosis-shop";
+/* The laptop shop is hidden unless the address carries ?shop=true. Nothing is remembered:
+   every visit to the laptops needs the parameter in the link. */
 let SHOP = (() => {
-  let on = false;
-  try { const q = new URLSearchParams(location.search); on = q.has("shop") || q.has("laptops"); } catch(e){}
-  if(location.hash === "#shop") on = true;
-  try { if(on) sessionStorage.setItem(SHOP_KEY, "1"); else on = sessionStorage.getItem(SHOP_KEY) === "1"; } catch(e){}
-  return on;
+  try { sessionStorage.removeItem("paradosis-shop"); } catch(e){}
+  try { return new URLSearchParams(location.search).get("shop") === "true"; } catch(e){ return false; }
 })();
 function applyShop(){ document.body.classList.toggle("shop-on", SHOP); document.body.classList.toggle("shop-off", !SHOP); }
 applyShop();
@@ -1584,7 +1662,7 @@ let currentPage = "home";
 function route(){
   let h = location.hash.replace(/^#/, "");
   if(h === "office") h = "staff";
-  if(h === "shop"){ SHOP = true; try { sessionStorage.setItem(SHOP_KEY, "1"); } catch(e){} applyShop(); h = "laptops"; }
+  if(h === "shop") h = "laptops";
   if(h === "laptops" && !SHOP) h = "repairs";
   const polTarget = POL_ALIAS[h]; if(polTarget) h = "policies";
   if(!PAGES[h] || h === "top") h = "home";
@@ -1699,8 +1777,8 @@ $("#lockForm").addEventListener("submit", async e => {
   err.hidden = true;
   const st = lockState();
   if(Date.now() < st.until){ return fail(`Too many tries. Try again in ${Math.ceil((st.until - Date.now())/60000)} min.`); }
-  if(!configured && !ARTIFACT){ return fail("Firebase isn't set up yet. Fill in js/firebase-config.js first."); }
-  if(!ARTIFACT && !CFG.adminEmail){ return fail("Add the staff account email to js/firebase-config.js."); }
+  if(!configured && !ARTIFACT){ return fail("Firebase isn't set up yet. Fill in the settings block at the top of assets/js/paradosis.js."); }
+  if(!ARTIFACT && !CFG.adminEmail){ return fail("Add the staff account email (adminEmail) to the settings block at the top of assets/js/paradosis.js."); }
   btn.disabled = true; btn.textContent = "Checking…"; setLayer(1,"busy");
   const code = input.value;
   // Layer 1: passcode, checked against a salted PBKDF2 hash (the passcode itself is not in this file)
@@ -1753,7 +1831,7 @@ async function onUser(u){
   setLayer(3,"busy");
   let isAdmin = false;
   try { isAdmin = (await fb.rtdb.ref("PARADOSIS/admins/" + u.uid).once("value")).val() === true; } catch(e){ isAdmin = false; }
-  if(!isAdmin){ setLayer(3,""); await lockOffice("This account isn't allowed in the back office. Add its UID under PARADOSIS/admins in the database."); return; }
+  if(!isAdmin){ setLayer(3,""); await lockOffice(`This account isn't allowed in the back office yet. In the Realtime Database, add PARADOSIS/admins/${u.uid} = true.`); return; }
   $("#lockErr").hidden = true; $("#lockBtn").disabled = false; $("#lockBtn").textContent = "Unlock";
   openOffice();
 }
