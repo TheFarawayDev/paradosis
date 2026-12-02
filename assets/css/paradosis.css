@@ -2272,3 +2272,18 @@ option{background:#f6f9fd;color:#14304a}
 /* hide scrollbars, keep scrolling */
 html,body,*{scrollbar-width:none}
 *::-webkit-scrollbar{width:0;height:0;display:none;background:transparent}
+
+/* staff plan box: date and amount on one line, the button under them, so a narrow column never breaks it apart */
+.splan .splan-r{grid-template-columns:minmax(0,1fr) auto;grid-template-areas:"d a" "b b";column-gap:10px;row-gap:6px;padding:8px 0;border-top:1px dashed var(--line-strong)}
+.splan .meta + .splan-r{border-top:0;padding-top:4px}
+.splan .splan-r > span.tnum{grid-area:d;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0}
+.splan .splan-r > b{grid-area:a;text-align:right;white-space:nowrap}
+.splan .splan-r > .qmark{grid-area:b;justify-self:stretch;min-width:0;padding:5px 7px}
+.splan .splan-r > .qpaid{grid-area:b;justify-self:start;min-width:0}
+.splan .splan-r.done{grid-template-areas:"d a" "b b"}
+.splan > .meta{white-space:nowrap}
+.splan .splan-r > span.tnum{display:flex;align-items:center;gap:7px}
+.splan .splan-r > span.tnum i{font-style:normal;display:inline-grid;place-items:center;width:18px;height:18px;flex:none;border:1px solid var(--line-strong);border-radius:50%;font:600 10.5px var(--f-mono);color:var(--ink-soft)}
+.splan .splan-r.done > span.tnum i{border-color:var(--good);color:var(--good)}
+.splan{min-width:196px;box-sizing:border-box}
+.splan .splan-r > span.tnum{overflow:visible;text-overflow:clip}
