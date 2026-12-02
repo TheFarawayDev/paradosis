@@ -65,7 +65,10 @@ async function stripe(env, method, path, params) {
   if (!r.ok) throw new Error(j.error && j.error.message ? j.error.message : `Stripe error ${r.status}`);
   return j;
 }
-const DB_URL = env => (env.FIREBASE_DB || "https://fti-tools-default-rtdb.firebaseio.com").replace(/\/+$/, "");
+/* Settings may be typed without https:// or with a trailing slash. Stripe and fetch need full URLs. */
+const fixUrl = u => { u = String(u || "").trim().replace(/\/+$/, ""); return u && !/^https?:\/\//i.test(u) ? `https://${u}` : u; };
+const DB_URL = env => fixUrl(env.FIREBASE_DB) || "https://fti-tools-default-rtdb.firebaseio.com";
+const SITE_URL = env => fixUrl(env.SITE_URL) || SITE;
 const db = (env, path, init) => fetch(`${DB_URL(env)}/PARADOSIS/${path}.json${env.FIREBASE_DB_SECRET ? `?auth=${encodeURIComponent(env.FIREBASE_DB_SECRET)}` : ""}`, init)
   .then(r => r.ok ? r.json() : null).catch(() => null);
 
@@ -190,7 +193,7 @@ export default {
 
 /* Sites allowed to call this server: ALLOWED_ORIGIN (comma-separated), SITE_URL, and the live site. */
 function originsFor(env) {
-  const list = [env.ALLOWED_ORIGIN, env.SITE_URL, SITE].join(",").split(",").map(s => s.trim().replace(/\/+$/, "")).filter(Boolean);
+  const list = [env.ALLOWED_ORIGIN, env.SITE_URL, SITE].join(",").split(",").map(fixUrl).filter(Boolean);
   return [...new Set(list.flatMap(o => o.startsWith("https://") && !o.includes("://www.") ? [o, o.replace("https://", "https://www.")] : [o]))];
 }
 
@@ -220,25 +223,12 @@ async function handle(req, env) {
 
     if (req.method === "OPTIONS") return new Response(null, { status: 204, headers: cors });
 
-    // Opening the server in a browser shows a setup check: only yes/no for each setting, never the values.
+    // Opening the server in a browser shows a branded page with a setup check (yes/no only, never the values).
     if (req.method === "GET" && ["/", "/health", "/checkout", "/invoice", "/webhook"].includes(url.pathname)) {
-      const key = String(env.STRIPE_SECRET_KEY || "");
-      return reply(200, {
-        service: "Paradosis payments",
-        note: url.pathname === "/" || url.pathname === "/health" ? "Setup check." : `${url.pathname} only accepts POST requests from the website or Stripe. Opening it in a browser won't do anything.`,
-        ready: !!(key && env.STRIPE_WEBHOOK_SECRET && env.FIREBASE_DB_SECRET),
-        checks: {
-          STRIPE_SECRET_KEY: key ? (key.startsWith("rk_live_") ? "set (restricted, live)" : key.startsWith("rk_test_") ? "set (restricted, test)" : key.startsWith("sk_") ? "set (full secret key: use a restricted key instead)" : "set, but doesn't look like a Stripe key") : "missing",
-          STRIPE_WEBHOOK_SECRET: env.STRIPE_WEBHOOK_SECRET ? (String(env.STRIPE_WEBHOOK_SECRET).startsWith("whsec_") ? "set" : "set, but doesn't start with whsec_") : "missing",
-          FIREBASE_DB_SECRET: env.FIREBASE_DB_SECRET ? "set" : "missing (repairs won't be marked paid automatically)",
-          FIREBASE_DB: DB_URL(env),
-          FIREBASE_API_KEY: env.FIREBASE_API_KEY ? "set" : "default (site's public key)",
-          SITE_URL: env.SITE_URL || `${SITE} (default)`,
-          allowedSites: originsFor(env),
-          tax: autoTax(env) ? "Stripe Tax" : `flat ${env.SALES_TAX_RATE !== undefined ? env.SALES_TAX_RATE : 0.07} on parts`,
-          returnShipping: env.STRIPE_SHIPPING_RATES ? "shipping rates" : env.SHIPPING_FLAT ? `flat $${env.SHIPPING_FLAT}` : "address only, no charge"
-        }
-      });
+      const st = setupStatus(env);
+      const wantsJson = url.searchParams.get("format") === "json" || !(req.headers.get("Accept") || "").includes("text/html");
+      if (wantsJson) return reply(200, { service: "Paradosis payments", path: url.pathname, ready: st.ready, checks: Object.fromEntries(st.rows.map(r => [r[0], r[2]])) });
+      return new Response(statusPage(env, url.pathname, st), { status: 200, headers: { "Content-Type": "text/html; charset=utf-8", "Cache-Control": "no-store", "X-Robots-Tag": "noindex" } });
     }
     if (allowed.length && origin && !allowed.includes(origin)) return reply(403, { error: "Not allowed from this site." });
 
@@ -252,7 +242,7 @@ async function handle(req, env) {
         const email = rep && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(String(rep.contact || "").trim()) ? String(rep.contact).trim() : undefined;
         const s = await stripe(env, "POST", "/v1/checkout/sessions", {
           mode: "payment", ui_mode: "elements", customer_email: email,
-          return_url: `${(env.SITE_URL || SITE).replace(/\/+$/, "")}/?checkout={CHECKOUT_SESSION_ID}#track`,
+          return_url: `${SITE_URL(env)}/?checkout={CHECKOUT_SESSION_ID}#track`,
           client_reference_id: code, integration_identifier: INTEGRATION_ID,
           line_items: withTax(env, d.lines).map(l => ({ quantity: 1, price_data: { currency: "usd", unit_amount: l.amount,
             tax_behavior: autoTax(env) ? "exclusive" : undefined, product_data: { name: l.name, tax_code: taxCode(env, l.kind) } } })),
@@ -293,4 +283,63 @@ async function handle(req, env) {
       return reply(400, { error: e.message || "Something went wrong." });
     }
   }
+}
+
+/* ---------- the page people see if they open the server in a browser ---------- */
+function setupStatus(env) {
+  const key = String(env.STRIPE_SECRET_KEY || ""), wh = String(env.STRIPE_WEBHOOK_SECRET || "");
+  const rows = [
+    // [label, ok, shown text]
+    ["Stripe key", key.startsWith("rk_") , key ? (key.startsWith("rk_live_") ? "Restricted live key" : key.startsWith("rk_test_") ? "Restricted test key" : key.startsWith("sk_") ? "Full secret key: switch to a restricted key" : "Doesn't look like a Stripe key") : "Missing"],
+    ["Webhook secret", wh.startsWith("whsec_"), wh ? (wh.startsWith("whsec_") ? "Set" : "Doesn't start with whsec_") : "Missing"],
+    ["Database secret", !!env.FIREBASE_DB_SECRET, env.FIREBASE_DB_SECRET ? "Set" : "Missing: repairs won't mark paid on their own"],
+    ["Website", true, SITE_URL(env)],
+    ["Sales tax", true, autoTax(env) ? "Stripe Tax" : `${+((env.SALES_TAX_RATE !== undefined ? Number(env.SALES_TAX_RATE) : 0.07) * 100).toFixed(2)}% on parts (Indiana)`],
+    ["Return shipping", true, env.STRIPE_SHIPPING_RATES ? "Stripe shipping rates" : env.SHIPPING_FLAT ? `$${Number(env.SHIPPING_FLAT).toFixed(2)} flat` : "Address only, no charge"]
+  ];
+  return { rows, ready: rows.slice(0, 3).every(r => r[1]) };
+}
+function statusPage(env, path, st) {
+  const site = SITE_URL(env);
+  const esc = v => String(v).replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
+  const sub = path === "/" || path === "/health" ? "This is the secure payment server for Paradosis repairs. There's nothing to do here."
+    : `<code>${esc(path)}</code> is used by the Paradosis website${path === "/webhook" ? " and Stripe" : ""} behind the scenes. Opening it in a browser doesn't do anything.`;
+  const mark = `<svg viewBox="-52 -52 104 104" width="40" height="40" aria-hidden="true"><g fill="none" stroke="#ece7db" stroke-width="7" stroke-linecap="round"><circle r="46"/><path d="M0 -12L45.91 2.92M7.05 -9.71L35.43 29.34M11.41 -3.71L11.41 44.56M11.41 3.71L-16.96 42.76M7.05 9.71L-38.85 24.62M0 12L-45.91 -2.92M-7.05 9.71L-35.43 -29.34M-11.41 3.71L-11.41 -44.56M-11.41 -3.71L16.96 -42.76M-7.05 -9.71L38.85 -24.62"/></g></svg>`;
+  return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Paradosis payments</title><meta name="robots" content="noindex">
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Archivo:wght@800;900&family=IBM+Plex+Mono:wght@500&family=IBM+Plex+Sans:wght@400;600&display=swap">
+<style>
+:root{--ground:#1e3954;--deep:#152a3f;--panel:#19324b;--ink:#eaf2f8;--soft:#a9c1d5;--faint:#7d99b2;--bone:#ece7db;--line:#4d6a86;--gold:#efcf8f;--green:#9fd3b0;--rose:#f2b3a6;color-scheme:dark}
+*{box-sizing:border-box}html,body{margin:0;min-height:100%}
+body{background:var(--ground);color:var(--ink);font:16px/1.55 'IBM Plex Sans',system-ui,sans-serif;
+ background-image:linear-gradient(rgba(205,227,245,.06) 1px,transparent 1px),linear-gradient(90deg,rgba(205,227,245,.06) 1px,transparent 1px),linear-gradient(rgba(205,227,245,.03) 1px,transparent 1px),linear-gradient(90deg,rgba(205,227,245,.03) 1px,transparent 1px);
+ background-size:120px 120px,120px 120px,24px 24px,24px 24px;display:grid;place-items:center;padding:40px max(16px,env(safe-area-inset-left))}
+main{width:min(640px,100%)}
+.brand{display:flex;align-items:center;gap:14px;margin-bottom:28px}
+.brand b{font:900 30px/1 'Archivo',Arial,sans-serif;letter-spacing:2px}
+.meta{font:500 12px/1 'IBM Plex Mono',ui-monospace,monospace;letter-spacing:.14em;text-transform:uppercase;color:var(--soft)}
+.sheet{background:var(--deep);border:1px solid var(--line);position:relative}
+.sheet::before,.sheet::after{content:"";position:absolute;width:14px;height:14px;border-color:var(--faint);border-style:solid}
+.sheet::before{left:-1px;top:-1px;border-width:2px 0 0 2px}.sheet::after{right:-1px;bottom:-1px;border-width:0 2px 2px 0}
+.hd{padding:26px 28px 22px;border-bottom:1px solid var(--line)}
+h1{font:800 32px/1.1 'Archivo',Arial,sans-serif;margin:10px 0 10px;letter-spacing:-.5px}
+p{margin:0;color:var(--soft)}code{font:500 14px 'IBM Plex Mono',monospace;color:var(--bone)}
+.stamp{display:inline-block;margin-top:18px;font:500 13px 'IBM Plex Mono',monospace;letter-spacing:.12em;text-transform:uppercase;padding:6px 12px;border:2px solid}
+.ok{color:var(--green);border-color:var(--green)}.no{color:var(--gold);border-color:var(--gold)}
+dl{margin:0;padding:6px 28px 14px}
+dl div{display:grid;grid-template-columns:150px 1fr auto;gap:12px;align-items:baseline;padding:12px 0;border-bottom:1px dashed var(--line)}
+dl div:last-child{border-bottom:0}dt{font:500 12px 'IBM Plex Mono',monospace;letter-spacing:.1em;text-transform:uppercase;color:var(--faint)}
+dd{margin:0;min-width:0;overflow-wrap:anywhere}.dot{width:10px;height:10px;border-radius:50%;background:var(--green)}.dot.no{background:var(--gold)}
+.ft{display:flex;flex-wrap:wrap;gap:12px;justify-content:space-between;align-items:center;padding:18px 28px;border-top:1px solid var(--line)}
+a.btn{display:inline-block;background:var(--bone);color:#14273a;font-weight:600;text-decoration:none;padding:10px 16px}
+a.btn:focus-visible{outline:2px solid var(--gold);outline-offset:3px}
+@media(max-width:520px){dl div{grid-template-columns:1fr auto}dt{grid-column:1/-1}.hd,dl,.ft{padding-left:18px;padding-right:18px}h1{font-size:26px}}
+</style></head><body><main>
+<div class="brand">${mark}<b>PARADOSIS</b></div>
+<section class="sheet">
+ <div class="hd"><span class="meta">Payments server · Faros Technologies Inc.</span><h1>${st.ready ? "Ready to take payments." : "Almost set up."}</h1><p>${sub}</p>
+ <span class="stamp ${st.ready ? "ok" : "no"}">${st.ready ? "Ready" : "Setup incomplete"}</span></div>
+ <dl>${st.rows.map(([k, ok, v]) => `<div><dt>${esc(k)}</dt><dd>${esc(v)}</dd><span class="dot ${ok ? "" : "no"}" aria-label="${ok ? "OK" : "Needs attention"}"></span></div>`).join("")}</dl>
+ <div class="ft"><span class="meta">Secrets are never shown here</span><a class="btn" href="${esc(site)}">Go to Paradosis →</a></div>
+</section></main></body></html>`;
 }
