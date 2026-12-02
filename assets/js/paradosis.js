@@ -29,7 +29,7 @@ window.PARADOSIS_CONFIG = {
      Stripe invoice instead, which any debit or credit card can pay. */
   stripe: {
     publishableKey: "pk_live_51Ui3b7RSCUeEjoEvNRhrFTiM4ndWBlkGnMoE2bJjX3dUHqIfwkxAjrmjJAW610iv5YoqR46WjJ4JY5hwxGPWYszA00jAuy4nPA",
-    endpoint: ""
+    endpoint: "https://paradosis-stripe.meastwood2008.workers.dev"
   },
 
 };
