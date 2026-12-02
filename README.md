@@ -105,6 +105,10 @@ The Policies page (`#repair-agreement`, `#terms`, `#privacy`) holds the Repair A
 
 These documents are a plain-language starting point, not legal advice. Have a parent, a business teacher, or a lawyer read them before you rely on them, especially the hold and abandoned-device terms (section 3 of the Repair Agreement).
 
+## Updating the live site
+
+Push to `main` and GitHub Pages republishes in about a minute. Visitors can still see the old version for up to 10 minutes because of caching (GitHub's, and Cloudflare's since the domain runs through Cloudflare). To see it right away, hard-refresh (Ctrl+Shift+R, or Cmd+Shift+R on a Mac), or purge it in Cloudflare → Caching → Configuration → Purge Everything. When you change the CSS or JS, bump the `?v=` number on their two links in `index.html` so browsers fetch the new files.
+
 ## Laptop shop (hidden)
 
 The site opens as a repair desk. The laptop shop, cart, and laptop FAQs only appear when the address carries `?shop=true`, for example `https://paradosis.farostechnologiesinc.com/?shop=true`. Nothing is remembered, so every link to the laptops needs it. Orders still show in Staff → Orders either way.
