@@ -100,6 +100,12 @@
           },
           "items": {
             ".validate": "newData.hasChildren()"
+          },
+          "plan": {
+            "$k": {
+              ".validate": "$k.matches(/^(n|total|every|at|by|[adp][0-3])$/) && (root.child('PARADOSIS/admins').child(auth.uid).val() === true || newData.val() === data.val())"
+            },
+            ".validate": "newData.hasChildren(['n'])"
           }
         }
       },
@@ -221,6 +227,12 @@
           },
           "placedAt": {
             ".validate": "newData.isString() && newData.val().length <= 40"
+          },
+          "plan": {
+            "$k": {
+              ".validate": "$k.matches(/^(n|total|every|at|by|[adp][0-3])$/) && (root.child('PARADOSIS/admins').child(auth.uid).val() === true || newData.val() === data.val())"
+            },
+            ".validate": "newData.hasChildren(['n'])"
           }
         }
       },
@@ -258,7 +270,7 @@
       "track": {
         "$code": {
           ".read": true,
-          ".write": "auth != null && (root.child('PARADOSIS/admins').child(auth.uid).val() === true || (!data.exists() && newData.child('uid').val() === auth.uid) || (data.exists() && newData.exists() && data.child('uid').val() === auth.uid && newData.child('uid').val() === auth.uid && (newData.child('status').val() === 'new' || newData.child('status').val() === 'cancelled' || newData.child('status').val() === 'received' || newData.child('status').val() === 'approved' || newData.child('status').val() === 'declined') && newData.child('paid').val() === data.child('paid').val() && newData.child('depositPaid').val() === data.child('depositPaid').val() && newData.child('balancePaid').val() === data.child('balancePaid').val() && newData.child('quote').val() === data.child('quote').val() && newData.child('date').val() === data.child('date').val()) || (data.exists() && newData.exists() && data.child('kind').val() === 'repair' && data.child('status').val() === 'quoted' && (newData.child('status').val() === 'approved' || newData.child('status').val() === 'declined') && newData.child('decision').val() === newData.child('status').val() && newData.child('kind').val() === 'repair' && newData.child('uid').val() === data.child('uid').val() && newData.child('quote').val() === data.child('quote').val() && newData.child('model').val() === data.child('model').val() && newData.child('issue').val() === data.child('issue').val() && newData.child('depositPaid').val() === data.child('depositPaid').val() && newData.child('balancePaid').val() === data.child('balancePaid').val() && (newData.child('lines/0').exists() === data.child('lines/0').exists() && newData.child('lines/1').exists() === data.child('lines/1').exists() && newData.child('lines/2').exists() === data.child('lines/2').exists() && newData.child('lines/3').exists() === data.child('lines/3').exists() && newData.child('lines/4').exists() === data.child('lines/4').exists() && newData.child('lines/5').exists() === data.child('lines/5').exists() && newData.child('lines/6').exists() === data.child('lines/6').exists() && newData.child('lines/7').exists() === data.child('lines/7').exists() && newData.child('lines/8').exists() === data.child('lines/8').exists() && newData.child('lines/9').exists() === data.child('lines/9').exists() && newData.child('lines/10').exists() === data.child('lines/10').exists() && newData.child('lines/11').exists() === data.child('lines/11').exists() && newData.child('lines/12').exists() === data.child('lines/12').exists() && newData.child('lines/13').exists() === data.child('lines/13').exists() && newData.child('lines/14').exists() === data.child('lines/14').exists() && newData.child('lines/15').exists() === data.child('lines/15').exists() && newData.child('lines/16').exists() === data.child('lines/16').exists() && newData.child('lines/17').exists() === data.child('lines/17').exists() && newData.child('lines/18').exists() === data.child('lines/18').exists() && newData.child('lines/19').exists() === data.child('lines/19').exists())))",
+          ".write": "auth != null && (root.child('PARADOSIS/admins').child(auth.uid).val() === true || (!data.exists() && newData.child('uid').val() === auth.uid) || (data.exists() && newData.exists() && data.child('uid').val() === auth.uid && newData.child('uid').val() === auth.uid && (newData.child('status').val() === 'new' || newData.child('status').val() === 'cancelled' || newData.child('status').val() === 'received' || newData.child('status').val() === 'approved' || newData.child('status').val() === 'declined') && newData.child('paid').val() === data.child('paid').val() && newData.child('depositPaid').val() === data.child('depositPaid').val() && newData.child('balancePaid').val() === data.child('balancePaid').val() && newData.child('quote').val() === data.child('quote').val() && newData.child('date').val() === data.child('date').val() && newData.child('plan').exists() === data.child('plan').exists()) || (data.exists() && newData.exists() && data.child('kind').val() === 'repair' && data.child('status').val() === 'quoted' && (newData.child('status').val() === 'approved' || newData.child('status').val() === 'declined') && newData.child('decision').val() === newData.child('status').val() && newData.child('kind').val() === 'repair' && newData.child('uid').val() === data.child('uid').val() && newData.child('quote').val() === data.child('quote').val() && newData.child('model').val() === data.child('model').val() && newData.child('issue').val() === data.child('issue').val() && newData.child('depositPaid').val() === data.child('depositPaid').val() && newData.child('balancePaid').val() === data.child('balancePaid').val() && newData.child('plan').exists() === data.child('plan').exists() && (newData.child('lines/0').exists() === data.child('lines/0').exists() && newData.child('lines/1').exists() === data.child('lines/1').exists() && newData.child('lines/2').exists() === data.child('lines/2').exists() && newData.child('lines/3').exists() === data.child('lines/3').exists() && newData.child('lines/4').exists() === data.child('lines/4').exists() && newData.child('lines/5').exists() === data.child('lines/5').exists() && newData.child('lines/6').exists() === data.child('lines/6').exists() && newData.child('lines/7').exists() === data.child('lines/7').exists() && newData.child('lines/8').exists() === data.child('lines/8').exists() && newData.child('lines/9').exists() === data.child('lines/9').exists() && newData.child('lines/10').exists() === data.child('lines/10').exists() && newData.child('lines/11').exists() === data.child('lines/11').exists() && newData.child('lines/12').exists() === data.child('lines/12').exists() && newData.child('lines/13').exists() === data.child('lines/13').exists() && newData.child('lines/14').exists() === data.child('lines/14').exists() && newData.child('lines/15').exists() === data.child('lines/15').exists() && newData.child('lines/16').exists() === data.child('lines/16').exists() && newData.child('lines/17').exists() === data.child('lines/17').exists() && newData.child('lines/18').exists() === data.child('lines/18').exists() && newData.child('lines/19').exists() === data.child('lines/19').exists())))",
           ".validate": "newData.hasChildren(['kind', 'uid', 'status', 'updatedAt']) && $code.matches(/^(PD|RX)-[A-Z0-9]{4}-[A-Z0-9]{4}$/)",
           "kind": {
             ".validate": "newData.val() === 'order' || newData.val() === 'repair'"
@@ -323,6 +335,12 @@
           },
           "$other": {
             ".validate": false
+          },
+          "plan": {
+            "$k": {
+              ".validate": "$k.matches(/^(n|total|every|at|by|[adp][0-3])$/) && (root.child('PARADOSIS/admins').child(auth.uid).val() === true || newData.val() === data.val())"
+            },
+            ".validate": "newData.hasChildren(['n'])"
           }
         }
       },
@@ -342,6 +360,53 @@
           },
           "cost": {
             ".validate": "newData.isNumber() && newData.val() >= 0"
+          }
+        }
+      },
+      "planreq": {
+        ".read": "auth != null && root.child('PARADOSIS/admins').child(auth.uid).val() === true",
+        "$code": {
+          ".read": true,
+          ".write": "auth != null && (root.child('PARADOSIS/admins').child(auth.uid).val() === true || (root.child('PARADOSIS/track/'+$code).exists() && !root.child('PARADOSIS/track/'+$code).child('plan').exists() && newData.exists() && (!data.exists() || data.child('status').val() === 'declined' || data.child('status').val() === 'withdrawn' || (data.child('status').val() === 'asked' && newData.child('status').val() === 'withdrawn')) && (newData.child('status').val() === 'asked' || newData.child('status').val() === 'withdrawn')))",
+          ".validate": "newData.hasChildren(['status', 'n', 'signer', 'agreedAt', 'version']) && $code.matches(/^(PD|RX)-[A-Z0-9]{4}-[A-Z0-9]{4}$/)",
+          "status": {
+            ".validate": "newData.val() === 'asked' || newData.val() === 'approved' || newData.val() === 'declined' || newData.val() === 'withdrawn'"
+          },
+          "n": {
+            ".validate": "newData.isNumber() && newData.val() >= 2 && newData.val() <= 4"
+          },
+          "signer": {
+            ".validate": "newData.isString() && newData.val().length >= 2 && newData.val().length <= 80"
+          },
+          "minor": {
+            ".validate": "newData.isBoolean()"
+          },
+          "guardian": {
+            ".validate": "newData.isString() && newData.val().length <= 80"
+          },
+          "relation": {
+            ".validate": "newData.isString() && newData.val().length <= 30"
+          },
+          "contact": {
+            ".validate": "newData.isString() && newData.val().length <= 120"
+          },
+          "agreedAt": {
+            ".validate": "newData.isString() && newData.val().length <= 40"
+          },
+          "version": {
+            ".validate": "newData.isString() && newData.val().length <= 20"
+          },
+          "total": {
+            ".validate": "newData.isNumber() && newData.val() >= 0 && newData.val() < 100000"
+          },
+          "note": {
+            ".validate": "newData.isString() && newData.val().length <= 300"
+          },
+          "uid": {
+            ".validate": "newData.isString() && newData.val().length <= 128"
+          },
+          "$other": {
+            ".validate": false
           }
         }
       }

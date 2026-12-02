@@ -183,6 +183,30 @@ function orderLines(env, d) {
   const rate = env.SALES_TAX_RATE !== undefined ? Number(env.SALES_TAX_RATE) : 0.07;
   return rest > 0 ? d.lines.concat([{ kind: "tax", name: `Indiana sales tax (${+(rate * 100).toFixed(2)}%)`, amount: rest }]) : d.lines;
 }
+/* Payment plans: 2 to 4 payments, no interest or fees. Staff set the plan on the tracking record
+   (the rules let only staff write it), so the amount comes from there. The next unpaid payment is due. */
+function planOf(tr) {
+  const p = tr && tr.plan;
+  if (!p || typeof p !== "object") return null;
+  const n = Math.max(0, Math.min(4, Number(p.n) || 0));
+  if (n < 2) return null;
+  const rows = Array.from({ length: n }, (_, i) => ({ i, amount: cents(p["a" + i]), date: String(p["d" + i] || ""), paid: !!p["p" + i] }));
+  return { n, rows, next: rows.find(r => !r.paid) || null };
+}
+async function duePlan(env, code) {
+  const isOrder = ORDER.test(code || "");
+  if (typeof code !== "string" || !(isOrder || CODE.test(code))) throw new Error("That code isn't valid.");
+  const tr = await db(env, `track/${code}`);
+  if (!tr) throw new Error("We couldn't find that.");
+  const pl = planOf(tr);
+  if (!pl) throw new Error("There's no payment plan on this yet.");
+  if (!pl.next) throw new Error("This plan is paid in full.");
+  if (!(pl.next.amount > 0)) throw new Error("That payment amount isn't set.");
+  if (isOrder ? !["new", "prep", "delivered"].includes(tr.status) : !["approved", "repairing", "ready", "returned"].includes(tr.status)) throw new Error("Nothing is due on this right now.");
+  const what = isOrder ? "Laptop order" : "Repair";
+  return { tr, idx: pl.next.i, n: pl.n, label: `payment ${pl.next.i + 1} of ${pl.n}`,
+    lines: [{ kind: "plan", name: `${what} ${code}: payment ${pl.next.i + 1} of ${pl.n} (sales tax included)`, amount: pl.next.amount }] };
+}
 /* Return shipping for mailed repairs */
 async function isMailed(env, tr) {
   if (tr.drop) return tr.drop === "mail";
@@ -215,8 +239,9 @@ function withTax(env, lines) {
 }
 
 /* Mark a repair paid (from a verified Stripe event). Needs FIREBASE_DB_SECRET. */
-async function markPaid(env, code, stage, amount, ref) {
+async function markPaid(env, code, stage, amount, ref, idx) {
   if (!env.FIREBASE_DB_SECRET) return;
+  if (stage === "plan") return markPlanPaid(env, code, Number(idx), amount, ref);
   if (ORDER.test(code || "")) return markOrderPaid(env, code, amount, ref);
   if (!CODE.test(code || "")) return;
   const tr = await db(env, `track/${code}`);
@@ -230,6 +255,30 @@ async function markPaid(env, code, stage, amount, ref) {
     await db(env, `repairs/${tr.uid}`, send("PATCH", flags));
     await db(env, `payments/${tr.uid}/${ref.replace(/[.#$\[\]\/]/g, "")}`,
       send("PUT", { order: code, amount, status: "paid", at: now, method: "stripe", ref: ref.slice(0, 60) }));
+  }
+}
+
+/* One plan payment came in: tick it on the tracking record and the customer's record. When the last
+   one is paid, the repair or order is paid in full. */
+async function markPlanPaid(env, code, idx, amount, ref) {
+  if (!(ORDER.test(code || "") || CODE.test(code || "")) || !(idx >= 0 && idx < 4)) return;
+  const tr = await db(env, `track/${code}`);
+  const pl = planOf(tr);
+  if (!pl) return;
+  const now = new Date().toISOString(), send = (method, b) => ({ method, headers: { "Content-Type": "application/json" }, body: JSON.stringify(b) });
+  const done = pl.rows.every(r => r.paid || r.i === idx);
+  const isOrder = ORDER.test(code), full = !done ? {} : isOrder ? { paid: true } : { depositPaid: true, balancePaid: true };
+  await db(env, `track/${code}/plan`, send("PATCH", { ["p" + idx]: true }));
+  await db(env, `track/${code}`, send("PATCH", { ...full, updatedAt: now }));
+  if (tr.uid) {
+    const col = isOrder ? "orders" : "repairs";
+    const rec = await db(env, `${col}/${tr.uid}`);
+    if (rec && rec.number === code) {
+      await db(env, `${col}/${tr.uid}/plan`, send("PATCH", { ["p" + idx]: true }));
+      if (done) await db(env, `${col}/${tr.uid}`, send("PATCH", full));
+    }
+    await db(env, `payments/${tr.uid}/${ref.replace(/[.#$\[\]\/]/g, "")}`,
+      send("PUT", { order: code, amount, status: "paid", at: now, method: "stripe", ref: ref.slice(0, 60), plan: idx + 1 }));
   }
 }
 
@@ -315,11 +364,11 @@ async function handle(req, env) {
       if (!env.STRIPE_WEBHOOK_SECRET || !(await verify(env, raw, req.headers.get("Stripe-Signature")))) return new Response("bad signature", { status: 400 });
       const ev = JSON.parse(raw), o = (ev.data && ev.data.object) || {}, md = o.metadata || {};
       if ((ev.type === "checkout.session.completed" || ev.type === "checkout.session.async_payment_succeeded") && o.payment_status !== "unpaid") {
-        await markPaid(env, md.code, md.stage, (o.amount_total || 0) / 100, o.id);
+        await markPaid(env, md.code, md.stage, (o.amount_total || 0) / 100, o.id, md.idx);
         const sd = (o.collected_information && o.collected_information.shipping_details) || o.shipping_details;
         if (sd && sd.address) await noteAddress(env, md.code, sd, (o.shipping_cost && o.shipping_cost.amount_total) || 0);
       } else if (ev.type === "invoice.paid") {
-        await markPaid(env, md.code, md.stage, (o.amount_paid || 0) / 100, o.id);
+        await markPaid(env, md.code, md.stage, (o.amount_paid || 0) / 100, o.id, md.idx);
       }
       return new Response("ok");
     }
@@ -338,6 +387,18 @@ async function handle(req, env) {
     try {
       if (url.pathname === "/checkout" && req.method === "POST") {
         const { code, stage } = await req.json();
+        if (stage === "plan") {
+          const d = await duePlan(env, code);
+          const s = await stripe(env, "POST", "/v1/checkout/sessions", {
+            mode: "payment", ui_mode: "elements",
+            return_url: `${SITE_URL(env)}/?checkout={CHECKOUT_SESSION_ID}#track`,
+            client_reference_id: code, integration_identifier: INTEGRATION_ID,
+            line_items: d.lines.map(l => ({ quantity: 1, price_data: { currency: "usd", unit_amount: l.amount, product_data: { name: l.name } } })),
+            metadata: { code, stage, idx: String(d.idx) },
+            payment_intent_data: { description: `Paradosis ${code} ${d.label}`, metadata: { code, stage, idx: String(d.idx) } }
+          });
+          return reply(200, { clientSecret: s.client_secret, needsEmail: true, shipping: false, idx: d.idx, n: d.n });
+        }
         if (stage === "order") {
           const d = await dueOrder(env, code);
           const email = /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(String(d.o.contact || "").trim()) ? String(d.o.contact).trim() : undefined;
@@ -382,6 +443,20 @@ async function handle(req, env) {
         if (!(await isStaff(env, req))) return reply(401, { error: "Staff sign-in required." });
         const { code, stage, email, name, send } = await req.json();
         const sendIt = send !== false;
+        if (stage === "plan") {
+          const d = await duePlan(env, code);
+          const mail = /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email || "") ? email.trim() : "";
+          let cust = mail ? (await stripe(env, "GET", `/v1/customers?limit=1&email=${encodeURIComponent(mail)}`)).data[0] : null;
+          if (!cust) cust = await stripe(env, "POST", "/v1/customers", { email: mail || undefined, name: String(name || "").slice(0, 80) || undefined, metadata: { source: "paradosis" } });
+          const inv = await stripe(env, "POST", "/v1/invoices", {
+            customer: cust.id, collection_method: "send_invoice", days_until_due: 3, pending_invoice_items_behavior: "exclude",
+            description: `Paradosis ${code}: ${d.label}`, metadata: { code, stage, idx: String(d.idx) }
+          });
+          for (const l of d.lines) await stripe(env, "POST", "/v1/invoiceitems", { customer: cust.id, invoice: inv.id, currency: "usd", amount: l.amount, description: l.name });
+          let fin = await stripe(env, "POST", `/v1/invoices/${inv.id}/finalize`, {});
+          if (mail && sendIt) fin = await stripe(env, "POST", `/v1/invoices/${inv.id}/send`, {});
+          return reply(200, { id: fin.id, url: fin.hosted_invoice_url, emailed: !!mail && sendIt, amount: (fin.amount_due || 0) / 100 });
+        }
         if (stage === "order") {
           const d = await dueOrder(env, code, true);
           const mail = /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email || "") ? email.trim() : "";
