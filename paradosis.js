@@ -1,0 +1,1797 @@
+"use strict";
+/* ===== CONFIG START: Firebase, staff, and payment settings for the fti-tools project.
+   These values identify the project and are safe to publish.
+   The database rules (database.rules.json) are what protect the data. */
+window.PARADOSIS_CONFIG = {
+  firebase: {
+    apiKey: "AIzaSyDZh_GMlByZ5I7RrJxErEIyj4U5pL3cp4A",
+    authDomain: "fti-tools.firebaseapp.com",
+    databaseURL: "https://fti-tools-default-rtdb.firebaseio.com",
+    projectId: "fti-tools",
+    storageBucket: "fti-tools.firebasestorage.app",
+    messagingSenderId: "323184133518",
+    appId: "1:323184133518:web:29ec3ea87415aafb3b10df"
+  },
+
+  /* The staff account you create in Firebase Authentication (Email/Password).
+     Its password must be the staff passcode. */
+  adminEmail: "",
+
+  /* PayPal REST app Client ID (developer.paypal.com → Apps & Credentials → Live).
+     This is public and safe here. It turns on debit/credit card checkout in the
+     Card tab (no PayPal account needed) and PayPal checkout in the PayPal tab.
+     Leave blank: the Card tab is hidden and the PayPal tab shows your handle. */
+  paypalClientId: "",
+
+};
+/* ===== CONFIG END ===== */
+/* Paradosis storefront. Data lives in Firebase Realtime Database under /PARADOSIS. */
+/* ================= data ================= */
+const MODELS = [
+  { id:"hp-g9", grade:"Freshmen", cls:"Class of '30", short:"HP 11 G9", name:"HP Chromebook 11 G9 EE", os:"ChromeOS",
+    blurb:"The rugged clamshell freshmen carry. Rubber edges and a spill-resistant keyboard.",
+    specs:{ screen:'11.6" HD (1366×768)', touch:"No", chip:"Intel Celeron N4500", ram:"4 GB", storage:"32 GB eMMC", os:"ChromeOS", hinge:"Clamshell, 180°",
+      ports:["2 × USB-C, 5 Gbps (charging and DisplayPort 1.4)","2 × USB-A, 5 Gbps","Headphone and mic combo jack"], reader:"microSD", camera:"720p HD front", wireless:"Wi-Fi 6, Bluetooth 5.2", battery:"47 Wh", size:"295 × 205 × 19 mm", weight:"From 1.34 kg (2.95 lb)" },
+    url:"https://www.amazon.com/dp/B0DPBHNYMY",
+    case:{ name:"UZBL Air clear case", url:"https://www.amazon.com/dp/B0CGW41X82" },
+    look:{ w:29.6, d:20.6, base:1.35, lid:0.85, body:0x2b2f34, deck:0x23272b, keys:0x141619, bumper:0x18191b, hinge:"single" }, maxHinge:180 },
+  { id:"dell-3100", grade:"Sophomores & Juniors", cls:"Class of '28–'29", short:"Dell 3100", name:"Dell Chromebook 3100 2-in-1", os:"ChromeOS",
+    blurb:"Flips into a tablet with a touchscreen. What 10th and 11th grade use right now.",
+    specs:{ screen:'11.6" HD (1366×768)', touch:"Yes", chip:"Intel Celeron N4000", ram:"4 GB", storage:"32 GB eMMC", os:"ChromeOS", hinge:"360° convertible",
+      ports:["2 × USB-C (charging)","2 × USB-A 3.2 Gen 1, 5 Gbps","3.5 mm combo audio jack"], reader:"microSD", camera:"HD front + world-facing", wireless:"Wi-Fi 5 (802.11ac)", battery:"Not listed", size:"304 × 208 × 22 mm", weight:"1.41 kg (3.1 lb)" },
+    url:"https://www.amazon.com/dp/B085LQNTHT",
+    case:{ name:"UZBL Air clear case", url:"https://www.amazon.com/dp/B0DF12GJQG" },
+    look:{ w:30.4, d:20.8, base:1.3, lid:0.8, body:0x1f2124, deck:0x1b1d20, keys:0x111315, bumper:0x3a3e43, hinge:"dual" }, maxHinge:360 },
+  { id:"yoga-500w", grade:"Seniors", cls:"Class of '27", short:"Yoga 500w", name:"Lenovo Yoga 500w Gen 3", os:"Windows 11",
+    blurb:"The senior Windows convertible. Touchscreen, pen support, and twice the memory.",
+    specs:{ screen:'11.6" HD (1366×768)', touch:"Yes, with pen", chip:"Intel Pentium Silver N6000", ram:"8 GB", storage:"128 GB SSD", os:"Windows 11", hinge:"360° convertible",
+      ports:["1 × USB-C 3.2 Gen 1 (charging, DisplayPort 1.2)","2 × USB-A 3.2 Gen 1 (one always on)","HDMI 1.4b","3.5 mm combo audio jack"], reader:"microSD", camera:"720p front with privacy shutter", wireless:"Wi-Fi 6, Bluetooth 5.1", battery:"47 Wh", size:"290 × 202 × 20 mm", weight:"From 1.33 kg (2.93 lb)" },
+    url:"https://www.amazon.com/dp/B0D6W2MHKV", case:null,
+    look:{ w:29.0, d:20.4, base:1.15, lid:0.72, body:0x323d49, deck:0x2b3540, keys:0x15191e, bumper:null, hinge:"dual", pen:true }, maxHinge:360 }
+];
+const SPEC_ROWS = [["screen","Display"],["touch","Touch"],["chip","Processor"],["ram","Memory"],["storage","Storage"],["ports","Ports"],["reader","Card reader"],["camera","Camera"],["wireless","Wireless"],["battery","Battery"],["size","Size"],["weight","Weight"],["os","System"],["hinge","Hinge"]];
+const ADDONS = [
+  { id:"case", name:"UZBL Air clear case", note:"Snap-on hard shell made for this model", fits:["hp-g9","dell-3100"] },
+  { id:"charger", name:"Spare 45W USB-C charger", note:"One for home, one for your bag" },
+  { id:"protector", name:"Screen protector, installed", note:"Applied before it ships, no bubbles" },
+  { id:"setup", name:"Setup and transfer", note:"We sign you in, add your apps, and move your files" },
+  { id:"plan", name:"1-year protection plan", note:"One accidental-damage repair, parts and labor included" }
+];
+const KIT = ["case","charger","protector"];
+const addonFits = (a, id) => !a.fits || a.fits.includes(id);
+const DEVICES = {
+  phone:{ name:"Phones", one:"Phone", icon:"i-phone", brands:["iPhone","Samsung","Google Pixel","Motorola","Other"], ph:"e.g. iPhone 13, Galaxy A54",
+    prep:["Back it up to iCloud or Google","Charge it if it still turns on","Take off the case","Keep your passcode handy; we only ask if a repair needs it"], issues:["Cracked screen","Battery","Charging port","Back glass","Camera","Speaker or mic","Water damage","Won't turn on","Other"] },
+  tablet:{ name:"Tablets", one:"Tablet", icon:"i-tablet", brands:["iPad","Samsung","Amazon Fire","Other"], ph:"e.g. iPad 9th gen",
+    prep:["Back it up","Charge it if it still turns on","Take off the case or keyboard cover"], issues:["Cracked screen","Battery","Charging port","Won't turn on","Software","Other"] },
+  laptop:{ name:"Laptops", one:"Laptop or Chromebook", icon:"i-laptop", brands:["Chromebook","Windows","Mac","Other"], ph:"e.g. Dell 3100, HP 11 G9",
+    prep:["Save your files to the cloud or a USB drive","Include the charger","Write down any error message you see"], issues:["Screen","Keyboard or trackpad","Battery","Won't charge","Hinge","Won't turn on","Software or reset","Other"] },
+};
+const DEFAULTS = {
+  amazon:{ "hp-g9":127.00, "dell-3100":114.99, "yoga-500w":447.95 },
+  discount:5,
+  addonPrices:{ case:39.99, charger:19.99, protector:9.99, setup:9.99, plan:29.99 },
+  kitSave:5,
+  stock:{},
+  promos:[],
+  repairPrices:{},
+  tools:{},
+  pay:{ cashapp:"meastwood2008@icloud.com", paypal:"meastwood2008@icloud.com" },
+  slots:["7:25 AM, before first bell","11:40 AM, lunch","2:50 PM, after last bell"],
+  contact:"", siteUrl:"https://fti-tools.web.app/PARADOSIS/", leadMin:2, leadMax:7
+};
+let settings = JSON.parse(JSON.stringify(DEFAULTS));
+const METHODS = {
+  commons:{ name:"The Commons", note:"Meet us in person at a set time", icon:"i-clock" },
+  locker:{ name:"Locker drop", note:"Left in your locker on a school day", icon:"i-locker" },
+  mail:{ name:"Mailed", note:"Shipped to your home once paid", icon:"i-mail" }
+};
+const PAYS = {
+  cash:{ name:"Cash at hand-off", note:"Pay when you get it", icon:"i-cash" },
+  online:{ name:"Pay online", note:"Card, Cash App, or PayPal", icon:"i-card" }
+};
+const ORDER_STATUS = { new:["Order received","c-warn"], prep:["Being prepared","c-info"], delivered:["Delivered","c-good"], cancelled:["Cancelled","c-dim"] };
+const REPAIR_STATUS = { received:["Request received","c-warn"], quoted:["Price ready","c-info"], approved:["Approved","c-info"], declined:["Declined","c-dim"], repairing:["On the bench","c-info"], ready:["Fixed, ready to return","c-good"], returned:["Returned","c-good"] };
+
+/* ================= helpers ================= */
+const $ = s => document.querySelector(s);
+const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const r2 = n => Math.round(n*100)/100;
+const money = n => "$" + (Number(n)||0).toFixed(2);
+const price = id => Math.max(0, r2((Number(settings.amazon[id])||0) - (Number(settings.discount)||0)));
+const addonPrice = a => r2(Number(settings.addonPrices?.[a])||0);
+const model = id => MODELS.find(m => m.id === id);
+const validAddons = i => (i.addons||[]).filter(a => { const d = ADDONS.find(x=>x.id===a); return d && addonFits(d, i.id); });
+const hasKit = i => KIT.every(k => validAddons(i).includes(k));
+const itemPrice = i => r2(price(i.id) + validAddons(i).reduce((s,a)=>s+addonPrice(a),0) - (hasKit(i) ? (Number(settings.kitSave)||0) : 0));
+const stockOf = id => { const v = settings.stock?.[id]; return (v === "" || v === null || v === undefined) ? null : Number(v); };
+const soldOut = id => stockOf(id) === 0;
+function findPromo(code){ const c = String(code||"").trim().toUpperCase(); if(!c) return null; return (settings.promos||[]).find(p => p.code === c) || null; }
+function promoOff(sub){ const p = findPromo(promoCode); if(!p) return 0; return r2(Math.min(sub, p.type === "pct" ? sub * p.amount / 100 : p.amount)); }
+const pad = n => String(n).padStart(2,"0");
+const ymd = d => `${d.getFullYear()}-${pad(d.getMonth()+1)}-${pad(d.getDate())}`;
+const parseYmd = s => { const [y,m,d] = String(s).split("-").map(Number); return new Date(y, m-1, d); };
+const addDays = (d,n) => { const x = new Date(d); x.setDate(x.getDate()+n); return x; };
+const fmtDate = d => d.toLocaleDateString(undefined,{weekday:"short",month:"short",day:"numeric"});
+const isWeekend = d => d.getDay()===0 || d.getDay()===6;
+const latestDate = () => addDays(new Date(), Number(settings.leadMax)||7);
+function earliestDate(method){ let d = addDays(new Date(), Math.max(0, Number(settings.leadMin)||0)); if(method !== "mail") while(isWeekend(d)) d = addDays(d,1); return d; }
+const payHandle = k => String((settings.pay && settings.pay[k]) || DEFAULTS.pay[k] || "").trim();
+const handles = () => [["Cash App",payHandle("cashapp")],["PayPal",payHandle("paypal")]].filter(([,v]) => v);
+const CODE_ABC = "ABCDEFGHJKMNPQRSTUVWXYZ23456789";
+function genCode(prefix){
+  const b = new Uint8Array(8); (window.crypto || {}).getRandomValues ? crypto.getRandomValues(b) : b.forEach((_, i) => b[i] = Math.random() * 256);
+  const s = Array.from(b, x => CODE_ABC[x % CODE_ABC.length]).join("");
+  return `${prefix}-${s.slice(0,4)}-${s.slice(4)}`;
+}
+function normCode(v){
+  const raw = String(v || "").toUpperCase().replace(/[^A-Z0-9]/g, "");
+  if(raw.length !== 10 || !/^(PD|RX)/.test(raw)) return "";
+  return `${raw.slice(0,2)}-${raw.slice(2,6)}-${raw.slice(6)}`;
+}
+const nowIso = () => new Date().toISOString();
+function trackOf(kind, r, uid){
+  return kind === "order"
+    ? { kind:"order", uid, status:r.status, date:r.date || "", slot:r.slot || "", method:r.method || "", pay:r.pay || "", paid:!!r.paid, rescheduled:!!r.rescheduled, items:(r.items||[]).map(i => i.model), total:Number(r.total)||0, updatedAt:nowIso() }
+    : { kind:"repair", uid, status:r.status, model:r.model || "", issue:r.issue || "", quote:r.quote || "", lines:asLines(r.lines), decision:r.decision || "", depositPaid:!!r.depositPaid, balancePaid:!!r.balancePaid, updatedAt:nowIso() };
+}
+/* Itemized repair quotes: each line is an item (a part) or a fee. */
+const KIND = { part:"Item", fee:"Fee" };
+const BASE_FEE = 40;
+const asLines = v => (Array.isArray(v) ? v : v && typeof v === "object" ? Object.keys(v).sort((a, b) => a - b).map(k => v[k]) : []).filter(l => l && typeof l === "object").map(l => ({ kind: l.kind === "fee" ? "fee" : "part", name: String(l.name || ""), amount: Math.max(0, Number(l.amount) || 0) }));
+const linesTotal = ls => Math.round(ls.reduce((s, l) => s + (Number(l.amount) || 0), 0) * 100) / 100;
+const quoteLabel = r => { const ls = asLines(r && r.lines); return ls.length ? money(linesTotal(ls)) : ((r && r.quote) || ""); };
+function quoteViewHTML(r){
+  const ls = asLines(r.lines);
+  if(!ls.length) return r.quote ? `<div class="qview"><div class="qv-total"><span>Price</span><b class="tnum">${esc(r.quote)}</b></div></div>` : "";
+  const sub = k => linesTotal(ls.filter(l => l.kind === k));
+  return `<div class="qview"><ul>${ls.map((l, i) => `<li><span class="qv-n tnum">${String(i + 1).padStart(2, "0")}</span><span class="qv-kind k-${l.kind}">${KIND[l.kind]}</span><span class="qv-name">${esc(l.name)}</span><span class="tnum qv-amt">${money(l.amount)}</span></li>`).join("")}</ul>
+    <div class="qv-sum"><span>Items <b class="tnum">${money(sub("part"))}</b></span><span>Fees <b class="tnum">${money(sub("fee"))}</b></span></div>
+    <div class="qv-total"><span>Total</span><b class="tnum">${money(linesTotal(ls))}</b></div></div>`;
+}
+const POLICY_VERSION = "2026-11-30";
+function repairMoney(r){ const ls = asLines(r && r.lines); return { lines:ls, fees:linesTotal(ls.filter(l => l.kind === "fee")), items:linesTotal(ls.filter(l => l.kind === "part")), total:linesTotal(ls) }; }
+/* Down payment = the fees, due once the price is approved. Balance = the items, due when the repair is done.
+   The device is held until the balance is paid. */
+function repairDue(r){
+  if(!r) return null;
+  const m = repairMoney(r);
+  if(!m.lines.length || !["approved","repairing","ready"].includes(r.status)) return null;
+  if(!r.depositPaid && m.fees > 0) return { stage:"deposit", amount:m.fees, label:"Down payment", what:"the fees" };
+  if(r.status === "ready" && !r.balancePaid && m.items > 0) return { stage:"balance", amount:m.items, label:"Balance", what:"the items" };
+  return null;
+}
+const isHeld = r => !!r && r.status === "ready" && !!repairDue(r);
+function paySteps(r){
+  const m = repairMoney(r); if(!m.lines.length) return "";
+  const depDone = r.depositPaid || m.fees === 0, balDone = r.balancePaid || m.items === 0, due = repairDue(r);
+  const cell = (n, label, amt, sub, done, isDue, wait) => `<div class="ps ${done ? "done" : isDue ? "due" : ""}"><span class="meta">${n} · ${label}</span><b class="tnum">${money(amt)}</b><small>${sub}</small>${done ? stamp(amt ? "Paid" : "Nothing due", "good", "sm") : isDue ? stamp("Due now", "warn", "sm") : `<span class="ps-wait">${wait}</span>`}</div>`;
+  return `<div class="paysteps">${cell("1", "Down payment", m.fees, "The fees. Due when you approve.", depDone, due && due.stage === "deposit", "After you approve")}${cell("2", "Balance", m.items, "The items. Due when it's fixed.", balDone, due && due.stage === "balance", "When it's done")}</div>`;
+}
+const canDecide = r => !!r && r.status === "quoted" && !!quoteLabel(r);
+function decideHTML(r){
+  return `<div class="decide"><button class="btn btn-bone" type="button" data-decide="approved">Approve ${esc(quoteLabel(r))}</button><button class="btn btn-ghost" type="button" data-decide="declined">Decline</button><span class="note">Nothing is fixed until you approve.</span></div>`;
+}
+function wireDecide(root){
+  root.querySelectorAll("[data-decide]").forEach(b => b.onclick = async () => {
+    const d = b.dataset.decide, r = window.__myRepair;
+    if(d === "declined" && b.dataset.confirm !== "1"){ b.dataset.confirm = "1"; b.textContent = "Tap again to decline"; return; }
+    if(!db || !myId || !r) return toast("Open this on the device you sent the request from.");
+    root.querySelectorAll("[data-decide]").forEach(x => x.disabled = true);
+    try { await db.doc("repairs/" + myId).update({ decision:d, status:d }); if(r.tracked) await syncTrack(r.number, { decision:d, status:d }); toast(d === "approved" ? "Approved. We'll start the repair." : "Declined. We'll return it as is."); }
+    catch(e){ root.querySelectorAll("[data-decide]").forEach(x => x.disabled = false); toast("Couldn't send that. Try again."); }
+  });
+}
+function syncTrack(code, patch){ if(!db || !code) return Promise.resolve(); return db.doc("track/" + code).update({ ...patch, updatedAt:nowIso() }).catch(() => {}); }
+const reduceMotion = matchMedia("(prefers-reduced-motion: reduce)").matches;
+let tT; function toast(msg){ const t=$("#toast"); t.textContent=msg; t.classList.add("on"); clearTimeout(tT); tT=setTimeout(()=>t.classList.remove("on"),2200); }
+const store = { get(k,f){ try{ const v = localStorage.getItem(k); return v ? JSON.parse(v) : f; }catch(e){ return f; } }, set(k,v){ try{ localStorage.setItem(k, JSON.stringify(v)); }catch(e){} }, del(k){ try{ localStorage.removeItem(k); }catch(e){} } };
+const repairPrice = (dev, issue) => (settings.repairPrices?.[dev + ":" + issue] || "").trim() || "Free quote";
+
+
+/* ================= 3D ================= */
+const View = { ready:false, setModel(){}, setHinge(){}, setCam(){}, shots:{} };
+let currentModel = "dell-3100";
+
+function fallbackSVG(){
+  return `<svg viewBox="0 0 320 200" aria-hidden="true"><path d="M70 28h180a8 8 0 0 1 8 8v108H62V36a8 8 0 0 1 8-8z" fill="#22262a"/><rect x="73" y="38" width="174" height="100" rx="2" fill="#151a1e"/><path d="M44 146h232l-10 22H54z" fill="#22262a"/><rect x="140" y="148" width="40" height="3" rx="1.5" fill="#101316"/></svg>`;
+}
+const lin = c => new THREE.Color(c).convertSRGBToLinear();
+function roundedRect(w, d, r){
+  const s = new THREE.Shape(), x = -w/2, y = -d/2;
+  s.moveTo(x+r, y); s.lineTo(x+w-r, y); s.quadraticCurveTo(x+w, y, x+w, y+r);
+  s.lineTo(x+w, y+d-r); s.quadraticCurveTo(x+w, y+d, x+w-r, y+d);
+  s.lineTo(x+r, y+d); s.quadraticCurveTo(x, y+d, x, y+d-r);
+  s.lineTo(x, y+r); s.quadraticCurveTo(x, y, x+r, y);
+  return s;
+}
+function slab(w, d, t, r, b){
+  const geo = new THREE.ExtrudeGeometry(roundedRect(w-2*b, d-2*b, Math.max(0.05, r-b)), { depth:Math.max(0.01, t-2*b), bevelEnabled:true, bevelThickness:b, bevelSize:b, bevelSegments:4, curveSegments:12 });
+  geo.rotateX(-Math.PI/2); geo.translate(0, b, 0);
+  return geo;
+}
+function drawAperture(x, cx, cy, R, color, lw, rot){
+  const n = 10, r = R * 0.26, a0 = (rot || 0) - Math.PI/2;
+  const V = Array.from({ length:n }, (_, k) => [r*Math.cos(a0 + 2*Math.PI*k/n), r*Math.sin(a0 + 2*Math.PI*k/n)]);
+  x.save(); x.translate(cx, cy); x.strokeStyle = color; x.lineWidth = lw; x.lineCap = "round";
+  x.beginPath(); x.arc(0, 0, R, 0, Math.PI*2); x.stroke();
+  for(let k = 0; k < n; k++){
+    const a = V[k], b = V[(k+1) % n]; let dx = b[0]-a[0], dy = b[1]-a[1]; const L = Math.hypot(dx, dy); dx /= L; dy /= L;
+    const B = 2*(b[0]*dx + b[1]*dy), Cc = b[0]*b[0] + b[1]*b[1] - R*R, t = (-B + Math.sqrt(B*B - 4*Cc)) / 2;
+    x.beginPath(); x.moveTo(a[0], a[1]); x.lineTo(b[0] + dx*t, b[1] + dy*t); x.stroke();
+  }
+  x.restore();
+}
+function drawBoot(x, m, t){
+  // t: 0..1 progress through the boot screen
+  x.fillStyle = "#0b1622"; x.fillRect(0,0,1366,768);
+  const g = x.createRadialGradient(683, 340, 20, 683, 340, 520); g.addColorStop(0, `rgba(191,224,250,${0.10 + 0.12*t})`); g.addColorStop(1, "rgba(191,224,250,0)");
+  x.fillStyle = g; x.fillRect(0,0,1366,768);
+  x.shadowColor = "rgba(191,224,250,.8)"; x.shadowBlur = 24 * t;
+  drawAperture(x, 683, 320, 120, `rgba(236,231,219,${0.35 + 0.65*t})`, 12, t * 0.6);
+  x.shadowBlur = 0;
+  x.fillStyle = `rgba(236,231,219,${t})`; x.font = "900 54px Archivo, 'Arial Black', Arial, sans-serif"; x.textAlign = "center"; x.fillText("PARADOSIS", 683, 520);
+  x.font = "500 22px 'IBM Plex Mono', monospace"; x.fillStyle = `rgba(169,193,213,${t})`; x.fillText(m.short.toUpperCase() + "  ·  STARTING", 683, 562);
+  x.fillStyle = "rgba(255,255,255,.08)"; x.fillRect(483, 610, 400, 6); x.fillStyle = "rgba(236,231,219,.85)"; x.fillRect(483, 610, 400 * t, 6);
+  x.textAlign = "left";
+}
+function drawFlicker(x, on, level){
+  x.fillStyle = on ? `rgba(${Math.round(30 + 120*level)},${Math.round(50 + 130*level)},${Math.round(70 + 150*level)},1)` : "#05090d";
+  x.fillRect(0,0,1366,768);
+  x.fillStyle = "rgba(0,0,0,.35)"; for(let i = 0; i < 768; i += 6) x.fillRect(0, i, 1366, 2);
+}
+function drawDesktop(x, m){
+  const g = x.createLinearGradient(0,0,1366,768); g.addColorStop(0,"#617384"); g.addColorStop(.5,"#3f4b57"); g.addColorStop(1,"#232a31");
+  x.fillStyle = g; x.fillRect(0,0,1366,768);
+  x.globalAlpha = .06; x.fillStyle = "#000"; for(let i=0;i<768;i+=4) x.fillRect(0,i,1366,1);
+  x.fillStyle = "#fff"; for(let i=0;i<1366;i+=5) x.fillRect(i,0,1,768);
+  x.globalAlpha = 1;
+  x.strokeStyle = "rgba(226,221,211,.18)"; x.lineWidth = 3;
+  for(let i=0;i<4;i++){ x.beginPath(); x.arc(1080, 900, 300 + i*90, Math.PI*1.05, Math.PI*1.7); x.stroke(); }
+  x.fillStyle = "#eef1f3"; x.font = "300 150px 'IBM Plex Sans', Arial, sans-serif"; x.fillText("7:42", 96, 300);
+  x.font = "500 30px 'IBM Plex Mono', monospace"; x.fillStyle = "rgba(238,241,243,.72)";
+  x.fillText("ΠΑΡΑΔΟΣΙΣ  //  " + m.short.toUpperCase(), 102, 360);
+  x.fillStyle = "rgba(14,18,22,.55)"; x.fillRect(0, 708, 1366, 60);
+  ["#e2ddd3","#a3cbab","#bccfe3","#e6c690","#b0bac3"].forEach((col,i)=>{ x.fillStyle = col; x.beginPath(); x.arc(583 + i*50, 738, 15, 0, Math.PI*2); x.fill(); });
+  drawAperture(x, 1210, 160, 70, "rgba(236,231,219,.22)", 7);
+}
+function screenTexture(m, boot){
+  const c = document.createElement("canvas"); c.width = 1366; c.height = 768;
+  const x = c.getContext("2d");
+  const t = new THREE.CanvasTexture(c); t.encoding = THREE.sRGBEncoding; t.anisotropy = 8;
+  let bootT = 0, done = !boot, lastPhase = "";
+  if(done) drawDesktop(x, m); else drawFlicker(x, false, 0);
+  // off -> flicker -> logo -> desktop
+  t.tick = dt => {
+    if(done) return;
+    bootT += dt;
+    if(bootT < 0.35){ if(lastPhase !== "off"){ drawFlicker(x, false, 0); t.needsUpdate = true; lastPhase = "off"; } return; }
+    if(bootT < 1.0){ const on = Math.random() > 0.45; drawFlicker(x, on, Math.random()); if(on && Math.random() > 0.5) drawAperture(x, 683, 320, 120, "rgba(236,231,219,.5)", 12); t.needsUpdate = true; return; }
+    if(bootT < 2.1){ drawBoot(x, m, Math.min(1, (bootT - 1.0) / 0.9)); t.needsUpdate = true; return; }
+    drawDesktop(x, m); t.needsUpdate = true; done = true;
+  };
+  return t;
+}
+function buildLaptop(m, env, opts){
+  const L = m.look, W = L.w, D = L.d, BT = L.base, LT = L.lid;
+  const bin = [];
+  const keep = o => { bin.push(o); return o; };
+  const mat = (color, rough=0.78, metal=0.04) => keep(new THREE.MeshStandardMaterial({ color:lin(color), roughness:rough, metalness:metal, envMap:env||null, envMapIntensity:0.45 }));
+  const mesh = (geo, material) => { const o = new THREE.Mesh(keep(geo), material); o.castShadow = true; o.receiveShadow = true; return o; };
+  const group = new THREE.Group();
+  const bodyM = mat(L.body), deckM = mat(L.deck, 0.85), keyM = mat(L.keys, 0.7), rubberM = L.bumper !== null ? mat(L.bumper, 0.95, 0) : null, darkM = mat(0x0b0d0f, 0.9);
+
+  group.add(mesh(slab(W, D, BT, 1.25, 0.32), bodyM));
+  if(rubberM){ const bump = mesh(slab(W+0.32, D+0.32, BT*0.5, 1.4, 0.14), rubberM); bump.position.y = BT*0.25; group.add(bump); }
+  [[-1,-1],[1,-1],[-1,1],[1,1]].forEach(([sx,sz]) => { const f = mesh(new THREE.CylinderGeometry(0.55,0.55,0.12,16), darkM); f.position.set(sx*(W/2-2.2), -0.04, sz*(D/2-2.0)); group.add(f); });
+  const well = mesh(slab(W-2.4, 12.4, 0.06, 0.5, 0.02), deckM); well.position.set(0, BT-0.04, -D/2 + 7.9); group.add(well);
+  const u = 1.86, rows = [
+    { d:0.95, keys:Array(14).fill(1) },
+    { d:1.5, keys:Array(14).fill(1) },
+    { d:1.5, keys:[1.5, ...Array(11).fill(1), 1.5] },
+    { d:1.5, keys:[1.75, ...Array(10).fill(1), 2.25] },
+    { d:1.5, keys:[2.25, ...Array(10).fill(1), 1.75] },
+    { d:1.5, keys:[1.25,1.25,1.25,6.25,1.25,1,1,1.75] }
+  ];
+  const count = rows.reduce((s,r)=>s+r.keys.length,0);
+  const keyGeo = keep(THREE.RoundedBoxGeometry ? new THREE.RoundedBoxGeometry(1, 0.2, 1, 2, 0.08) : new THREE.BoxGeometry(1, 0.2, 1));
+  const keys = new THREE.InstancedMesh(keyGeo, keyM, count); keys.castShadow = true;
+  const mx = new THREE.Matrix4(), q = new THREE.Quaternion(); let i = 0, z = -D/2 + 2.35;
+  rows.forEach(r => { let x = -(14*u)/2; r.keys.forEach(k => { mx.compose(new THREE.Vector3(x + k*u/2, BT+0.07, z + r.d/2), q, new THREE.Vector3(k*u - 0.32, 1, r.d)); keys.setMatrixAt(i++, mx); x += k*u; }); z += r.d + 0.34; });
+  group.add(keys);
+  const pad = mesh(slab(10.2, 5.6, 0.04, 0.5, 0.015), mat(L.deck, 0.72)); pad.position.set(0, BT-0.01, D/2 - 4.1); group.add(pad);
+  [[-1,-2.2,1.1],[-1,0.9,0.8],[1,-1.4,1.1],[1,1.8,0.5]].forEach(([s,pz,len]) => { const p = mesh(new THREE.BoxGeometry(0.16, 0.36, len), darkM); p.position.set(s*(W/2 + (rubberM?0.16:0.02)), BT*0.48, pz); group.add(p); });
+  if(L.pen){ const pen = mesh(new THREE.CylinderGeometry(0.26,0.26,9,14), mat(0x1a1e22,0.6)); pen.rotation.x = Math.PI/2; pen.position.set(W/2 - 0.05, BT*0.5, D/2 - 5.5); group.add(pen); }
+
+  // underside panel: vents, screws, speaker grilles, service label
+  const uc = document.createElement("canvas"); uc.width = 1024; uc.height = 712;
+  const ux = uc.getContext("2d"); const hexc = "#" + new THREE.Color(L.body).getHexString();
+  ux.fillStyle = hexc; ux.fillRect(0,0,1024,712);
+  ux.fillStyle = "rgba(255,255,255,.04)"; for(let yy=0; yy<712; yy+=3) ux.fillRect(0,yy,1024,1);
+  ux.fillStyle = "rgba(0,0,0,.55)";
+  for(let r=0; r<4; r++) for(let c=0; c<22; c++){ const vx = 280 + c*22, vy = 70 + r*26; ux.beginPath(); ux.roundRect ? ux.roundRect(vx, vy, 12, 18, 5) : ux.rect(vx, vy, 12, 18); ux.fill(); }
+  [[80,560],[944,560]].forEach(([gx,gy]) => { for(let r=0;r<6;r++) for(let c=0;c<10;c++){ ux.beginPath(); ux.arc(gx - 45 + c*10, gy - 25 + r*10, 2.4, 0, Math.PI*2); ux.fill(); } });
+  [[40,40],[984,40],[40,672],[984,672],[512,40],[512,672],[260,360],[764,360]].forEach(([sx,sy]) => { ux.fillStyle = "rgba(0,0,0,.6)"; ux.beginPath(); ux.arc(sx,sy,9,0,Math.PI*2); ux.fill(); ux.strokeStyle = "rgba(255,255,255,.18)"; ux.lineWidth = 2; ux.beginPath(); ux.moveTo(sx-5,sy); ux.lineTo(sx+5,sy); ux.moveTo(sx,sy-5); ux.lineTo(sx,sy+5); ux.stroke(); });
+  ux.fillStyle = "#d8d4ca"; ux.fillRect(372, 300, 280, 140);
+  ux.fillStyle = "#26303a"; ux.font = "700 26px 'IBM Plex Mono', monospace"; ux.fillText("PARADOSIS", 392, 342);
+  ux.font = "500 17px 'IBM Plex Mono', monospace"; ux.fillText("REFURBISHED · " + m.short.toUpperCase(), 392, 372); ux.fillText(m.specs.size, 392, 398); ux.fillText("FTI · FORT WAYNE, IN", 392, 424);
+  const utex = keep(new THREE.CanvasTexture(uc)); utex.encoding = THREE.sRGBEncoding; utex.anisotropy = 4;
+  const under = new THREE.Mesh(keep(new THREE.ShapeGeometry(roundedRect(W-0.7, D-0.7, 1.0))), keep(new THREE.MeshStandardMaterial({ map:utex, roughness:0.85, metalness:0.02, envMap:env||null, envMapIntensity:0.3 })));
+  { const pos = under.geometry.attributes.position, uv = under.geometry.attributes.uv; for(let q=0; q<pos.count; q++){ uv.setXY(q, (pos.getX(q) + (W-0.7)/2)/(W-0.7), (pos.getY(q) + (D-0.7)/2)/(D-0.7)); } uv.needsUpdate = true; }
+  under.rotation.x = Math.PI/2; under.position.y = -0.015; group.add(under);
+  [[-1,-1],[1,-1]].forEach(([sx]) => { const strip = mesh(new THREE.BoxGeometry(W*0.36, 0.14, 0.8), darkM); strip.position.set(sx*(W*0.2), -0.05, -D/2 + 1.6); group.add(strip); });
+
+  const barrels = [];
+  const addBarrel = (x, len) => { const b = mesh(new THREE.CylinderGeometry(0.62, 0.62, len, 20), rubberM || bodyM); b.rotation.z = Math.PI/2; b.position.x = x; group.add(b); barrels.push(b); };
+  if(L.hinge === "single") addBarrel(0, W*0.7); else { addBarrel(-W*0.33, 4.2); addBarrel(W*0.33, 4.2); }
+
+  const pivot = new THREE.Group(); group.add(pivot);
+  const lidG = new THREE.Group(); pivot.add(lidG);
+  const lid = mesh(slab(W, D, LT, 1.25, 0.26), bodyM); lid.position.set(0, -LT/2, D/2); lidG.add(lid);
+  if(rubberM){ const lb = mesh(slab(W+0.28, D+0.28, LT*0.5, 1.38, 0.12), rubberM); lb.position.set(0, -LT/4, D/2); lidG.add(lb); }
+  const bez = new THREE.Mesh(keep(new THREE.ShapeGeometry(roundedRect(W-1.0, D-1.0, 0.9))), keep(new THREE.MeshStandardMaterial({ color:lin(0x0a0c0e), roughness:0.35, envMap:env||null, envMapIntensity:0.6, side:THREE.DoubleSide })));
+  bez.rotation.x = Math.PI/2; bez.position.set(0, -LT/2 - 0.012, D/2); lidG.add(bez);
+  const sw = 25.6, sh = 14.4;
+  const scrTex = keep(screenTexture(m, !!(opts && opts.boot)));
+  const screen = new THREE.Mesh(keep(new THREE.PlaneGeometry(sw, sh)), keep(new THREE.MeshBasicMaterial({ map:scrTex, toneMapped:false })));
+  screen.rotation.x = Math.PI/2; screen.position.set(0, -LT/2 - 0.02, 3.0 + sh/2); lidG.add(screen);
+  const cam = new THREE.Mesh(keep(new THREE.CircleGeometry(0.2, 18)), darkM); cam.rotation.x = Math.PI/2; cam.position.set(0, -LT/2 - 0.022, D - 0.95); lidG.add(cam);
+  const plate = new THREE.Mesh(keep(new THREE.ShapeGeometry(roundedRect(4.2, 1.1, 0.3))), mat(Math.max(0, L.body - 0x050505), 0.6));
+  plate.rotation.x = -Math.PI/2; plate.position.set(0, LT/2 + 0.012, D*0.62); lidG.add(plate);
+
+  function setHinge(a){
+    const t = Math.max(0, Math.min(360, a)) / 360;
+    const py = BT * (1 - t);
+    pivot.position.set(0, py, -D/2);
+    lidG.position.y = (LT/2 + 0.03) * Math.cos(t * Math.PI);
+    pivot.rotation.x = -a * Math.PI / 180;
+    barrels.forEach(b => b.position.set(b.position.x, Math.max(0.62, py), -D/2 - 0.15));
+  }
+  setHinge(110);
+  return { group, setHinge, tick: dt => scrTex.tick(dt), max:m.maxHinge, dispose(){ bin.forEach(o => o.dispose && o.dispose()); } };
+}
+function makeEnv(renderer){
+  try { if(THREE.RoomEnvironment){ const pm = new THREE.PMREMGenerator(renderer); const t = pm.fromScene(new THREE.RoomEnvironment(), 0.04).texture; pm.dispose(); return t; } } catch(e){}
+  return null;
+}
+function makeLights(scene){
+  scene.add(new THREE.HemisphereLight(0xe3e9ef, 0x1d2329, 0.55));
+  const key = new THREE.DirectionalLight(0xffffff, 1.15); key.position.set(18, 42, 26); key.castShadow = true;
+  key.shadow.mapSize.set(1024,1024); Object.assign(key.shadow.camera, { left:-30, right:30, top:30, bottom:-30 }); key.shadow.radius = 6; key.shadow.bias = -0.0008;
+  scene.add(key);
+  const rim = new THREE.DirectionalLight(0xbccfe3, 0.55); rim.position.set(-30, 18, -34); scene.add(rim);
+  const under = new THREE.DirectionalLight(0xbfe0fa, 0.6); under.position.set(6, -40, 14); scene.add(under);
+  const ground = new THREE.Mesh(new THREE.PlaneGeometry(200, 200), new THREE.ShadowMaterial({ opacity:0.38 }));
+  ground.rotation.x = -Math.PI/2; ground.position.y = -0.1; ground.receiveShadow = true; scene.add(ground);
+  return ground;
+}
+function initThree(){
+  if(!window.THREE || !THREE.OrbitControls) throw new Error("three unavailable");
+  const canvas = $("#scene");
+  const renderer = new THREE.WebGLRenderer({ canvas, antialias:true, alpha:true });
+  renderer.setPixelRatio(Math.min(window.devicePixelRatio||1, 2));
+  renderer.outputEncoding = THREE.sRGBEncoding;
+  renderer.toneMapping = THREE.ACESFilmicToneMapping; renderer.toneMappingExposure = 1.0;
+  renderer.shadowMap.enabled = true; renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+  const env = makeEnv(renderer);
+  const scene = new THREE.Scene(); const ground = makeLights(scene);
+  const camera = new THREE.PerspectiveCamera(30, 1, 1, 400);
+  camera.position.set(38, 27, 52);
+  const controls = new THREE.OrbitControls(camera, canvas);
+  controls.target.set(0, 5.5, 0);
+  controls.enableZoom = false; controls.enablePan = false; controls.enableDamping = true; controls.dampingFactor = 0.08;
+  controls.minPolarAngle = 0.12; controls.maxPolarAngle = Math.PI - 0.12;
+  controls.autoRotate = !reduceMotion; controls.autoRotateSpeed = 0.8;
+  canvas.style.touchAction = "pan-y";
+  let idleT, camGoal = null; controls.addEventListener("start", () => { controls.autoRotate = false; camGoal = null; clearTimeout(idleT); });
+  const CAMS = { front:[38,27,52], side:[64,9,3], under:[24,-40,32] };
+  function setCam(k){ camGoal = new THREE.Vector3(...CAMS[k]); controls.autoRotate = false; clearTimeout(idleT); if(!reduceMotion) idleT = setTimeout(() => { controls.autoRotate = true; }, 9000); }
+  controls.addEventListener("end", () => { clearTimeout(idleT); if(!reduceMotion) idleT = setTimeout(()=>controls.autoRotate = true, 5000); });
+
+  let laptop = null, target = 110, hinge = 110, popT = 1;
+  function setModel(id){
+    if(laptop){ scene.remove(laptop.group); laptop.dispose(); }
+    laptop = buildLaptop(model(id), env, { boot: !reduceMotion }); scene.add(laptop.group);
+    target = Math.min(target, laptop.max); popT = reduceMotion ? 1 : 0;
+  }
+  function resize(){
+    const r = canvas.getBoundingClientRect(); if(!r.width || !r.height) return;
+    renderer.setSize(r.width, r.height, false);
+    camera.aspect = r.width / r.height;
+    camera.fov = camera.aspect < 1.2 ? 40 : 30;
+    camera.updateProjectionMatrix();
+  }
+  new ResizeObserver(resize).observe(canvas); resize();
+  let visible = true; new IntersectionObserver(es => { visible = es[0].isIntersecting; }).observe(canvas);
+  let lastT = performance.now();
+  (function frame(){
+    requestAnimationFrame(frame);
+    const now = performance.now(), dt = Math.min(0.05, (now - lastT) / 1000); lastT = now;
+    if(!visible || !laptop) return;
+    laptop.tick(dt);
+    hinge += (target - hinge) * (reduceMotion ? 1 : 0.12);
+    laptop.setHinge(hinge);
+    if(popT < 1){ popT = Math.min(1, popT + 0.06); laptop.group.scale.setScalar(0.92 + 0.08 * (1 - Math.pow(1-popT, 3))); }
+    if(camGoal){ camera.position.lerp(camGoal, reduceMotion ? 1 : 0.08); if(camera.position.distanceTo(camGoal) < 0.3) camGoal = null; }
+    ground.visible = camera.position.y > 0.4;
+    controls.update(); renderer.render(scene, camera);
+  })();
+  setModel(currentModel);
+
+  try{
+    const sr = new THREE.WebGLRenderer({ antialias:true, alpha:true, preserveDrawingBuffer:true });
+    sr.setPixelRatio(1); sr.setSize(960, 600); sr.outputEncoding = THREE.sRGBEncoding; sr.toneMapping = THREE.ACESFilmicToneMapping;
+    sr.shadowMap.enabled = true; sr.shadowMap.type = THREE.PCFSoftShadowMap;
+    const env2 = makeEnv(sr);
+    const s2 = new THREE.Scene(); makeLights(s2);
+    const c2 = new THREE.PerspectiveCamera(27, 960/600, 1, 400); c2.position.set(-42, 31, 59); c2.lookAt(0, 6.4, 0);
+    MODELS.forEach(m => { const l = buildLaptop(m, env2); l.setHinge(108); s2.add(l.group); sr.render(s2, c2); View.shots[m.id] = sr.domElement.toDataURL("image/png"); s2.remove(l.group); l.dispose(); });
+    sr.dispose(); if(sr.forceContextLoss) sr.forceContextLoss();
+  }catch(e){}
+  Object.assign(View, { ready:true, setModel, setCam, setHinge:a => { target = a; } });
+}
+try { initThree(); } catch(e) { $("#scene").hidden = true; $("#fallbackArt").hidden = false; $("#fallbackArt").innerHTML = fallbackSVG(); }
+
+/* ================= viewer controls ================= */
+const hingeRange = $("#hingeRange"), hingeOut = $("#hingeOut");
+function modeName(a, max){ if(a < 8) return "Closed"; if(a <= 190 || max <= 180) return a > 170 ? "Flat" : "Laptop mode"; if(a < 300) return "Tent mode"; return "Tablet mode"; }
+function syncHingeUI(){ hingeOut.textContent = hingeRange.value + "°"; $("#modeLbl").textContent = modeName(+hingeRange.value, model(currentModel).maxHinge); }
+function renderViewTabs(){
+  $("#viewTabs").innerHTML = MODELS.map(m => `<button type="button" data-view="${m.id}" aria-pressed="${m.id===currentModel}">${esc(m.short)}</button>`).join("");
+  document.querySelectorAll("[data-view]").forEach(b => b.onclick = () => showModel(b.dataset.view, false));
+}
+function showModel(id, scroll){
+  currentModel = id; renderViewTabs();
+  const m = model(id);
+  hingeRange.max = m.maxHinge; if(+hingeRange.value > m.maxHinge) hingeRange.value = m.maxHinge;
+  syncHingeUI(); View.setModel(id); View.setHinge(+hingeRange.value);
+  $("#quickPrice").textContent = money(price(id)); syncQuick();
+  $("#dimLbl").textContent = `${m.specs.size} · ${m.specs.weight.replace("From ","")}`;
+  if(scroll) location.hash = "#top";
+}
+hingeRange.addEventListener("input", () => { syncHingeUI(); View.setHinge(+hingeRange.value); });
+$("#quickAdd").onclick = () => addToCart(currentModel);
+document.querySelectorAll("[data-cam]").forEach(b => b.onclick = () => {
+  document.querySelectorAll("[data-cam]").forEach(x => x.setAttribute("aria-pressed", String(x === b)));
+  if(b.dataset.cam === "side" && +hingeRange.value < 60){ hingeRange.value = 110; syncHingeUI(); View.setHinge(110); }
+  View.setCam(b.dataset.cam);
+});
+function syncQuick(){ const so = soldOut(currentModel); $("#quickAdd").disabled = so; $("#quickAdd").textContent = so ? "Sold out" : "Add to cart"; }
+
+/* ================= lineup ================= */
+function stockBadge(id){ const n = stockOf(id); if(n === null) return ""; if(n === 0) return `<span class="pill c-bad">Sold out</span>`; if(n <= 5) return `<span class="pill c-warn">${n} left</span>`; return `<span class="pill c-good">In stock</span>`; }
+const GRADE_PICK = { "9":"hp-g9", "10":"dell-3100", "11":"dell-3100", "12":"yoga-500w" };
+let myGrade = store.get("paradosis-grade", "");
+const shortScreen = v => String(v).replace(/\s*\(.*\)/, "");
+function renderLineup(){
+  const pick = GRADE_PICK[myGrade] || "";
+  $("#gradePick").innerHTML = `<span class="meta">Your grade</span>${["9","10","11","12"].map(g => `<button type="button" data-grade="${g}" aria-pressed="${myGrade === g}">${g}<small>th</small></button>`).join("")}${myGrade ? `<button type="button" class="gp-clear" data-grade="">Show all</button>` : ""}`;
+  $("#lineupGrid").classList.toggle("picking", !!pick);
+  $("#lineupGrid").innerHTML = MODELS.map((m, i) => `
+    <article class="card lu ${pick === m.id ? "picked" : ""}" id="card-${m.id}">
+      <header class="lu-top"><span class="lu-no tnum">A-0${i + 1}</span><span class="lu-grade">${esc(m.grade)}</span><span class="lu-cls">${esc(m.cls)}</span></header>
+      <div class="shot">${pick === m.id ? `<span class="lu-match">Your grade's model</span>` : ""}
+        ${View.shots[m.id] ? `<img src="${View.shots[m.id]}" alt="3D render of the ${esc(m.name)}">` : fallbackSVG()}
+        <button class="lu-3d" type="button" data-inspect="${m.id}" aria-label="View the ${esc(m.name)} in 3D">3D view</button></div>
+      <div class="body">
+        <div><p class="meta">${esc(m.os)} · ${m.specs.touch === "No" ? "Clamshell" : "2-in-1 touchscreen"}</p><h3>${esc(m.name)}</h3></div>
+        <p class="for">${esc(m.blurb)}</p>
+        <dl class="lu-specs">
+          <div><dt>Screen</dt><dd>${esc(shortScreen(m.specs.screen))}</dd></div>
+          <div><dt>Chip</dt><dd>${esc(m.specs.chip.replace("Intel ", ""))}</dd></div>
+          <div><dt>Memory</dt><dd>${esc(m.specs.ram)}</dd></div>
+          <div><dt>Storage</dt><dd>${esc(m.specs.storage)}</dd></div>
+        </dl>
+        <div class="buy">
+          <div class="lu-price"><div><span class="meta">Price</span><p class="price tnum">${money(price(m.id))}</p></div>${stockBadge(m.id)}</div>
+          <p class="price-note">Charger in the box · reset and tested · about 7 days</p>
+          <ul class="lu-adds" aria-label="Add-ons">${ADDONS.filter(a => addonFits(a, m.id)).map(a => `<li>+ ${esc(a.name.replace(", installed", "").replace("UZBL Air clear case", "Clear case").replace("Spare 45W USB-C charger", "Spare charger"))}</li>`).join("")}</ul>
+          <div class="lu-btns"><button class="btn btn-bone" type="button" data-add="${m.id}" ${soldOut(m.id) ? "disabled" : ""}>${soldOut(m.id) ? "Sold out" : "Add to cart"}</button><button class="btn btn-ghost" type="button" data-inspect="${m.id}">View in 3D</button></div>
+        </div>
+      </div>
+    </article>`).join("");
+  document.querySelectorAll("[data-grade]").forEach(b => b.onclick = () => { myGrade = b.dataset.grade; store.set("paradosis-grade", myGrade); renderLineup(); if(myGrade) document.getElementById("card-" + GRADE_PICK[myGrade])?.scrollIntoView({ behavior: reduceMotion ? "auto" : "smooth", block:"nearest" }); });
+  document.querySelectorAll("[data-add]").forEach(b => b.onclick = () => addToCart(b.dataset.add));
+  document.querySelectorAll("[data-inspect]").forEach(b => b.onclick = () => showModel(b.dataset.inspect, true));
+  $("#compareBody").innerHTML = SPEC_ROWS.map(([k,l]) => `<tr><th scope="row">${l}</th>${MODELS.map(m=>`<td>${Array.isArray(m.specs[k]) ? m.specs[k].map(esc).join("<br>") : esc(m.specs[k])}</td>`).join("")}</tr>`).join("")
+    + `<tr><th scope="row">Clear case</th>${MODELS.map(m=>`<td>${m.case ? "UZBL Air · " + money(addonPrice("case")) : "Not offered"}</td>`).join("")}</tr>`
+    + `<tr><th scope="row">Price</th>${MODELS.map(m=>`<td class="tnum"><b>${money(price(m.id))}</b></td>`).join("")}</tr>`;
+  labelRows($("#compareBody"));
+}
+document.querySelectorAll("[data-foot-model]").forEach(a => a.addEventListener("click", () => setTimeout(() => document.getElementById("card-" + a.dataset.footModel)?.scrollIntoView({ behavior: reduceMotion ? "auto" : "smooth" }), 80)));
+
+/* ================= cart & checkout ================= */
+let cart = store.get("paradosis-cart", []).filter(i => model(i.id)).map(i => ({ ...i, addons: i.addons || (i.withCase ? ["case"] : []) }));
+let promoCode = store.get("paradosis-promo", "");
+const saveCart = () => store.set("paradosis-cart", cart);
+let view = "cart", lastOrder = null;
+let draft = store.get("paradosis-draft", {});
+const subtotal = () => r2(cart.reduce((s,i)=>s+itemPrice(i),0));
+const total = () => r2(subtotal() - promoOff(subtotal()));
+function addToCart(id){ if(soldOut(id)) return; cart.push({ id, addons:[], key:Math.random().toString(36).slice(2,8) }); saveCart(); view = "cart"; renderCart(); openCart(); bumpCart(); toast("Added. Pick any add-ons below."); }
+function openCart(){ $("#drawer").classList.add("on"); $("#scrim").classList.add("on"); $("#drawer").setAttribute("aria-hidden","false"); $("#closeCart").focus(); }
+function closeCart(){ $("#drawer").classList.remove("on"); $("#scrim").classList.remove("on"); $("#drawer").setAttribute("aria-hidden","true"); if(view==="done"){ view="cart"; renderCart(); } }
+$("#cartBtn").onclick = openCart; $("#closeCart").onclick = closeCart; $("#scrim").onclick = closeCart;
+document.addEventListener("keydown", e => { if(e.key==="Escape") closeCart(); });
+const slotOptions = sel => settings.slots.map(s => `<option ${s===sel?"selected":""}>${esc(s)}</option>`).join("");
+
+function renderCart(){
+  $("#cartCount").textContent = cart.length;
+  const body = $("#drawerBody");
+  if(view === "done" && lastOrder){ $("#drawerTitle").textContent = "Order placed"; body.innerHTML = confirmHTML(lastOrder); wireConfirm(); return; }
+  $("#drawerTitle").textContent = "Your cart";
+  if(!cart.length){ body.innerHTML = `<p class="d-empty">Your cart is empty.<br>Pick a laptop to get started.</p><a class="btn btn-ghost" href="#laptops" id="browse">Browse laptops</a>`; $("#browse").onclick = closeCart; return; }
+  const method = draft.method || "commons", pay = draft.pay === "cash" ? "cash" : "online";
+  body.innerHTML = `
+    <div>${cart.map(i => { const m = model(i.id); return `
+      <div class="line-item"><span class="li-name">${esc(m.name)}</span><span class="li-price tnum">${money(itemPrice(i))}</span>
+      <span class="li-meta">${esc(m.os)} · charger included · ${money(price(m.id))}</span><button class="li-remove" type="button" data-rm="${i.key}">Remove</button>
+      <div class="addons"><p class="step-lbl" style="margin:0">Make it yours</p>
+        ${ADDONS.filter(a=>addonFits(a,m.id)).map(a => `<label class="addon"><input type="checkbox" id="ad-${i.key}-${a.id}" data-addon="${i.key}" value="${a.id}" ${validAddons(i).includes(a.id)?"checked":""}><span><b>${esc(a.name)}</b> <span class="tnum">+${money(addonPrice(a.id))}</span><br><small>${esc(a.note)}</small></span></label>`).join("")}
+        ${KIT.every(k => ADDONS.find(a=>a.id===k && addonFits(a,m.id))) && Number(settings.kitSave) > 0 ? `<p class="kit ${hasKit(i)?"on":""}">${hasKit(i) ? `Backpack kit applied: −${money(settings.kitSave)}` : `Add the case, charger, and protector together and save ${money(settings.kitSave)}.`}</p>` : ""}
+      </div></div>`; }).join("")}</div>
+    <div class="promo"><div class="field" style="flex:1"><label for="f-promo">Promo code</label><input id="f-promo" value="${esc(promoCode)}" autocapitalize="characters" placeholder="Optional"></div><button class="btn btn-ghost btn-sm" type="button" id="applyPromo">Apply</button></div>
+    ${promoCode && !findPromo(promoCode) ? `<p class="err">That code isn't valid.</p>` : ""}
+    <div class="totals tnum"><div><span>Subtotal</span><span>${money(subtotal())}</span></div>
+      ${promoOff(subtotal()) ? `<div class="c-good"><span>Promo ${esc(promoCode.toUpperCase())}</span><span>−${money(promoOff(subtotal()))}</span></div>` : ""}
+      <div><span>Delivery</span><span>Included</span></div>
+      <div class="grand"><span>Total</span><span>${money(total())}</span></div><div class="note"><span>Charged today</span><span>$0.00</span></div></div>
+    <form id="checkout" novalidate>
+      <p class="step-lbl">1 // Delivery</p>
+      <div class="choices" role="radiogroup" aria-label="Delivery method">${Object.entries(METHODS).map(([k,v]) => `
+        <label class="choice"><input type="radio" name="method" id="m-${k}" value="${k}" ${k===method?"checked":""}><svg aria-hidden="true"><use href="#${v.icon}"/></svg><b>${v.name}</b><small>${v.note}</small></label>`).join("")}</div>
+      <div class="field" id="addrWrap"><label for="f-addr">Home address</label><input id="f-addr" name="addr" autocomplete="street-address"></div>
+      <div class="field" id="lockerWrap"><label for="f-locker">Locker number and hallway</label><input id="f-locker" name="locker" placeholder="e.g. 1142, B hall"></div>
+      <div class="row2">
+        <div class="field"><label for="f-date" id="dateLbl">Preferred date</label><input id="f-date" name="date" type="date"></div>
+        <div class="field" id="slotWrap"><label for="f-slot" id="slotLbl">Time</label><select id="f-slot" name="slot">${slotOptions(draft.slot)}</select></div>
+      </div>
+      <p class="note" id="dateNote"></p>
+      <p class="step-lbl">2 // Payment</p>
+      <div class="choices" role="radiogroup" aria-label="Payment method">${Object.entries(PAYS).map(([k,v]) => `
+        <label class="choice"><input type="radio" name="pay" id="p-${k}" value="${k}" ${k===pay?"checked":""}><svg aria-hidden="true"><use href="#${v.icon}"/></svg><b>${v.name}</b><small>${v.note}</small></label>`).join("")}</div>
+      <p class="note" id="payNote"></p>
+      <p class="step-lbl">3 // You</p>
+      <div class="row2">
+        <div class="field"><label for="f-name">Full name</label><input id="f-name" name="name" autocomplete="name"></div>
+        <div class="field"><label for="f-grade">Grade</label><select id="f-grade" name="grade"><option value="">Select</option><option>9th</option><option>10th</option><option>11th</option><option>12th</option><option>Parent / other</option></select></div>
+      </div>
+      <div class="field"><label for="f-contact">Email or phone</label><input id="f-contact" name="contact"></div>
+      <div class="field"><label for="f-notes">Notes (optional)</label><textarea id="f-notes" name="notes" placeholder="Anything we should know?"></textarea></div>
+      ${myOrderData && !["delivered","cancelled"].includes(myOrderData.status) ? `<p class="note">You already have an open order. Placing this one replaces it.</p>` : ""}
+      <div class="agree agree-sm">
+        <label class="check" for="f-agree"><input type="checkbox" id="f-agree" name="agree"> <span>I agree to the <a href="#terms" data-polclose>Terms of Sale</a> and <a href="#privacy" data-polclose>Privacy Policy</a>.</span></label>
+        <label class="check" for="f-adult"><input type="checkbox" id="f-adult" name="adult"> <span>I'm 18 or older, or my parent or guardian agrees.</span></label>
+      </div>
+      <p class="err" id="formErr" hidden></p>
+      <button class="btn btn-bone" type="submit" id="placeBtn">Place order · ${money(total())}</button>
+      <p class="note">Placing an order doesn't charge you. You can cancel any time before delivery.</p>
+    </form>`;
+  body.querySelectorAll("[data-rm]").forEach(b => b.onclick = () => { cart = cart.filter(i=>i.key!==b.dataset.rm); saveCart(); renderCart(); });
+  body.querySelectorAll("[data-addon]").forEach(c => c.onchange = () => { const it = cart.find(x=>x.key===c.dataset.addon); if(!it) return; it.addons = (it.addons||[]).filter(a => a !== c.value); if(c.checked) it.addons.push(c.value); saveCart(); renderCart(); });
+  $("#applyPromo").onclick = () => { promoCode = $("#f-promo").value.trim().toUpperCase(); store.set("paradosis-promo", promoCode); renderCart(); if(promoCode && findPromo(promoCode)) toast("Promo applied"); };
+  const f = $("#checkout");
+  ["addr","locker","name","grade","contact","notes"].forEach(k => { if(draft[k]) f.elements[k].value = draft[k]; });
+  const sync = () => {
+    const mth = f.elements.method.value;
+    $("#addrWrap").hidden = mth !== "mail"; $("#lockerWrap").hidden = mth !== "locker"; $("#slotWrap").hidden = mth === "mail";
+    const min = earliestDate(mth), max = latestDate();
+    f.elements.date.min = ymd(min); f.elements.date.max = ymd(max);
+    const cur = f.elements.date.value;
+    if(!cur || cur < ymd(min) || cur > ymd(max)) f.elements.date.value = (draft.date && draft.date >= ymd(min) && draft.date <= ymd(max)) ? draft.date : ymd(min);
+    $("#dateLbl").textContent = mth === "mail" ? "Preferred arrival" : "Preferred date";
+    $("#dateNote").textContent = `Choose ${fmtDate(min)} to ${fmtDate(max)}${mth==="mail" ? "" : ", school days only"}. Most orders take about 7 days. If yours will be later, we'll post the new date here.`;
+    $("#p-cash").disabled = mth === "mail";
+    if(mth === "mail" && f.elements.pay.value !== "online") $("#p-online").checked = true;
+    const pv = f.elements.pay.value;
+    $("#slotLbl").textContent = mth === "locker" && pv !== "online" ? "Meet us to pay at" : "Time";
+    $("#slotWrap").hidden = mth === "mail" || (mth === "locker" && pv === "online");
+    const h = handles();
+    $("#payNote").textContent = mth === "mail" ? "Mailed orders are paid online before they ship." :
+      pv === "online" ? "After you place the order, choose how to pay: debit or credit card, Cash App, or PayPal." :
+      mth === "locker" ? "For locker drops paid at hand-off, we meet you at the time you pick to collect payment, then leave it in your locker." :
+      "You'll pay when we hand it to you, after you've checked it over.";
+  };
+  sync();
+  f.addEventListener("change", sync);
+  f.addEventListener("input", () => { ["method","pay","addr","locker","date","slot","name","grade","contact","notes"].forEach(k => draft[k] = f.elements[k].value); store.set("paradosis-draft", draft); });
+  f.addEventListener("submit", submitOrder);
+}
+
+async function submitOrder(e){
+  e.preventDefault();
+  const f = e.target, v = k => (f.elements[k].value || "").trim(), err = $("#formErr");
+  const mth = v("method"), pay = v("pay"), miss = [];
+  if(mth==="mail" && !v("addr")) miss.push("your home address");
+  if(mth==="locker" && !v("locker")) miss.push("your locker number");
+  if(!v("date")) miss.push("a delivery date");
+  if(!v("name")) miss.push("your name");
+  if(!v("grade")) miss.push("your grade");
+  if(!v("contact")) miss.push("an email or phone number");
+  let problem = miss.length ? "Please add " + miss.join(", ") + "." : (!f.elements.agree.checked || !f.elements.adult.checked) ? "Please agree to the Terms of Sale and Privacy Policy. If you're under 18, a parent or guardian needs to agree too." : "";
+  if(!problem){
+    if(v("date") < f.elements.date.min || v("date") > f.elements.date.max) problem = `Pick a date between ${fmtDate(parseYmd(f.elements.date.min))} and ${fmtDate(parseYmd(f.elements.date.max))}.`;
+    else if(mth !== "mail" && isWeekend(parseYmd(v("date")))) problem = "Locker drops and Commons hand-offs happen on school days. Pick a weekday.";
+    else if(mth === "mail" && pay !== "online") problem = "Mailed orders need to be paid online before they ship.";
+  }
+  if(problem){ err.textContent = problem; err.hidden = false; return; }
+  err.hidden = true;
+  const placed = new Date();
+  const needsSlot = mth === "commons" || (mth === "locker" && pay !== "online");
+  const order = {
+    number: genCode("PD"), tracked:true,
+    name:v("name"), grade:v("grade"), contact:v("contact"), method:mth, pay, paid:false,
+    addr: mth==="mail" ? v("addr") : "", locker: mth==="locker" ? v("locker") : "", slot: needsSlot ? v("slot") : "",
+    date:v("date"), notes:v("notes"),
+    items: cart.map(i => { const m = model(i.id); return { model:m.name, addons:validAddons(i).map(a => ADDONS.find(x=>x.id===a).name), kit:hasKit(i), price:itemPrice(i) }; }),
+    promo: findPromo(promoCode) ? promoCode.toUpperCase() : "", promoOff: promoOff(subtotal()),
+    total: total(), placedAt: placed.toISOString(), status:"new", rescheduled:false,
+    agreed:{ doc:"sale", version:POLICY_VERSION, guardian:true, at:placed.toISOString() }
+  };
+  $("#placeBtn").disabled = true; $("#placeBtn").textContent = "Placing order…";
+  const saved = await writeMine("orders", order);
+  if(saved){ try { await db.doc("track/" + order.number).set(trackOf("order", order, myId)); } catch(e){} }
+  lastOrder = { ...order, saved };
+  cart = []; saveCart(); draft = {}; store.del("paradosis-draft"); promoCode = ""; store.del("paradosis-promo");
+  view = "done"; renderCart();
+}
+function whereText(o){
+  if(o.method==="mail") return "Mailed to " + o.addr;
+  if(o.method==="locker") return "Locker " + o.locker + (o.slot ? ` (meet to pay at ${o.slot})` : "");
+  return "The Commons at " + (o.slot || "a set time");
+}
+const itemAddons = i => i.addons || (i.case ? ["UZBL Air clear case"] : []);
+function payText(o){ return o.paid ? "Paid" : PAYS[o.pay]?.name || "Pay at hand-off"; }
+function orderText(o){
+  return `Paradosis order ${o.number}\n${o.name} (${o.grade}) · ${o.contact}\n` +
+    o.items.map(i=>`- ${i.model}${itemAddons(i).length ? " + " + itemAddons(i).join(", ") : ""}: ${money(i.price)}`).join("\n") + (o.promo ? `\nPromo ${o.promo}: -${money(o.promoOff)}` : "") +
+    `\nTotal: ${money(o.total)} · ${payText(o)}\nDelivery: ${whereText(o)}\nDate: ${fmtDate(parseYmd(o.date))}` + (o.notes?`\nNotes: ${o.notes}`:"");
+}
+function payInstructions(o){
+  if(o.pay !== "online") return `<div class="paybox"><b>Pay ${money(o.total)} in cash at hand-off</b><span class="note">Exact change helps.${o.method==="locker" && o.slot ? ` We'll meet you at ${esc(o.slot)} to collect before leaving it in your locker.` : ""}</span></div>`;
+  return payChooserHTML(`Pay ${money(o.total)}${o.method==="mail" ? " so we can ship it" : " now"}`);
+}
+function payChooserHTML(title, extra){
+  return `<div class="paybox paychoose"><b>${title}</b>
+    <div class="paytabs" role="tablist" aria-label="Payment method">
+      <button type="button" role="tab" data-paytab="card" aria-selected="true"><svg aria-hidden="true"><use href="#i-card"/></svg><b>Card</b><small>Debit or credit</small></button>
+      <button type="button" role="tab" data-paytab="cashapp" aria-selected="false"><svg aria-hidden="true"><use href="#i-cashapp"/></svg><b>Cash App</b><small>Send to email</small></button>
+      <button type="button" role="tab" data-paytab="paypal" aria-selected="false"><svg aria-hidden="true"><use href="#i-paypal"/></svg><b>PayPal</b><small>Friends &amp; family</small></button>
+    </div>
+    <div class="paypane" data-paypane></div><span class="note" data-paystate aria-live="polite"></span>${extra || ""}</div>`;
+}
+function wirePayChooser(root, o){
+  const tabs = root.querySelectorAll("[data-paytab]"), pane = root.querySelector("[data-paypane]"), st = root.querySelector("[data-paystate]");
+  if(!pane) return;
+  const pick = k => { tabs.forEach(t => t.setAttribute("aria-selected", String(t.dataset.paytab === k))); if(st) st.textContent = ""; renderPayMethod(k, pane, o); };
+  tabs.forEach(t => t.onclick = () => pick(t.dataset.paytab));
+  const cardOn = paypalReady() || ARTIFACT;
+  if(!cardOn){ const c = root.querySelector('[data-paytab="card"]'); if(c) c.remove(); root.querySelector(".paytabs")?.classList.add("two"); }
+  pick(cardOn ? "card" : "cashapp");
+}
+function confirmHTML(o){
+  const contact = settings.contact ? `<p>Send it to: <span class="contact-line">${esc(settings.contact)}</span></p>` : "";
+  const fresh = !o.__shown; o.__shown = true;
+  return `<div class="confirm">
+    <div class="receipt ${fresh ? "print" : ""}">
+      <div class="rc-head"><b>PARADOSIS</b><span>Faros Technologies Inc.</span></div>
+      <div class="rc-code"><span>Tracking code</span><b class="tnum">${esc(o.number)}</b></div>
+      <ul class="rc-lines">${(o.items||[]).map(i => `<li><span>${esc(i.model)}${itemAddons(i).length ? `<small>+ ${esc(itemAddons(i).join(", "))}</small>` : ""}</span><span class="tnum">${money(i.price)}</span></li>`).join("")}
+        ${o.promo ? `<li><span>Promo ${esc(o.promo)}</span><span class="tnum">−${money(o.promoOff)}</span></li>` : ""}</ul>
+      <div class="rc-total"><span>Total</span><b class="tnum">${money(o.total)}</b></div>
+      <div class="rc-foot"><dl class="rc-meta"><dt>Delivery</dt><dd>${esc(whereText(o))}</dd><dt>Target</dt><dd>${fmtDate(parseYmd(o.date))}</dd><dt>Payment</dt><dd>${esc(PAYS[o.pay]?.name || "")}</dd></dl>
+      ${slot(`<span class="stamp t-ok lg ${fresh ? "press late" : ""}">Order received</span>`, "Received", "paper")}</div>
+    </div>
+    <p class="note">Save your code. Enter it on the Track page from any device. We'll also send it to ${esc(o.contact)}.</p>
+    ${payInstructions(o)}
+    ${o.saved ? `<p class="note">We have your order. We'll message you when the date is set and when it's on the way.</p>`
+      : `<p style="color:var(--warn)">This order couldn't be sent from here. Copy the summary and send it to Paradosis so we can schedule it.</p>${contact}`}
+    <div class="summary-box sr" id="sumBox">${esc(orderText(o))}</div>
+    <div class="row"><button class="btn btn-ghost" type="button" id="copySum">Copy summary</button><button class="btn btn-bone" type="button" id="doneBtn">Done</button></div>
+  </div>`;
+}
+function wireConfirm(){
+  $("#copySum").onclick = async () => {
+    try { await navigator.clipboard.writeText(orderText(lastOrder)); toast("Summary copied"); }
+    catch(e){ const r = document.createRange(); r.selectNodeContents($("#sumBox")); const s = getSelection(); s.removeAllRanges(); s.addRange(r); toast("Selected. Press Ctrl+C to copy"); }
+  };
+  $("#doneBtn").onclick = closeCart;
+  if(!reduceMotion && $(".receipt.print")) setTimeout(() => $("#drawer")?.classList.add("thud"), 1050), setTimeout(() => $("#drawer")?.classList.remove("thud"), 1500);
+  const pc = $("#drawer .paychoose");
+  if(lastOrder && lastOrder.pay === "online" && pc) wirePayChooser(pc, lastOrder);
+}
+
+/* ================= online payments: card (through PayPal, no account needed), Cash App, PayPal ================= */
+const paypalReady = () => !!(window.PARADOSIS_CONFIG && window.PARADOSIS_CONFIG.paypalClientId);
+const onlineReady = () => paypalReady();
+let ppPromise = null;
+function loadPayPal(){
+  if(window.paypal) return Promise.resolve(window.paypal);
+  if(!paypalReady()) return Promise.reject(new Error("no client id"));
+  if(!ppPromise) ppPromise = new Promise((res, rej) => {
+    const sc = document.createElement("script");
+    sc.src = "https://www.paypal.com/sdk/js?client-id=" + encodeURIComponent(window.PARADOSIS_CONFIG.paypalClientId) + "&currency=USD&intent=capture&disable-funding=venmo,paylater";
+    sc.onload = () => res(window.paypal); sc.onerror = () => { ppPromise = null; rej(new Error("load failed")); };
+    document.head.appendChild(sc);
+  });
+  return ppPromise;
+}
+function renderPayButtons(el, o){ return renderPayMethod("card", el, o); }
+function renderPayMethod(k, el, o){
+  el.className = "paypane pp-" + k;
+  if(k === "card") return paypalReady() ? renderCardLive(el, o) : renderCardPreview(el, o);
+  if(k === "paypal" && paypalReady()) return renderPayPal(el, o, "paypal");
+  return renderHandle(k, el, o);
+}
+function cardShell(o, fields, button, flag){
+  return `<div class="cf">
+    <div class="cf-head"><span class="meta">Card payment</span><span class="cf-amt tnum">${money(o.total)}</span></div>
+    <div class="cf-fields">${fields}</div>
+    ${button}
+    <p class="cf-note"><svg aria-hidden="true"><use href="#i-lock"/></svg>Processed by PayPal. No PayPal account needed. Your card number goes to PayPal, never to Paradosis.</p>
+    ${flag || ""}</div>`;
+}
+function renderCardLive(el, o){
+  el.innerHTML = cardShell(o, `<div class="paypal-box" data-ppcard></div>`, "");
+  renderPayPal(el.querySelector("[data-ppcard]"), o, "card", el);
+}
+/* Shown when there's no PayPal Client ID yet (like the Claude preview). Fields are disabled: nothing is typed or sent. */
+function renderCardPreview(el, o){
+  el.innerHTML = cardShell(o, `<div class="cfp" aria-label="Card form preview">
+      <label class="cfp-f cfp-num"><span>Card number</span><input disabled placeholder="1234 1234 1234 1234"></label>
+      <label class="cfp-f"><span>Expires</span><input disabled placeholder="MM / YY"></label>
+      <label class="cfp-f"><span>CVV</span><input disabled placeholder="123"></label>
+      <label class="cfp-f"><span>ZIP</span><input disabled placeholder="46804"></label>
+    </div>`, `<button class="btn btn-bone sq-pay" type="button" disabled>Pay ${money(o.total)}</button>`,
+    `<p class="cf-flag">Preview. Card checkout turns on once a PayPal Client ID is added to the settings in paradosis.js.</p>`);
+}
+const payNote = o => o.kind === "repair" ? o.number + (o.stage === "deposit" ? " down payment" : " balance") : o.number;
+function renderHandle(k, el, o){
+  const name = k === "cashapp" ? "Cash App" : "PayPal", h = payHandle(k);
+  const open = k === "cashapp" ? "https://cash.app/" : "https://www.paypal.com/myaccount/transfer/homepage/pay";
+  if(!h){ el.innerHTML = `<p class="note">We'll send a ${name} request to ${esc(o.contact)}.</p>`; return; }
+  el.innerHTML = `<div class="hd-head"><svg aria-hidden="true"><use href="#i-${k}"/></svg><div><b>Pay with ${name}</b><span class="note">${k === "cashapp" ? "Send it from your Cash App to our email." : "Send it as Friends &amp; Family so there's no fee."}</span></div></div><ol class="hd-steps">
+      <li><span>Send</span><b class="tnum">${money(o.total)}</b></li>
+      <li><span>To</span><b class="contact-line hd-to">${esc(h).replace("@","@<wbr>")}</b><button class="btn btn-ghost sm" type="button" data-copy="${esc(h)}">Copy</button></li>
+      <li><span>Note</span><b class="contact-line tnum">${esc(payNote(o))}</b><button class="btn btn-ghost sm" type="button" data-copy="${esc(payNote(o))}">Copy</button></li>
+    </ol>
+    <a class="btn btn-bone hd-open" href="${open}" target="_blank" rel="noopener noreferrer">Open ${name} ↗</a>
+    <p class="note">${k === "cashapp" ? "In Cash App, tap Pay and type the email above." : "Choose “Send to a friend” so there's no fee."} We mark the order paid once it shows up.</p>`;
+  el.querySelectorAll("[data-copy]").forEach(b => b.onclick = async () => {
+    try { await navigator.clipboard.writeText(b.dataset.copy); toast("Copied"); }
+    catch(e){ const r = document.createRange(); r.selectNodeContents(b.previousElementSibling); const s = getSelection(); s.removeAllRanges(); s.addRange(r); toast("Selected. Press Ctrl+C to copy"); }
+  });
+}
+function renderPayPal(el, o, funding, pane){
+  const host = pane || el, state = host.parentElement && host.parentElement.querySelector("[data-paystate]");
+  el.innerHTML = `<p class="note">Loading secure checkout…</p>`;
+  loadPayPal().then(pp => {
+    el.innerHTML = "";
+    const btn = pp.Buttons({
+      fundingSource: funding === "card" ? pp.FUNDING.CARD : pp.FUNDING.PAYPAL,
+      style:{ layout:"vertical", shape:"rect", color: funding === "card" ? "black" : "white", label:"pay", height:44 },
+      createOrder:(d, actions) => actions.order.create({ purchase_units:[{ reference_id:o.number, custom_id:o.number, description:"Paradosis " + payNote(o), amount:{ currency_code:"USD", value:Number(o.total).toFixed(2) } }] }),
+      onApprove:(d, actions) => actions.order.capture().then(async det => {
+        const cap = det?.purchase_units?.[0]?.payments?.captures?.[0];
+        const rec = { order:o.number, amount:Number(cap?.amount?.value || o.total), status:String(det?.status || "COMPLETED"), at:new Date().toISOString(), method:"paypal", ref:String(cap?.id || det?.id || "") };
+        try { if(db && myId) await db.doc("payments/" + myId + "/" + (det.id || ("p" + Date.now()))).set(rec); } catch(e){}
+        el.innerHTML = `<div class="sq-done">${slot(stamp("Payment sent", "info", "lg press"), "Payment", "paper")}<p>Receipt <span class="tnum">${esc(rec.ref)}</span></p></div>`; if(state) state.textContent = `We'll mark it paid as soon as we confirm it.`;
+        toast("Payment sent");
+      }),
+      onCancel:() => { if(state) state.textContent = "Checkout closed. You can pay any time from your order on this page."; },
+      onError:() => { if(state) state.textContent = "The payment didn't go through. Try again, or choose cash at hand-off."; }
+    });
+    if(!btn.isEligible()){ el.innerHTML = `<p class="note">Card checkout isn't available in this browser. Try the Cash App or PayPal tab.</p>`; return; }
+    return btn.render(el);
+  }).catch(() => {
+    const h = handles();
+    el.innerHTML = `<p class="note">Online checkout isn't available right now. ${h.length ? "Send it to " + h.map(([n,v]) => esc(n) + " " + esc(v)).join(" or ") + " with your order number in the note." : "We'll send you a payment request."}</p>`;
+  });
+}
+function openPayView(o){
+  lastOrder = { ...o, saved:true }; view = "done"; renderCart(); openCart();
+}
+
+/* ================= repairs ================= */
+const LINK = {
+  iphoneOff:{ t:"Apple: iPhone won't turn on or the screen is black", u:"https://support.apple.com/116940" },
+  iphoneCharge:{ t:"Apple: If your iPhone won't charge", u:"https://support.apple.com/108805" },
+  iphonePower:{ t:"Apple: iPhone battery, charging, and power", u:"https://support.apple.com/101969" },
+  iphoneHub:{ t:"Apple: iPhone Support", u:"https://support.apple.com/iphone" },
+  ipadPower:{ t:"Apple: iPad battery, charging, and power", u:"https://support.apple.com/117752" },
+  macOff:{ t:"Apple: If your Mac doesn't turn on", u:"https://support.apple.com/102623" },
+  macPower:{ t:"Apple: Mac laptop power and startup", u:"https://support.apple.com/117313" },
+  airpodsCharge:{ t:"Apple: If your AirPods won't charge", u:"https://support.apple.com/102593" },
+  airpodsHub:{ t:"Apple: AirPods Support", u:"https://support.apple.com/airpods" },
+  samsungOff:{ t:"Samsung: Galaxy phone or tablet won't turn on", u:"https://www.samsung.com/us/support/troubleshooting/TSG10001468/" },
+  samsungLoop:{ t:"Samsung: Galaxy won't start or is in a boot loop", u:"https://www.samsung.com/us/support/troubleshoot/TSG10013514/" },
+  pixelOff:{ t:"Google: Fix a Pixel that won't turn on", u:"https://support.google.com/pixelphone/answer/7167687" },
+  googleFix:{ t:"iFixit: Google phone troubleshooting", u:"https://www.ifixit.com/Troubleshooting/Google_Phone" },
+  chromebookFix:{ t:"Google: Fix Chromebook hardware and system problems", u:"https://support.google.com/chromebook/answer/6309225" },
+  chromebookOff:{ t:"iFixit: Chromebook won't turn on", u:"https://www.ifixit.com/Wiki/Chromebook_Won't_Turn_On" },
+  laptopOff:{ t:"iFixit: Laptop will not turn on", u:"https://www.ifixit.com/Wiki/Laptop_Will_Not_Turn_On" },
+  surfaceOff:{ t:"Microsoft: Surface won't turn on or start", u:"https://support.microsoft.com/help/4075136" },
+  switchOff:{ t:"Nintendo: Switch has no power or a blank screen", u:"https://en-americas-support.nintendo.com/app/answers/detail/a_id/22502" }
+};
+const HELP_LINKS = {
+  phone:{ iPhone:{ off:["iphoneOff","iphonePower"], charge:["iphoneCharge","iphonePower"], battery:["iphonePower"], general:["iphoneHub"] },
+          Samsung:{ off:["samsungOff","samsungLoop"], charge:["samsungOff"], general:["samsungOff"] },
+          "Google Pixel":{ off:["pixelOff","googleFix"], general:["googleFix"] } },
+  tablet:{ iPad:{ off:["ipadPower"], charge:["ipadPower"], battery:["ipadPower"] }, Samsung:{ off:["samsungOff","samsungLoop"], general:["samsungOff"] } },
+  laptop:{ Chromebook:{ off:["chromebookFix","chromebookOff"], charge:["chromebookFix"], battery:["chromebookFix"], general:["chromebookFix"] },
+           Windows:{ off:["laptopOff","surfaceOff"], charge:["laptopOff"], general:["laptopOff"] },
+           Mac:{ off:["macOff","macPower"], charge:["macPower"], battery:["macPower"], general:["macPower"] },
+           Other:{ off:["laptopOff"] } }
+};
+const issueKind = iss => /won't turn on/i.test(iss) ? "off" : /charg/i.test(iss) ? "charge" : /battery/i.test(iss) ? "battery" : "general";
+const STEPS = {
+  phone:{
+    "Cracked screen":["Back up now while the touchscreen still works.","Cover cracks with clear packing tape so glass doesn't flake off.","Stop using it if the screen lifts or the phone gets hot. That can mean a swollen battery.","Note what still works: touch, Face ID or fingerprint, colors, dead spots."],
+    "Battery":["Check battery health. iPhone: Settings, Battery, Battery Health. Android: Settings, Battery.","Restart the phone and install any updates.","Lower brightness and check which apps use the most battery.","If it shuts off above 20%, gets hot, or looks swollen, stop charging it and book a repair."],
+    "Charging port":["Try a cable and charging block you know work.","Shine a light into the port and gently lift out lint with a wooden toothpick. Never use metal.","Try wireless charging if your phone supports it.","If the plug feels loose or only charges at an angle, the port likely needs replacing."],
+    "Back glass":["Cover the cracks with clear tape.","Take the case off slowly over a table so loose glass doesn't scatter.","Skip wireless charging until it's fixed.","Back it up in case the repair needs a full reset."],
+    "Camera":["Wipe the lens with a soft, dry cloth.","Restart the phone and try a second camera app.","Switch between lenses (1x, 0.5x, front) to see which one has the problem.","Note whether the picture is black, blurry, or shaking."],
+    "Speaker or mic":["Check the phone isn't on silent or connected to Bluetooth earbuds or a speaker.","Brush the speaker and mic holes gently with a soft, dry toothbrush.","Record a voice memo and play it back to test both.","Restart and update the phone."],
+    "Water damage":["Turn it off right away and don't charge it.","Wipe it dry and leave it in front of a fan for at least 24 hours.","Skip the rice and the hair dryer. Both can make things worse.","Book a repair even if it seems fine. Corrosion can show up days later."],
+    "Won't turn on":["Charge it for 30 to 60 minutes with a cable and block you know work.","Force restart it. iPhone 8 or newer: press volume up, then volume down, then hold the side button until the logo shows. Android: hold power and volume down for 10 to 20 seconds.","Check whether only the screen is dark: does it buzz, ring, or show up on your other devices?","Try a different outlet and cable before booking."],
+    "Other":["Restart and update the phone.","Write down when the problem happens and any error message you see."]
+  },
+  tablet:{
+    "Cracked screen":["Back up now if touch still works.","Cover cracks with clear tape.","Stop using it if the screen lifts or the tablet gets hot."],
+    "Battery":["Check for updates and restart.","Lower brightness and close apps you aren't using.","If it dies suddenly or gets hot or swollen, stop charging and book a repair."],
+    "Charging port":["Try a different cable and power adapter.","Gently clear lint from the port with a wooden toothpick.","If the plug wiggles or only works at an angle, the port needs work."],
+    "Won't turn on":["Charge it for an hour with the original adapter.","Force restart it. iPad with Face ID: press volume up, volume down, then hold the top button. iPad with a Home button: hold Home and the top button. Android: hold power and volume down.","Try another outlet and cable."],
+    "Software":["Restart and install updates.","Free up storage if it's nearly full.","Delete and reinstall the app that's crashing.","Back it up before any reset."],
+    "Other":["Restart and update it.","Write down when it happens and any error message."]
+  },
+  laptop:{
+    "Screen":["Connect a TV or monitor (HDMI or USB-C) to see if the problem is only the screen.","Shine a flashlight at the screen. A faint picture means the backlight failed.","Note cracks, lines, or flicker and whether they change when you move the lid."],
+    "Keyboard or trackpad":["Restart.","Turn it upside down and gently tap out crumbs.","Try a USB keyboard or mouse to rule out software.","Chromebook: check Settings, Device, Keyboard and Touchpad."],
+    "Battery":["Let it charge for an hour, then check the battery percentage.","Close tabs and apps you aren't using.","Chromebook: run the battery test in the Diagnostics app.","If it gets hot or the case bulges, stop using it and book a repair."],
+    "Won't charge":["Try a different outlet and watch for the charging light.","Try the other USB-C port.","Check the charger cable for fraying or bent tips.","Leave it plugged in for 30 minutes before testing."],
+    "Hinge":["Stop forcing it if it's stiff or cracking.","Open and close it from the center of the lid, not a corner.","Note any gaps, clicks, or a screen that won't stay up."],
+    "Won't turn on":["Plug in the original charger for 30 minutes.","Hold the power button for 10 seconds, release, then press it again.","Chromebook: hold Refresh and press Power for a hard reset. Windows: unplug it, hold Power for 15 seconds, plug back in, and try again.","Unplug all USB devices and try again."],
+    "Software or reset":["Back up your files first.","Chromebook: Settings, Advanced, Reset settings, Powerwash.","Windows: Settings, System, Recovery.","Mac: restart into macOS Recovery."],
+    "Other":["Restart and update it.","Write down any error message or beep pattern."]
+  }
+};
+function renderHelp(){
+  const dev = $("#r-device").value, issue = document.querySelector('#issueTags input:checked')?.value || "Other";
+  const brand = document.querySelector('#brandTags input:checked')?.value || "Other";
+  const steps = STEPS[dev]?.[issue] || STEPS[dev]?.Other || [];
+  const kind = issueKind(issue);
+  const pack = HELP_LINKS[dev]?.[brand] || {};
+  const keys = [...new Set([...(pack[kind] || []), ...(pack.general || [])])].slice(0, 3);
+  const links = keys.map(k => LINK[k]).filter(Boolean);
+  $("#issueHelp").innerHTML = `<h4>Try this first: ${brand !== "Other" ? esc(brand) + ", " : ""}${esc(issue.toLowerCase())}</h4>
+    <ol>${steps.map(t => `<li>${esc(t)}</li>`).join("")}</ol>
+    ${links.length ? `<div class="links">${links.map(l => `<a href="${l.u}" target="_blank" rel="noopener noreferrer">${esc(l.t)} ↗</a>`).join("")}</div>` : ""}
+    <p class="note">Still not working? Send the request below and we'll take a look.</p>`;
+}
+document.addEventListener("change", e => { if(e.target.closest && e.target.closest("#issueTags, #brandTags")) renderHelp(); });
+let currentDevice = "phone";
+function renderDeviceTabs(){
+  $("#deviceTabs").innerHTML = Object.entries(DEVICES).map(([k,d]) => `<button type="button" data-dev="${k}" aria-pressed="${k===currentDevice}"><svg aria-hidden="true"><use href="#${d.icon}"/></svg>${esc(d.name)}</button>`).join("");
+  document.querySelectorAll("[data-dev]").forEach(b => b.onclick = () => setDevice(b.dataset.dev));
+}
+function renderMenu(){
+  $("#menuList").innerHTML = DEVICES[currentDevice].issues.filter(x => x !== "Other").map(iss => `<div class="menu-item"><span>${esc(iss)}</span><span>${esc(repairPrice(currentDevice, iss))}</span></div>`).join("");
+  $("#prepTitle").textContent = "Before you hand over your " + DEVICES[currentDevice].one.toLowerCase().split(",")[0];
+  $("#prepList").innerHTML = DEVICES[currentDevice].prep.map(t => `<li>${esc(t)}</li>`).join("");
+}
+function renderIssueTags(){
+  const dev = $("#r-device").value;
+  $("#issueTags").innerHTML = DEVICES[dev].issues.map((t,i) => `<label class="tg"><input type="radio" name="issue" id="issue-${i}" value="${esc(t)}" ${i===0?"checked":""}><span>${esc(t)}</span></label>`).join("");
+  $("#brandTags").innerHTML = DEVICES[dev].brands.map((t,i) => `<label class="tg"><input type="radio" name="brand" id="brand-${i}" value="${esc(t)}" ${i===0?"checked":""}><span>${esc(t)}</span></label>`).join("");
+  $("#r-model").placeholder = DEVICES[dev].ph;
+  renderHelp();
+  $("#r-ours").closest("label").hidden = dev !== "laptop";
+}
+function setDevice(k){ currentDevice = k; renderDeviceTabs(); renderMenu(); $("#r-device").value = k; renderIssueTags(); }
+$("#r-device").innerHTML = Object.entries(DEVICES).map(([k,d]) => `<option value="${k}">${esc(d.one)}</option>`).join("");
+$("#r-device").addEventListener("change", () => { currentDevice = $("#r-device").value; renderDeviceTabs(); renderMenu(); renderIssueTags(); });
+document.querySelectorAll("[data-foot-device]").forEach(a => a.addEventListener("click", () => setDevice(a.dataset.footDevice)));
+function syncRepairDrop(){
+  const d = $("#r-drop").value, wrap = $("#r-extra-wrap"), lbl = $("#r-extra-lbl");
+  if(d === "mail"){ wrap.hidden = true; return; }
+  wrap.hidden = false;
+  if(d === "locker"){ lbl.textContent = "Locker number"; $("#r-extra").outerHTML = `<input id="r-extra" placeholder="e.g. 1142, B hall">`; }
+  else { lbl.textContent = "Time"; $("#r-extra").outerHTML = `<select id="r-extra">${slotOptions()}</select>`; }
+}
+$("#r-drop").addEventListener("change", syncRepairDrop);
+$("#repairForm").addEventListener("submit", async e => {
+  e.preventDefault();
+  const val = id => ($(id)?.value || "").trim(), err = $("#repairErr"), miss = [];
+  if(!val("#r-model")) miss.push("the model");
+  if(!val("#r-details")) miss.push("a short description");
+  if(val("#r-drop")==="locker" && !val("#r-extra")) miss.push("your locker number");
+  if(!val("#r-name")) miss.push("your name");
+  if(!val("#r-contact")) miss.push("an email or phone number");
+  if(miss.length){ err.textContent = "Please add " + miss.join(", ") + "."; err.hidden = false; return; }
+  if(!$("#r-agree").checked || !$("#r-adult").checked){ err.textContent = "Please read and agree to the Repair Agreement. If you're under 18, a parent or guardian needs to agree too."; err.hidden = false; return; }
+  if(!val("#r-sign")){ err.textContent = "Type your full name to sign the agreement."; err.hidden = false; return; }
+  err.hidden = true;
+  const drop = val("#r-drop"), dev = val("#r-device");
+  const brand = document.querySelector('#brandTags input:checked')?.value || "";
+  const rep = { number: genCode("RX"), tracked:true, device:dev, brand, model:(brand && brand !== "Other" && !val("#r-model").toLowerCase().includes(brand.toLowerCase().split(" ")[0]) ? brand + " " : "") + val("#r-model"),
+    issue: document.querySelector('#issueTags input:checked')?.value || "Other", details:val("#r-details"), drop,
+    locker: drop==="locker" ? val("#r-extra") : "", slot: drop==="commons" ? val("#r-extra") : "",
+    name:val("#r-name"), contact:val("#r-contact"), ours: dev==="laptop" && $("#r-ours").checked,
+    status:"received", quote:"", decision:"", placedAt:new Date().toISOString(),
+    agreed:{ doc:"repair", version:POLICY_VERSION, sign:val("#r-sign").slice(0, 80), guardian:true, at:new Date().toISOString() } };
+  $("#repairBtn").disabled = true;
+  const saved = await writeMine("repairs", rep);
+  if(saved){ try { await db.doc("track/" + rep.number).set(trackOf("repair", rep, myId)); } catch(e){} }
+  $("#repairBtn").disabled = false;
+  const note = $("#repairNote"); note.hidden = false;
+  if(saved){ note.innerHTML = `<div class="ticket print"><div class="tk-head"><b>Repair ticket</b><span class="tnum">${esc(rep.number)}</span></div>
+      <div class="rc-foot"><dl class="rc-meta"><dt>Device</dt><dd>${esc(rep.model)}</dd><dt>Issue</dt><dd>${esc(rep.issue)}</dd><dt>Hand-off</dt><dd>${esc(rep.drop === "mail" ? "Mailing it in" : rep.drop === "locker" ? "Locker " + rep.locker : "The Commons, " + rep.slot)}</dd></dl>
+      ${slot(`<span class="stamp t-warn lg press late">Price pending</span>`, "Price", "paper")}</div></div>
+      <p class="note" style="margin-top:10px">We'll message you at ${esc(rep.contact)} with a price before doing any work. Check it any time on the <a href="#track">Track page</a> with code ${esc(rep.number)}.</p>`;
+    setTimeout(() => note.scrollIntoView({ behavior: reduceMotion ? "auto" : "smooth", block:"center" }), 60); e.target.reset(); setDevice(currentDevice); syncRepairDrop(); toast("Repair request sent"); }
+  else {
+    const txt = `Paradosis repair ${rep.number}\n${rep.name} · ${rep.contact}\n${DEVICES[dev].one}: ${rep.model}\nIssue: ${rep.issue}\n${rep.details}\nPickup: ${drop==="mail"?"Mailing it in":drop==="locker"?"Locker "+rep.locker:"Commons at "+rep.slot}`;
+    note.innerHTML = `This request couldn't be sent from here. Copy it and send it to Paradosis${settings.contact ? ` at <span class="contact-line">${esc(settings.contact)}</span>` : ""}:<span class="summary-box" style="display:block;margin-top:8px">${esc(txt)}</span>`;
+  }
+});
+
+/* ================= database ================= */
+let db = null, myId = null, isOwner = false, myOrderData = null, myPayments = [], allPayments = {}, lastOrdersSnap = null;
+const myPaid = o => !!o && myPayments.some(p => p.order === o.number && String(p.status).toUpperCase() === "COMPLETED");
+/* Firebase Realtime Database, everything kept under /PARADOSIS */
+function makeDb(rtdb){
+  const base = rtdb.ref("PARADOSIS");
+  const docSnap = s => ({ exists: s.exists(), data: () => s.val() });
+  return {
+    doc: p => { const r = base.child(p); return {
+      set: v => r.set(v), update: v => r.update(v), delete: () => r.remove(),
+      get: () => r.once("value").then(docSnap),
+      onSnapshot: (ok, bad) => { const h = s => ok(docSnap(s)); r.on("value", h, bad || (() => {})); return () => r.off("value", h); }
+    }; },
+    collection: p => { const r = base.child(p); return {
+      onSnapshot: (ok, bad) => { const h = s => { const docs = []; s.forEach(c => { docs.push({ id:c.key, data: () => c.val() }); }); ok({ docs }); }; r.on("value", h, bad || (() => {})); return () => r.off("value", h); }
+    }; }
+  };
+}
+async function writeMine(col, data){ if(!db || !myId) return false; try { await db.doc(col + "/" + myId).set(data); return true; } catch(e){ return false; } }
+function renderMyOrder(o){
+  myOrderData = o;
+  const el = $("#myOrder");
+  if(!o){ el.innerHTML = ""; return; }
+  const okey = o.number + o.status + o.paid, opress = lastOrderKey !== null && okey !== lastOrderKey ? "press" : ""; lastOrderKey = okey;
+  const when = o.status==="delivered" ? "Delivered" : o.status==="cancelled" ? "Cancelled" : `${o.rescheduled ? "New target: " : "Target: "}${fmtDate(parseYmd(o.date))}`;
+  el.innerHTML = `<div class="banner">${slot(orderStamp(o, opress), "Order", "sm")}
+    <span class="grow">Your order <b class="tnum">${esc(o.number)}</b> · ${esc((o.items||[]).map(i=>i.model).join(", "))}<br><span class="note">${esc(whereText(o))} · <b style="color:var(--ink)">${esc(when)}</b></span></span>
+    ${o.status==="cancelled" ? "" : slot(payStamp(o, opress), "Payment", "sm")}
+    ${o.pay==="online" && !o.paid && !myPaid(o) && !["cancelled","delivered"].includes(o.status) ? `<button class="btn btn-bone btn-sm" type="button" id="payNow">Pay now</button>` : ""}
+    ${myPaid(o) && !o.paid ? stamp("Payment sent", "info") : ""}
+    ${o.status==="new" ? `<button class="btn btn-ghost btn-sm" type="button" id="cancelOrder">Cancel order</button>` : ""}</div>`;
+  const pn = $("#payNow"); if(pn) pn.onclick = () => openPayView(o);
+  const cb = $("#cancelOrder");
+  if(cb) cb.onclick = () => {
+    if(cb.dataset.confirm !== "1"){ cb.dataset.confirm = "1"; cb.textContent = "Tap again to cancel"; return; }
+    db.doc("orders/" + myId).update({ status:"cancelled" }).then(() => { toast("Order cancelled"); if(o.tracked) syncTrack(o.number, { status:"cancelled" }); }).catch(() => toast("Couldn't cancel. Contact us instead."));
+  };
+}
+function renderMyRepair(r){
+  window.__myRepair = r || null; if(currentPage === "track") renderMyCodes();
+  const el = $("#myRepair");
+  if(!r){ el.innerHTML = ""; return; }
+  const rkey = r.number + r.status, rpress = lastRepairKey !== null && rkey !== lastRepairKey ? "press" : ""; lastRepairKey = rkey;
+  const ask = canDecide(r), price = quoteLabel(r), due = repairDue(r), held = isHeld(r);
+  const line = ask ? "Your price is ready. Check it over, then approve or decline."
+    : due ? (held ? `It's fixed. We're holding it until the balance of <b style="color:var(--ink)">${money(due.amount)}</b> is paid.` : `Approved. Pay the down payment of <b style="color:var(--ink)">${money(due.amount)}</b> (${due.what}) so we can start.`)
+    : price ? `Price: <b style="color:var(--ink)">${esc(price)}</b>` : "We'll post a price here after we look at it.";
+  el.innerHTML = `<div class="banner ${ask ? "banner-ask" : due ? "banner-due" : ""}">${slot(repairStamp(r, rpress), "Repair", "sm")}
+    <span class="grow">Repair <b class="tnum">${esc(r.number)}</b> · ${esc(r.model)}, ${esc(r.issue)}<br><span class="note">${line}</span></span>
+    ${due ? `<button class="btn btn-bone btn-sm" type="button" id="repairPay">Pay ${money(due.amount)}</button>` : ""}
+    ${ask ? quoteViewHTML(r) + decideHTML(r) : ""}</div>`;
+  wireDecide(el);
+  const rp = $("#repairPay"); if(rp) rp.onclick = () => { location.hash = "#track"; setTimeout(() => { lookupTrack(r.number); trackWantsPay = true; }, 60); };
+  if(currentPage === "track" && trackShown && trackShown === r.number) refreshTrackDecide();
+}
+function applySettings(s){
+  if(s){
+    settings = { ...DEFAULTS, ...s, amazon:{ ...DEFAULTS.amazon, ...(s.amazon||{}) }, addonPrices:{ ...DEFAULTS.addonPrices, ...(s.addonPrices||{}) }, stock:{ ...(s.stock||{}) }, promos: Array.isArray(s.promos) ? s.promos : [], pay:{ ...DEFAULTS.pay, ...(s.pay||{}) }, repairPrices:{ ...(s.repairPrices||{}) }, tools:{ ...(s.tools||{}) } };
+    if(!Array.isArray(settings.slots) || !settings.slots.length) settings.slots = DEFAULTS.slots.slice();
+  }
+  renderLineup(); renderMenu(); if(view==="cart") renderCart();
+  $("#quickPrice").textContent = money(price(currentModel)); syncQuick();
+  $("#tileFrom").textContent = `HP, Dell, and Lenovo from ${money(Math.min(...MODELS.map(m => price(m.id))))}. Reset and tested.`;
+  $("#footContact").textContent = settings.contact || ""; $("#footContactRow").hidden = !settings.contact;
+  document.querySelectorAll(".pol-contact").forEach(e => e.textContent = settings.contact || payHandle("paypal") || "the contact on your confirmation");
+  $("#factDays").textContent = "~" + (Number(settings.leadMax)||7) + " days";
+  const h = handles();
+  $("#payAheadCopy").textContent = "Debit or credit card, Cash App, or PayPal. Card checkout runs through PayPal, so your card number never touches this site.";
+  if(isOwner){ fillSettingsForm(); renderToolsPanel(); if(lastRepairsSnap) renderRepairs(lastRepairsSnap); }
+}
+
+/* ================= owner ================= */
+document.querySelectorAll("[data-otab]").forEach(b => b.onclick = () => {
+  document.querySelectorAll("[data-otab]").forEach(x => x.setAttribute("aria-pressed", String(x===b)));
+  document.querySelectorAll("[data-opanel]").forEach(p => p.hidden = p.dataset.opanel !== b.dataset.otab);
+});
+const slug = s => s.toLowerCase().replace(/[^a-z0-9]+/g,"-");
+function fillSettingsForm(){
+  $("#s-discount").value = Number(settings.discount)||0;
+  $("#priceFields").innerHTML = MODELS.map(m => `<div class="field"><label for="sp-${m.id}">${esc(m.short)}: Amazon price</label><input id="sp-${m.id}" type="number" step="0.01" min="0" value="${Number(settings.amazon[m.id]).toFixed(2)}"><span class="note">Students pay ${money(price(m.id))} · <a href="${m.url}" target="_blank" rel="noopener">Amazon listing ↗</a></span></div>`).join("");
+  $("#stockFields").innerHTML = MODELS.map(m => `<div class="field"><label for="st-${m.id}">${esc(m.short)}</label><input id="st-${m.id}" type="number" min="0" step="1" value="${stockOf(m.id) ?? ""}" placeholder="Not shown"></div>`).join("");
+  $("#addonFields").innerHTML = ADDONS.map(a => `<div class="field"><label for="sa-${a.id}">${esc(a.name)}</label><input id="sa-${a.id}" type="number" step="0.01" min="0" value="${addonPrice(a.id).toFixed(2)}">${a.id==="case" ? `<span class="note">HP: <a href="${MODELS[0].case.url}" target="_blank" rel="noopener">listing ↗</a> · Dell: <a href="${MODELS[1].case.url}" target="_blank" rel="noopener">listing ↗</a></span>` : ""}</div>`).join("");
+  $("#s-kit").value = Number(settings.kitSave)||0;
+  $("#s-promos").value = (settings.promos||[]).map(p => `${p.code} | ${p.type==="pct" ? p.amount + "%" : "$" + p.amount}`).join("\n");
+  $("#repairPriceFields").innerHTML = Object.entries(DEVICES).map(([k,d]) => `<details ${k==="phone"?"open":""}><summary>${esc(d.name)}</summary><div class="sgrid" style="margin-top:10px">${d.issues.filter(x=>x!=="Other").map(iss => `<div class="field"><label for="rp-${k}-${slug(iss)}">${esc(iss)}</label><input id="rp-${k}-${slug(iss)}" data-rp="${esc(k+":"+iss)}" value="${esc(settings.repairPrices[k+":"+iss]||"")}" placeholder="Free quote"></div>`).join("")}</div></details>`).join("");
+  $("#s-cashapp").value = payHandle("cashapp"); $("#s-paypal").value = payHandle("paypal");
+  $("#s-slots").value = settings.slots.join("\n"); $("#s-contact").value = settings.contact || ""; $("#s-site").value = settings.siteUrl || "";
+  $("#s-min").value = settings.leadMin; $("#s-max").value = settings.leadMax;
+}
+$("#settingsForm").addEventListener("submit", async e => {
+  e.preventDefault();
+  const amazon = {}, addonPrices = {}, stock = {}, repairPrices = {};
+  MODELS.forEach(m => amazon[m.id] = Math.max(0, parseFloat($("#sp-"+m.id).value) || 0));
+  MODELS.forEach(m => { const v = $("#st-"+m.id).value.trim(); stock[m.id] = v === "" ? "" : Math.max(0, parseInt(v) || 0); });
+  ADDONS.forEach(a => addonPrices[a.id] = Math.max(0, parseFloat($("#sa-"+a.id).value) || 0));
+  const promos = $("#s-promos").value.split("\n").map(l => { const [c, v] = l.split("|").map(x => (x||"").trim()); if(!c || !v) return null; const pct = v.endsWith("%"); const amount = parseFloat(v.replace(/[$%]/g,"")); return isFinite(amount) && amount > 0 ? { code:c.toUpperCase(), type: pct ? "pct" : "flat", amount } : null; }).filter(Boolean);
+  document.querySelectorAll("[data-rp]").forEach(i => { if(i.value.trim()) repairPrices[i.dataset.rp] = i.value.trim(); });
+  const lo = Math.max(0, parseInt($("#s-min").value) || 0), hi = Math.max(lo+1, parseInt($("#s-max").value) || 7);
+  const next = { amazon, addonPrices, stock, promos, discount: Math.max(0, parseFloat($("#s-discount").value) || 0), kitSave: Math.max(0, parseFloat($("#s-kit").value) || 0), repairPrices, pay:{ cashapp:$("#s-cashapp").value.trim(), paypal:$("#s-paypal").value.trim() },
+    slots: $("#s-slots").value.split("\n").map(s=>s.trim()).filter(Boolean), contact: $("#s-contact").value.trim(), siteUrl: $("#s-site").value.trim() || DEFAULTS.siteUrl, tools: settings.tools || {}, leadMin:lo, leadMax:hi };
+  try { await db.doc("settings").set(next); toast("Settings saved"); } catch(err){ toast("Couldn't save settings"); }
+});
+const sortNew = snap => snap.docs.map(d => ({ id:d.id, ...d.data() })).sort((a,b)=>String(b.placedAt).localeCompare(String(a.placedAt)));
+function renderKpis(){
+  const el = $("#kpis"); if(!el) return;
+  const orders = lastOrdersSnap ? sortNew(lastOrdersSnap) : [], repairs = lastRepairsSnap ? sortNew(lastRepairsSnap) : [];
+  const open = orders.filter(o => !["delivered","cancelled"].includes(o.status));
+  const unpaid = open.filter(o => !o.paid).reduce((s, o) => s + (Number(o.total)||0), 0);
+  const today = ymd(new Date()), dueToday = open.filter(o => o.date === today).length;
+  const needPrice = repairs.filter(r => r.status === "received").length, ready = repairs.filter(r => r.status === "ready").length;
+  const low = (typeof stockRows !== "undefined" ? stockRows : []).filter(r => (Number(r.qty)||0) <= (Number(r.low)||0)).length;
+  const cell = (label, value, note, tone) => `<div class="kpi ${tone || ""}"><span class="meta">${label}</span><b class="tnum">${value}</b><small>${note}</small></div>`;
+  el.innerHTML = cell("Open orders", open.length, `${dueToday} due today`, dueToday ? "warn" : "")
+    + cell("Unpaid", money(unpaid), (n => `${n} order${n === 1 ? "" : "s"}`)(open.filter(o => !o.paid).length), unpaid ? "warn" : "")
+    + cell("Need a price", needPrice, needPrice === 1 ? "repair request" : "repair requests", needPrice ? "warn" : "")
+    + cell("On the bench", repairs.filter(r => r.status === "repairing").length, (n => `${n} at 5+ days`)(repairs.filter(r => !["returned","declined"].includes(r.status) && daysIn(r) >= 5).length), "")
+    + cell("Ready to return", ready, (n => `${n} held for payment`)(repairs.filter(r => isHeld(r)).length), ready ? "good" : "")
+    + cell("Low stock", low, "items", low ? "warn" : "");
+}
+function labelRows(tbody){
+  const heads = [...tbody.closest("table").querySelectorAll("thead th")].map(th => th.textContent.trim());
+  tbody.querySelectorAll("tr:not(.kit-row)").forEach(tr => [...tr.children].forEach((td, i) => { if(!td.classList.contains("empty") && td.tagName === "TD") td.setAttribute("data-label", heads[i] || ""); }));
+}
+const matches = (q, ...vals) => !q || vals.join(" ").toLowerCase().includes(q);
+["of-q","of-status","of-unpaid"].forEach(id => $("#" + id).addEventListener("input", () => lastOrdersSnap && renderOrders(lastOrdersSnap)));
+["rf-q","rf-status"].forEach(id => $("#" + id).addEventListener("input", () => lastRepairsSnap && renderRepairs(lastRepairsSnap)));
+function renderOrders(snap){
+  lastOrdersSnap = snap; setTimeout(renderKpis, 0);
+  const rows = sortNew(snap);
+  $("#ownerNote").textContent = `${rows.length} order${rows.length===1?"":"s"} so far. Orders and repair requests show up here as they come in.`;
+  if(!rows.length){ $("#ordersBody").innerHTML = `<tr><td colspan="8" class="empty">No orders yet. When a student checks out, it shows up here.</td></tr>`; return; }
+  const oq = $("#of-q").value.trim().toLowerCase(), ost = $("#of-status").value, unpaid = $("#of-unpaid").checked;
+  const view = rows.filter(o => matches(oq, o.name, o.number, o.contact, o.grade) && (!ost || o.status === ost) && (!unpaid || !o.paid));
+  $("#of-count").textContent = view.length === rows.length ? `${rows.length} total` : `Showing ${view.length} of ${rows.length}`;
+  $("#ordersBody").innerHTML = !view.length ? `<tr><td colspan="8" class="empty">No orders match those filters.</td></tr>` : view.map(o => { const id = esc(o.id); return `<tr class="st-${esc(o.status)}">
+    <td class="tnum">${o.placedAt?fmtDate(new Date(o.placedAt)):""}<div class="sub">${esc(o.number)}</div></td>
+    <td>${esc(o.name)}<div class="sub">${esc(o.grade)} · ${esc(o.contact)}</div></td>
+    <td>${(o.items||[]).map(i=>esc(i.model) + itemAddons(i).map(a=>`<div class="sub">+ ${esc(a)}</div>`).join("")).join("")}<div class="sub tnum">${money(o.total)}${o.promo ? ` · ${esc(o.promo)}` : ""}</div></td>
+    <td>${esc(METHODS[o.method]?.name || "")}<div class="sub">${esc(o.method==="mail"?o.addr:o.method==="locker"?o.locker:"")}</div>${o.notes?`<div class="sub">“${esc(o.notes)}”</div>`:""}</td>
+    <td><div class="when"><input type="date" id="od-${id}" data-odate="${id}" value="${esc(o.date)}" aria-label="Delivery date">${o.slot ? `<select id="os-${id}" data-oslot="${id}" aria-label="Time">${(settings.slots.includes(o.slot)?settings.slots:[o.slot,...settings.slots]).map(s=>`<option ${s===o.slot?"selected":""}>${esc(s)}</option>`).join("")}</select>` : ""}</div></td>
+    <td><div class="sub">${esc(PAYS[o.pay]?.name || (o.pay === "card" ? "Card" : ""))}</div>${Object.values(allPayments[o.id] || {}).filter(p => p.order === o.number).map(p => `<div class="sub c-good">PayPal ${esc(p.status)} ${money(p.amount)}<br>${esc(p.ref)}</div>`).join("")}<select id="op-${id}" data-opaid="${id}" aria-label="Payment status"><option value="no" ${!o.paid?"selected":""}>Unpaid</option><option value="yes" ${o.paid?"selected":""}>Paid</option></select></td>
+    <td><div class="stat">${orderStamp(o, "sm")}<select id="ost-${id}" data-ostatus="${id}" aria-label="Status">${Object.entries(ORDER_STATUS).map(([k,[l]])=>`<option value="${k}" ${o.status===k?"selected":""}>${l}</option>`).join("")}</select></div></td>
+    <td class="acts-cell"><div class="acts"><button class="del" type="button" data-omsg="${id}">Message</button><button class="del" type="button" data-odel="${id}" aria-label="Delete order ${esc(o.number)}">Delete</button></div></td>
+  </tr>`; }).join("");
+  labelRows($("#ordersBody"));
+  const byId = Object.fromEntries(rows.map(o => [o.id, o]));
+  const upd = async (id, patch, msg) => { try { await db.doc("orders/"+id).update(patch); toast(msg); const o = byId[id]; if(o && o.tracked) syncTrack(o.number, patch); } catch(e){ toast("Couldn't save that change"); } };
+  document.querySelectorAll("[data-omsg]").forEach(b => b.onclick = () => openMsg("order", byId[b.dataset.omsg]));
+  document.querySelectorAll("[data-odate]").forEach(i => i.onchange = () => i.value && upd(i.dataset.odate, { date:i.value, rescheduled:true }, "Date moved to " + fmtDate(parseYmd(i.value))));
+  document.querySelectorAll("[data-oslot]").forEach(s => s.onchange = () => upd(s.dataset.oslot, { slot:s.value, rescheduled:true }, "Time updated"));
+  document.querySelectorAll("[data-opaid]").forEach(s => s.onchange = () => upd(s.dataset.opaid, { paid:s.value==="yes" }, s.value==="yes" ? "Marked paid" : "Marked unpaid"));
+  document.querySelectorAll("[data-ostatus]").forEach(s => s.onchange = () => upd(s.dataset.ostatus, { status:s.value }, "Status updated"));
+  armDelete("[data-odel]", async b => { const o = byId[b.dataset.odel]; await db.doc("orders/" + b.dataset.odel).delete(); if(o && o.tracked) db.doc("track/" + o.number).delete().catch(() => {}); }, "Order deleted");
+}
+/* ---------- Fix kit: references and tools for whoever does the repair ---------- */
+const TOOLS = [
+  { id:"phillips", name:"Phillips #000 / #00 drivers" },
+  { id:"pentalobe", name:"Pentalobe P2 (iPhone)" },
+  { id:"triwing", name:"Tri-point Y000 (iPhone)" },
+  { id:"torx", name:"Torx T3 to T5" },
+  { id:"spudger", name:"Spudger and plastic picks" },
+  { id:"suction", name:"Suction cup or screen lifter" },
+  { id:"heat", name:"Heat gun or iOpener" },
+  { id:"tweezers", name:"ESD-safe tweezers" },
+  { id:"esd", name:"Anti-static mat and wrist strap" },
+  { id:"magmat", name:"Magnetic screw mat" },
+  { id:"ipa", name:"99% isopropyl alcohol and brush" },
+  { id:"adhesive", name:"Replacement adhesive strips" },
+  { id:"usbmeter", name:"USB-C power meter" },
+  { id:"multimeter", name:"Multimeter" },
+  { id:"solder", name:"Soldering iron and flux" },
+  { id:"ultrasonic", name:"Ultrasonic cleaner" },
+  { id:"usbdrive", name:"USB recovery drive" }
+];
+const TOOL_NEEDS = {
+  phone:{ "Cracked screen":["heat","suction","spudger","phillips","tweezers","adhesive","magmat"], "Battery":["heat","spudger","phillips","tweezers","adhesive","ipa"],
+    "Charging port":["spudger","phillips","tweezers","usbmeter","ipa"], "Back glass":["heat","suction","spudger","adhesive","ipa"], "Camera":["spudger","phillips","tweezers"],
+    "Speaker or mic":["spudger","phillips","tweezers","ipa"], "Water damage":["phillips","spudger","esd","ipa","ultrasonic","multimeter"], "Won't turn on":["usbmeter","multimeter","phillips","spudger","esd"], "Other":["phillips","spudger"] },
+  tablet:{ "Cracked screen":["heat","suction","spudger","tweezers","adhesive"], "Battery":["heat","spudger","tweezers","adhesive","ipa"], "Charging port":["heat","spudger","tweezers","solder","usbmeter"],
+    "Won't turn on":["usbmeter","multimeter","esd"], "Software":["usbdrive"], "Other":["spudger"] },
+  laptop:{ "Screen":["phillips","spudger","magmat","esd"], "Keyboard or trackpad":["phillips","spudger","magmat","esd"], "Battery":["phillips","spudger","esd"], "Won't charge":["usbmeter","multimeter","phillips"],
+    "Hinge":["phillips","spudger","magmat"], "Won't turn on":["usbmeter","multimeter","phillips","esd"], "Software or reset":["usbdrive"], "Other":["phillips","spudger"] }
+};
+function toolsFor(r){
+  const base = (TOOL_NEEDS[r.device] || {})[r.issue] || [];
+  const iphone = r.device === "phone" && /iphone/i.test((r.brand || "") + " " + (r.model || ""));
+  return [...new Set([...base, ...(iphone && r.issue !== "Other" ? ["pentalobe","triwing"] : [])])];
+}
+const MANUALS = [
+  { test:/3100/i, t:"Dell 3100 2-in-1 service manual", u:"https://www.dell.com/support/manuals/en-us/chromebook-11-3100-2-in-1-laptop/chrome_3100_2-in-1_sm/working-on-your-computer" },
+  { test:/3100/i, t:"iFixit: Dell Chromebook 3100 2-in-1", u:"https://www.ifixit.com/Device/Dell_Chromebook_3100_2-in-1" },
+  { test:/11\s*g9|g9\s*ee/i, t:"HP 11 G9 EE maintenance and service guide", u:"https://www.manualowl.com/m/Hewlett-Packard/Chromebook-11-G9-Education-Edition/Manual/643094" },
+  { test:/500w/i, t:"Lenovo 100w/300w/500w Gen 3 hardware maintenance manual", u:"https://www.ifixit.com/Document/GUIayBufMOkgIYB3/lenovo_100w_300w_500w_gen_3_hmm.pdf" },
+  { test:/iphone/i, t:"Apple iPhone repair manuals", u:"https://support.apple.com/120623" }
+];
+function refsFor(r){
+  const model = (r.brand && r.brand !== "Other" && !String(r.model).toLowerCase().includes(r.brand.toLowerCase().split(" ")[0]) ? r.brand + " " : "") + (r.model || "");
+  const g = q => "https://www.google.com/search?q=" + encodeURIComponent(q);
+  const hay = model + " " + (r.brand || "");
+  const manuals = MANUALS.filter(m => m.test.test(hay)).map(m => ({ k:"Manual", t:m.t, u:m.u }));
+  return [
+    { k:"Guides", t:"iFixit step-by-step guides", u:"https://www.ifixit.com/Search?query=" + encodeURIComponent(model + " " + r.issue) },
+    { k:"Video", t:"YouTube repair videos", u:"https://www.youtube.com/results?search_query=" + encodeURIComponent(model + " " + r.issue + " repair") },
+    ...(manuals.length ? manuals : [{ k:"Manual", t:"Service manual search", u:g(model + " service manual pdf") }]),
+    { k:"Prints", t:"Schematic and boardview search", u:g(model + " schematic boardview pdf") },
+    { k:"Parts", t:"iFixit parts and fix kits", u:"https://www.ifixit.com/Search?query=" + encodeURIComponent(model + " " + (PART[r.issue] || r.issue)) },
+    { k:"Parts", t:"Amazon parts (when iFixit doesn't stock it)", u:"https://www.amazon.com/s?k=" + encodeURIComponent(model + " " + (PART[r.issue] || r.issue) + " replacement") }
+  ];
+}
+const PART = { "Cracked screen":"screen", "Screen":"screen", "Battery":"battery", "Charging port":"charging port", "Won't charge":"charging port", "Back glass":"back glass", "Camera":"camera", "Speaker or mic":"speaker", "Keyboard or trackpad":"keyboard", "Hinge":"hinges" };
+const KIT_INCLUDES = ["phillips","pentalobe","triwing","torx","spudger","suction","tweezers"];
+const findLinks = name => `<a href="https://www.ifixit.com/Search?query=${encodeURIComponent(name)}" target="_blank" rel="noopener noreferrer">iFixit ↗</a> <a href="https://www.amazon.com/s?k=${encodeURIComponent(name)}" target="_blank" rel="noopener noreferrer">Amazon ↗</a>`;
+function kitHTML(r){
+  const need = toolsFor(r), have = settings.tools || {};
+  const missing = need.filter(t => !have[t]);
+  const part = PART[r.issue];
+  const model = (r.brand && r.brand !== "Other" && !String(r.model).toLowerCase().includes(r.brand.toLowerCase().split(" ")[0]) ? r.brand + " " : "") + (r.model || "");
+  const kitCovers = missing.filter(t => KIT_INCLUDES.includes(t));
+  const firstTime = part && missing.length ? `<div class="kit-tip"><b>First time doing this one?</b> Buy the ${esc(part)} as a fix kit. It comes with the part plus the opening tools and drivers${kitCovers.length ? `, which covers ${kitCovers.length} of the ${missing.length} tools you're missing` : ""}.
+      <span class="row" style="gap:8px;margin-top:8px"><a class="btn btn-bone btn-sm" href="https://www.ifixit.com/Search?query=${encodeURIComponent(model + " " + part + " fix kit")}" target="_blank" rel="noopener noreferrer">${esc(part[0].toUpperCase() + part.slice(1))} fix kit on iFixit ↗</a><a class="btn btn-ghost btn-sm" href="https://www.amazon.com/s?k=${encodeURIComponent(model + " " + part + " replacement kit with tools")}" target="_blank" rel="noopener noreferrer">With tools on Amazon ↗</a>${kitCovers.length ? `<button class="btn btn-ghost btn-sm" type="button" data-gotkit="${esc(kitCovers.join(","))}">I bought the kit</button>` : ""}</span></div>` : "";
+  return `<div class="kit">
+    <div><p class="meta">References <span class="slash">//</span> ${esc(r.model)}, ${esc(r.issue)}</p>
+      <div class="kit-links">${refsFor(r).map(l => `<a href="${esc(l.u)}" target="_blank" rel="noopener noreferrer"><span class="meta">${esc(l.k)}</span>${esc(l.t)} ↗</a>`).join("")}</div></div>
+    <div><p class="meta">Tools for this job ${need.length ? `<span class="slash">//</span> ${need.length - missing.length} of ${need.length} on hand` : ""}</p>
+      ${need.length ? `<ul class="kit-tools">${need.map(t => { const tool = TOOLS.find(x => x.id === t); const ok = !!have[t]; return `<li class="${ok ? "ok" : "miss"}">${ok ? "✓" : "✗"} ${esc(tool ? tool.name : t)}${ok ? "" : ` <span class="find">${findLinks(tool ? tool.name : t)}</span>`}</li>`; }).join("")}</ul>` : `<p class="note">No special tools.</p>`}
+      ${firstTime}
+      ${missing.length ? `<p class="note c-warn">Missing ${missing.length}. Get them before you quote a date, or update your tools in the Tools tab.</p>` : need.length ? `<p class="note c-good">You have everything for this one.</p>` : ""}</div>
+  </div>`;
+}
+const openKits = new Set(), openQuotes = new Set(), quoteDrafts = {};
+/* ---- back desk: intake checklist, notes log, age, work board ---- */
+const openNotes = new Set();
+const INTAKE = [["powers","Powers on"],["cracked","Screen cracked"],["water","Signs of liquid"],["unlock","Unlock code or Face ID given"],["charger","Charger or case came with it"],["backup","Student says it's backed up"]];
+const asLog = v => (Array.isArray(v) ? v : v && typeof v === "object" ? Object.keys(v).sort((a, b) => a - b).map(k => v[k]) : []).filter(x => x && x.text);
+const daysIn = r => r.placedAt ? Math.max(0, Math.floor((Date.now() - new Date(r.placedAt).getTime()) / 864e5)) : 0;
+function ageTag(r){
+  if(["returned","declined"].includes(r.status)) return "";
+  const d = daysIn(r);
+  return `<div class="age ${d >= 7 ? "late" : d >= 5 ? "warn" : ""}">${d === 0 ? "Today" : d + (d === 1 ? " day" : " days")} in</div>`;
+}
+function notesHTML(r){
+  const id = esc(r.id), it = r.intake || {}, log = asLog(r.log).slice().reverse();
+  return `<div class="notes"><div class="nt-col"><p class="meta">Intake check</p>
+      <div class="intake">${INTAKE.map(([k, l]) => `<label class="check"><input type="checkbox" data-intake="${id}" data-k="${k}" ${it[k] ? "checked" : ""}> ${l}</label>`).join("")}</div>
+      <p class="sub">Tick what you see when it comes in. Only staff can see this.</p></div>
+    <div class="nt-col"><p class="meta">Notes</p>
+      <form class="nt-add" data-noteform="${id}"><input maxlength="300" placeholder="e.g. Ordered screen from iFixit, $54.99, arrives Thu" aria-label="New note"><button class="btn btn-bone btn-sm" type="submit">Add</button></form>
+      <ol class="nt-log">${log.length ? log.map(n => `<li><span class="tnum">${esc(fmtStamp(n.at))}</span><p>${esc(n.text)}</p></li>`).join("") : `<li class="empty-n">No notes yet.</li>`}</ol></div></div>`;
+}
+/* Work board: every open repair in the lane for what has to happen next, with that one action. */
+const LANES = [
+  ["price", "Needs a price"], ["wait", "Waiting on student"], ["down", "Down payment due"],
+  ["start", "Ready to start"], ["bench", "On the bench"], ["back", "Hold or hand back"]
+];
+function laneOf(r){
+  const due = repairDue(r);
+  if(r.status === "received") return ["price", "Build quote", "quote"];
+  if(r.status === "quoted") return ["wait", "Message", "msg"];
+  if(r.status === "approved") return due ? ["down", "Mark $" + due.amount.toFixed(2).replace(/\.00$/, "") + " paid", "pay-deposit"] : ["start", "Start repair", "to-repairing"];
+  if(r.status === "repairing") return ["bench", "Mark fixed", "to-ready"];
+  if(r.status === "ready") return due ? ["back", "Mark balance paid", "pay-balance"] : ["back", "Mark returned", "to-returned"];
+  return null;
+}
+function renderBoard(rows){
+  const el = $("#rboard"); if(!el) return;
+  const open = rows.map(r => [r, laneOf(r)]).filter(([, l]) => l);
+  $("#boardSum").textContent = open.length ? `${open.length} open · ${open.filter(([r]) => daysIn(r) >= 5).length} at 5+ days` : "Nothing open";
+  el.innerHTML = LANES.map(([k, label]) => {
+    const cards = open.filter(([, l]) => l[0] === k).sort((a, b) => daysIn(b[0]) - daysIn(a[0]));
+    return `<div class="lane ln-${k}"><div class="lane-h"><b>${label}</b><span class="tnum">${cards.length}</span></div>
+      ${cards.length ? cards.map(([r, l]) => `<div class="bcard ${daysIn(r) >= 7 ? "late" : daysIn(r) >= 5 ? "warn" : ""}">
+        <div class="bc-top"><span class="tnum">${esc(r.number)}</span>${ageTag(r)}</div>
+        <b>${esc(r.model)}</b><span class="bc-issue">${esc(r.issue)}${k === "back" && repairDue(r) ? " · held" : ""}</span>
+        <span class="bc-who">${esc(r.name)} · ${r.drop === "mail" ? "Mail" : r.drop === "locker" ? "Locker " + esc(r.locker || "") : "Commons"}</span>
+        <button class="btn btn-sm ${k === "back" || k === "bench" ? "btn-bone" : "btn-ghost"}" type="button" data-bact="${l[2]}" data-bid="${esc(r.id)}">${l[1]}</button></div>`).join("") : `<p class="lane-empty">—</p>`}
+    </div>`;
+  }).join("");
+}
+function quoteCell(r){
+  const ls = asLines(r.lines), price = quoteLabel(r), n = k => ls.filter(l => l.kind === k).length;
+  return `<div class="qcell">${price ? `<b class="tnum">${esc(price)}</b><span class="sub">${ls.length ? `${n("part")} item${n("part") === 1 ? "" : "s"} · ${n("fee")} fee${n("fee") === 1 ? "" : "s"}` : "Older price"}</span>` : `<span class="sub">No price yet</span>`}
+    ${ls.length ? (() => { const m = repairMoney(r), id = esc(r.id);
+      const row = (label, amt, paid, stage) => `<span class="qpay"><span>${label} <b class="tnum">${money(amt)}</b></span>${amt === 0 ? `<span class="sub">None</span>` : paid ? `<span class="qpaid">Paid<button type="button" class="qundo" data-runpay="${id}" data-stage="${stage}" aria-label="Undo ${label.toLowerCase()} paid">×</button></span>` : `<button type="button" class="qmark" data-rpay="${id}" data-stage="${stage}">Mark paid</button>`}</span>`;
+      return `<span class="qpays">${row("Down", m.fees, r.depositPaid, "deposit")}${row("Balance", m.items, r.balancePaid, "balance")}</span>${isHeld(r) ? `<span class="sub c-warn">Holding device until paid</span>` : ""}`; })() : ""}
+    <button class="qopen" type="button" data-qopen="${esc(r.id)}" aria-expanded="${openQuotes.has(r.id)}">${price ? "Edit quote" : "<span aria-hidden=\"true\">+</span> Build quote"}</button></div>`;
+}
+let lastRepairsSnap = null;
+function renderToolsPanel(){
+  const have = settings.tools || {};
+  $("#toolList").innerHTML = TOOLS.map(t => `<label class="tool"><input type="checkbox" id="tool-${t.id}" value="${t.id}" ${have[t.id] ? "checked" : ""}><span>${esc(t.name)}</span></label>`).join("");
+  $("#toolCount").textContent = `${TOOLS.filter(t => have[t.id]).length} of ${TOOLS.length} on hand`;
+}
+$("#toolsForm").addEventListener("submit", async e => {
+  e.preventDefault();
+  const tools = {}; document.querySelectorAll("#toolList input:checked").forEach(i => { tools[i.value] = true; });
+  try { await db.doc("settings").set({ ...settings, tools }); toast("Tools saved"); } catch(err){ toast("Couldn't save tools"); }
+});
+function renderRepairs(snap){
+  lastRepairsSnap = snap; setTimeout(renderKpis, 0);
+  const rows = sortNew(snap);
+  renderBoard(rows);
+  if(!rows.length){ $("#repairsBody").innerHTML = `<tr><td colspan="8" class="empty">No repair requests yet.</td></tr>`; return; }
+  const rq = $("#rf-q").value.trim().toLowerCase(), rst = $("#rf-status").value;
+  const view = rows.filter(r => matches(rq, r.name, r.number, r.contact, r.model, r.issue, r.brand) && (!rst || r.status === rst));
+  $("#rf-count").textContent = view.length === rows.length ? `${rows.length} total` : `Showing ${view.length} of ${rows.length}`;
+  $("#repairsBody").innerHTML = !view.length ? `<tr><td colspan="8" class="empty">No repairs match those filters.</td></tr>` : view.map(r => { const id = esc(r.id); return `<tr class="st-${esc(r.status)}">
+    <td class="tnum">${r.placedAt?fmtDate(new Date(r.placedAt)):""}<div class="sub">${esc(r.number)}</div>${ageTag(r)}</td>
+    <td>${esc(r.name)}<div class="sub">${esc(r.contact)}</div></td>
+    <td>${esc(DEVICES[r.device]?.one || "")}: ${esc(r.model)}${r.brand ? `<div class="sub">${esc(r.brand)}</div>` : ""}<div class="sub">${esc(r.issue)}: ${esc(r.details)}</div>${r.ours?`<div class="sub c-good">Bought from Paradosis</div>`:""}</td>
+    <td>${r.drop==="mail"?"Mailing it in":r.drop==="locker"?"Locker "+esc(r.locker):"Commons, "+esc(r.slot)}</td>
+    <td>${quoteCell(r)}</td>
+    <td>${r.decision==="approved"?stamp("Approved","good","sm"):r.decision==="declined"?stamp("Declined","bad","sm"):`<span class="sub">Waiting</span>`}</td>
+    <td><div class="stat">${repairStamp(r, "sm")}<select id="rst-${id}" data-rstatus="${id}" aria-label="Repair status">${Object.entries(REPAIR_STATUS).map(([k,[l]])=>`<option value="${k}" ${r.status===k?"selected":""}>${l}</option>`).join("")}</select></div></td>
+    <td class="acts-cell"><div class="acts"><button class="del kit-btn" type="button" data-notes="${id}" aria-expanded="${openNotes.has(r.id)}">Notes${asLog(r.log).length ? ` <span class="tnum">${asLog(r.log).length}</span>` : ""}</button><button class="del kit-btn" type="button" data-kit="${id}" aria-expanded="${openKits.has(r.id)}">Fix kit</button><button class="del" type="button" data-rmsg="${id}">Message</button><button class="del" type="button" data-rdel="${id}" aria-label="Delete repair ${esc(r.number)}">Delete</button></div></td>
+  </tr><tr class="kit-row quote-row" ${openQuotes.has(r.id) ? "" : "hidden"} id="qrow-${id}"><td colspan="8"><div class="qed" id="qed-${id}"></div></td></tr><tr class="kit-row" ${openNotes.has(r.id) ? "" : "hidden"} id="notes-${id}"><td colspan="8">${notesHTML(r)}</td></tr><tr class="kit-row" ${openKits.has(r.id) ? "" : "hidden"} id="kit-${id}"><td colspan="8">${kitHTML(r)}</td></tr>`; }).join("");
+  labelRows($("#repairsBody"));
+  document.querySelectorAll("[data-gotkit]").forEach(b => b.onclick = async () => {
+    const add = {}; b.dataset.gotkit.split(",").forEach(t => { add[t] = true; });
+    try { await db.doc("settings").set({ ...settings, tools:{ ...(settings.tools || {}), ...add } }); toast("Kit tools marked as on hand"); } catch(e){ toast("Couldn't save. Try again."); }
+  });
+  document.querySelectorAll("[data-kit]").forEach(b => b.onclick = () => { const id = b.dataset.kit, row = document.getElementById("kit-" + id); const open = row.hidden; row.hidden = !open; b.setAttribute("aria-expanded", String(open)); open ? openKits.add(id) : openKits.delete(id); });
+  const byId = Object.fromEntries(rows.map(r => [r.id, r]));
+  const upd = async (id, patch, msg) => { try { await db.doc("repairs/"+id).update(patch); toast(msg); const r = byId[id]; if(r && r.tracked) syncTrack(r.number, patch); } catch(e){ toast("Couldn't save that change"); } };
+  document.querySelectorAll("[data-rmsg]").forEach(b => b.onclick = () => openMsg("repair", byId[b.dataset.rmsg]));
+  document.querySelectorAll("[data-notes]").forEach(b => b.onclick = () => { const id = b.dataset.notes, row = document.getElementById("notes-" + id); const open = row.hidden; row.hidden = !open; b.setAttribute("aria-expanded", String(open)); open ? openNotes.add(id) : openNotes.delete(id); });
+  document.querySelectorAll("[data-intake]").forEach(c => c.onchange = () => { const r = byId[c.dataset.intake]; upd(c.dataset.intake, { intake:{ ...(r.intake || {}), [c.dataset.k]:c.checked } }, "Intake saved"); });
+  document.querySelectorAll("[data-noteform]").forEach(f => f.onsubmit = e => {
+    e.preventDefault(); const inp = f.querySelector("input"), text = inp.value.trim(); if(!text) return;
+    const r = byId[f.dataset.noteform]; const log = asLog(r.log).concat([{ at:nowIso(), text:text.slice(0, 300) }]).slice(-50);
+    upd(f.dataset.noteform, { log }, "Note added");
+  });
+  document.querySelectorAll("[data-bact]").forEach(b => b.onclick = () => {
+    const id = b.dataset.bid, r = byId[id], a = b.dataset.bact;
+    if(a === "quote"){ const q = document.querySelector(`[data-qopen="${CSS.escape(id)}"]`); if(q){ if(q.getAttribute("aria-expanded") !== "true") q.click(); document.getElementById("qrow-" + id)?.scrollIntoView({ behavior: reduceMotion ? "auto" : "smooth", block:"center" }); } return; }
+    if(a === "msg") return openMsg("repair", r);
+    if(a === "pay-deposit") return upd(id, { depositPaid:true }, "Down payment marked paid");
+    if(a === "pay-balance") return upd(id, { balancePaid:true }, "Balance marked paid");
+    const to = a.replace("to-", ""); upd(id, { status:to }, to === "repairing" ? "On the bench" : to === "ready" ? "Marked fixed" : "Marked returned");
+  });
+  const renderQuote = id => {
+    const box = document.getElementById("qed-" + id), r = byId[id]; if(!box || !r) return;
+    const sent = asLines(r.lines);
+    const ls = quoteDrafts[id] || (quoteDrafts[id] = sent.length ? sent.map(l => ({ ...l })) : [{ kind:"part", name:"", amount:"" }, { kind:"fee", name:"Base fee", amount:BASE_FEE }]);
+    const norm = a => JSON.stringify(a.map(l => [l.kind, String(l.name).trim(), Number(l.amount) || 0]));
+    const dirty = norm(ls) !== norm(sent);
+    const tot = k => linesTotal(ls.filter(l => !k || l.kind === k));
+    box.innerHTML = `<div class="qed-head"><div><p class="meta">Quote · ${esc(r.number)}</p><b>${esc(r.model)}, ${esc(r.issue)}</b></div>
+        <span class="qed-state">${!sent.length ? `<span class="sub">Not sent</span>` : dirty ? `<span class="sub c-warn">Unsent changes</span>` : r.decision === "approved" ? stamp("Approved", "good", "sm") : r.decision === "declined" ? stamp("Declined", "bad", "sm") : stamp("Sent", "info", "sm")}</span></div>
+      <ol class="qlines">${ls.map((l, i) => `<li class="qline k-${l.kind}">
+        <span class="qn tnum">${String(i + 1).padStart(2, "0")}</span>
+        <span class="qkind" role="group" aria-label="Line ${i + 1} type"><button type="button" data-qk="${i}" data-k="part" aria-pressed="${l.kind === "part"}">Item</button><button type="button" data-qk="${i}" data-k="fee" aria-pressed="${l.kind === "fee"}">Fee</button></span>
+        <input class="qname" data-qname="${i}" list="ql-${l.kind}" value="${esc(l.name)}" maxlength="80" placeholder="${l.kind === "part" ? "Which part? e.g. Screen assembly" : "Which fee? e.g. Base fee"}" aria-label="Line ${i + 1} ${KIND[l.kind].toLowerCase()}">
+        <span class="qamt"><span aria-hidden="true">$</span><input type="number" inputmode="decimal" step="0.01" min="0" max="5000" data-qamt="${i}" value="${l.amount === "" ? "" : esc(l.amount)}" placeholder="0.00" aria-label="Line ${i + 1} amount"></span>
+        <button type="button" class="qx" data-qx="${i}" aria-label="Remove line ${i + 1}">×</button></li>`).join("")}</ol>
+      <div class="qadds"><button type="button" class="qplus" data-qadd="part"><span aria-hidden="true">+</span>Part at cost</button><button type="button" class="qplus" data-qadd="base" ${ls.some(l => l.kind === "fee" && /base fee/i.test(l.name)) ? "disabled" : ""}><span aria-hidden="true">+</span>Base fee $${BASE_FEE}</button><button type="button" class="qplus" data-qadd="extra"><span aria-hidden="true">+</span>Major rebuild labor</button></div>
+      <p class="qhint">Parts go in at exactly what we paid. The base fee is $${BASE_FEE}; add rebuild labor only for a major rebuild.</p>
+      <div class="qfoot"><dl><div><dt>Items</dt><dd class="tnum" data-qt="part">${money(tot("part"))}</dd></div><div><dt>Fees</dt><dd class="tnum" data-qt="fee">${money(tot("fee"))}</dd></div><div class="qtot"><dt>Total</dt><dd class="tnum" data-qt="">${money(tot())}</dd></div></dl>
+        <div class="qbtns">${sent.length ? `<button class="btn btn-ghost btn-sm" type="button" data-qclear>Withdraw price</button>` : ""}<button class="btn btn-bone btn-sm" type="button" data-qsend ${dirty || !sent.length ? "" : "disabled"}>${sent.length ? "Send updated price" : "Send price to student"}</button></div></div>
+      <p class="note c-warn" data-qerr hidden></p>`;
+    const totals = () => box.querySelectorAll("[data-qt]").forEach(d => d.textContent = money(tot(d.dataset.qt)));
+    box.querySelectorAll("[data-qk]").forEach(b => b.onclick = () => { ls[+b.dataset.qk].kind = b.dataset.k; renderQuote(id); });
+    box.querySelectorAll("[data-qname]").forEach(i => i.oninput = () => { ls[+i.dataset.qname].name = i.value; box.querySelector("[data-qsend]").disabled = false; });
+    box.querySelectorAll("[data-qamt]").forEach(i => i.oninput = () => { ls[+i.dataset.qamt].amount = i.value === "" ? "" : Math.max(0, parseFloat(i.value) || 0); totals(); box.querySelector("[data-qsend]").disabled = false; });
+    box.querySelectorAll("[data-qx]").forEach(b => b.onclick = () => { ls.splice(+b.dataset.qx, 1); renderQuote(id); });
+    box.querySelectorAll("[data-qadd]").forEach(bt => bt.onclick = () => {
+      const k = bt.dataset.qadd;
+      if(k === "base") ls.push({ kind:"fee", name:"Base fee", amount:BASE_FEE });
+      else if(k === "extra") ls.push({ kind:"fee", name:"Major rebuild labor", amount:"" });
+      else ls.splice(ls.findIndex(l => l.kind === "fee") < 0 ? ls.length : ls.findIndex(l => l.kind === "fee"), 0, { kind:"part", name:"", amount:"" });
+      renderQuote(id);
+      const n = [...box.querySelectorAll("[data-qamt]")].find(x => x.value === ""); (n ? box.querySelector(`[data-qname="${n.dataset.qamt}"]`) : null)?.focus();
+    });
+    box.querySelector("[data-qsend]").onclick = async () => {
+      const err = box.querySelector("[data-qerr]"); err.hidden = true;
+      const keep = ls.filter(l => String(l.name).trim() || l.amount !== "");
+      const bad = keep.findIndex(l => !String(l.name).trim() || l.amount === "");
+      if(!keep.length || bad >= 0){ err.textContent = !keep.length ? "Add at least one line." : `Line ${ls.indexOf(keep[bad]) + 1} needs a name and an amount.`; err.hidden = false; return; }
+      const clean = keep.map(l => ({ kind:l.kind, name:String(l.name).trim().slice(0, 80), amount:Math.round(Math.min(5000, Number(l.amount)) * 100) / 100 }));
+      quoteDrafts[id] = clean.map(l => ({ ...l }));
+      await upd(id, { lines:clean, quote:money(linesTotal(clean)), status:"quoted", decision:"" }, "Price sent to student");
+    };
+    const clr = box.querySelector("[data-qclear]");
+    if(clr) clr.onclick = async () => {
+      if(clr.dataset.confirm !== "1"){ clr.dataset.confirm = "1"; clr.textContent = "Tap again to withdraw"; return; }
+      delete quoteDrafts[id];
+      await upd(id, { lines:[], quote:"", decision:"", status: r.status === "quoted" ? "received" : r.status }, "Price withdrawn");
+    };
+  };
+  openQuotes.forEach(id => renderQuote(id));
+  document.querySelectorAll("[data-qopen]").forEach(b => b.onclick = () => { const id = b.dataset.qopen, row = document.getElementById("qrow-" + id); const open = row.hidden; row.hidden = !open; b.setAttribute("aria-expanded", String(open)); if(open){ openQuotes.add(id); renderQuote(id); } else openQuotes.delete(id); });
+  document.querySelectorAll("[data-rpay]").forEach(b => b.onclick = () => upd(b.dataset.rpay, { [b.dataset.stage === "deposit" ? "depositPaid" : "balancePaid"]:true }, b.dataset.stage === "deposit" ? "Down payment marked paid" : "Balance marked paid"));
+  document.querySelectorAll("[data-runpay]").forEach(b => b.onclick = () => upd(b.dataset.runpay, { [b.dataset.stage === "deposit" ? "depositPaid" : "balancePaid"]:false }, "Marked unpaid"));
+  document.querySelectorAll("[data-rstatus]").forEach(s => s.onchange = () => {
+    const r = byId[s.dataset.rstatus], m = repairMoney(r);
+    const owes = s.value === "returned" && m.lines.length && ((!r.depositPaid && m.fees > 0) || (!r.balancePaid && m.items > 0));
+    const noDown = s.value === "repairing" && m.lines.length && !r.depositPaid && m.fees > 0;
+    if((owes || noDown) && s.dataset.warned !== s.value){ s.dataset.warned = s.value; s.value = r.status; toast(owes ? "There's still a balance. Mark it paid, or choose Returned again to hand it back anyway." : "The down payment isn't in yet. Choose On the bench again to start anyway."); return; }
+    upd(s.dataset.rstatus, { status:s.value }, "Status updated");
+  });
+  armDelete("[data-rdel]", async b => { const r = byId[b.dataset.rdel]; await db.doc("repairs/" + b.dataset.rdel).delete(); if(r && r.tracked) db.doc("track/" + r.number).delete().catch(() => {}); }, "Repair request deleted");
+}
+
+/* ================= stock list ================= */
+const STOCK_CATS = ["Laptop","Screen","Battery","Charging port","Keyboard","Case","Charger","Other part","Tool","Supply"];
+let stockRows = [];
+$("#st-cat").innerHTML = STOCK_CATS.map(c => `<option>${esc(c)}</option>`).join("");
+$("#st-model").innerHTML += MODELS.map(m => `<option value="${m.id}">${esc(m.name)}</option>`).join("");
+const syncStockForm = () => { $("#st-model-wrap").hidden = $("#st-cat").value !== "Laptop"; };
+$("#st-cat").addEventListener("change", syncStockForm); syncStockForm();
+function renderStock(snap){
+  if(snap) stockRows = snap.docs.map(d => ({ id:d.id, ...d.data() }));
+  setTimeout(renderKpis, 0);
+  const f = $("#st-filter").value, q = $("#st-search").value.trim().toLowerCase();
+  const isLow = r => (Number(r.qty)||0) <= (Number(r.low)||0);
+  const list = stockRows.filter(r => (!f || (f === "low" ? isLow(r) : true)) && (!q || [r.name, r.fits, r.where, r.cat].join(" ").toLowerCase().includes(q)))
+    .sort((a,b) => (isLow(b) - isLow(a)) || String(a.cat).localeCompare(String(b.cat)) || String(a.name).localeCompare(String(b.name)));
+  const value = stockRows.reduce((s,r) => s + (Number(r.qty)||0) * (Number(r.cost)||0), 0);
+  const lows = stockRows.filter(isLow).length;
+  const laptops = stockRows.filter(r => r.cat === "Laptop").reduce((s,r) => s + (Number(r.qty)||0), 0);
+  $("#stockSum").innerHTML = `<div><span class="meta">Items</span><b class="tnum">${stockRows.length}</b></div><div><span class="meta">Laptops on hand</span><b class="tnum">${laptops}</b></div><div><span class="meta">Low or out</span><b class="tnum ${lows ? "c-warn" : ""}">${lows}</b></div><div><span class="meta">Stock value</span><b class="tnum">${money(value)}</b></div>`;
+  if(!list.length){ $("#stockBody").innerHTML = `<tr><td colspan="9" class="empty">${stockRows.length ? "Nothing matches that filter." : "Nothing on the list yet. Add your laptops, parts, and supplies above."}</td></tr>`; return; }
+  $("#stockBody").innerHTML = list.map(r => { const id = esc(r.id); const low = isLow(r); return `<tr class="${low ? "low" : ""}">
+    <td>${esc(r.name)}${r.model ? `<div class="sub">Store model: ${esc(model(r.model)?.short || r.model)}</div>` : ""}</td>
+    <td>${esc(r.cat)}</td><td>${esc(r.fits || "")}</td>
+    <td><span class="qty"><button class="del" type="button" data-qty="${id}" data-d="-1" aria-label="One less">−</button><b class="tnum">${Number(r.qty)||0}</b><button class="del" type="button" data-qty="${id}" data-d="1" aria-label="One more">+</button></span>${low ? `<div class="sub c-warn">${(Number(r.qty)||0) === 0 ? "Out" : "Low"}</div>` : ""}</td>
+    <td class="tnum">${Number(r.low)||0}</td><td class="tnum">${r.cost ? money(r.cost) : "—"}</td><td class="tnum">${r.cost ? money((Number(r.qty)||0) * Number(r.cost)) : "—"}</td>
+    <td>${esc(r.where || "")}</td>
+    <td class="acts-cell"><div class="acts"><button class="del" type="button" data-sdel="${id}">Delete</button></div></td></tr>`; }).join("");
+  labelRows($("#stockBody"));
+  document.querySelectorAll("[data-qty]").forEach(b => b.onclick = async () => {
+    const r = stockRows.find(x => x.id === b.dataset.qty); if(!r) return;
+    const qty = Math.max(0, (Number(r.qty)||0) + Number(b.dataset.d));
+    try { await db.doc("inventory/" + r.id).update({ qty, updatedAt:nowIso() }); } catch(e){ toast("Couldn't update that count"); }
+  });
+  armDelete("[data-sdel]", b => db.doc("inventory/" + b.dataset.sdel).delete(), "Removed from the stock list");
+}
+$("#st-filter").addEventListener("change", () => renderStock());
+$("#st-search").addEventListener("input", () => renderStock());
+$("#stockForm").addEventListener("submit", async e => {
+  e.preventDefault();
+  const err = $("#stockErr"), name = $("#st-name").value.trim();
+  if(!name){ err.textContent = "Give the item a name."; err.hidden = false; return; }
+  err.hidden = true;
+  const cat = $("#st-cat").value;
+  const item = { name, cat, model: cat === "Laptop" ? $("#st-model").value : "", fits:$("#st-fits").value.trim(), qty:Math.max(0, parseInt($("#st-qty").value) || 0), low:Math.max(0, parseInt($("#st-low").value) || 0), cost:Math.max(0, parseFloat($("#st-cost").value) || 0), where:$("#st-where").value.trim(), updatedAt:nowIso() };
+  const id = "i" + Date.now().toString(36) + Math.random().toString(36).slice(2,6);
+  try { await db.doc("inventory/" + id).set(item); toast("Added to the stock list"); ["st-name","st-fits","st-cost","st-where"].forEach(k => $("#" + k).value = ""); $("#st-qty").value = 1; }
+  catch(e2){ toast("Couldn't add that item"); }
+});
+$("#syncStock").addEventListener("click", async () => {
+  const stock = {}; MODELS.forEach(m => { stock[m.id] = stockRows.filter(r => r.cat === "Laptop" && r.model === m.id).reduce((s,r) => s + (Number(r.qty)||0), 0); });
+  try { await db.doc("settings").set({ ...settings, stock }); toast("Store stock updated: " + MODELS.map(m => `${m.short} ${stock[m.id]}`).join(", ")); } catch(e){ toast("Couldn't update store stock"); }
+});
+
+/* ================= messages (premade emails and texts) ================= */
+const ORDER_TPL = { received:"Order received", date:"Date or time changed", pay:"Payment reminder", today:"Delivery today", delivered:"Delivered, thank you", cancelled:"Order cancelled" };
+const REPAIR_TPL = { received:"Request received", quote:"Price ready", deposit:"Down payment due", started:"Repair started", ready:"Ready, balance due", returned:"Returned" };
+const siteUrl = () => (settings.siteUrl || DEFAULTS.siteUrl).replace(/[#?].*$/, "");
+const trackUrl = code => siteUrl() + "?track=" + encodeURIComponent(code) + "#track";
+function composeMsg(kind, r, t){
+  const first = String(r.name || "there").split(" ")[0];
+  const sign = `\n\nThanks,\nParadosis, a Faros Technologies Inc. company${settings.contact ? "\n" + settings.contact : ""}`;
+  const track = `\n\nTrack it any time: ${trackUrl(r.number)}\nTracking code: ${r.number}`;
+  if(kind === "order"){
+    const items = (r.items || []).map(i => i.model + (itemAddons(i).length ? " + " + itemAddons(i).join(", ") : "")).join("; ");
+    const when = fmtDate(parseYmd(r.date));
+    const payLine = r.paid ? "Paid. Thank you." : r.pay === "online" ? `Due online: ${money(r.total)}. Pay from your order on our site.` : `Due at hand-off: ${money(r.total)} in cash.`;
+    const M = {
+      received:[`Paradosis order ${r.number} received`, `Hi ${first},\n\nThanks for your order. Here are the details:\n\nLaptop: ${items}\nDelivery: ${whereText(r)}\nTarget date: ${when}\nTotal: ${money(r.total)}\nPayment: ${payLine}`],
+      date:[`New delivery date for order ${r.number}`, `Hi ${first},\n\nYour delivery moved to ${when}${r.slot ? ", " + r.slot : ""}.\nDelivery: ${whereText(r)}\n\nReply if that time doesn't work and we'll find another.`],
+      pay:[`Payment reminder for order ${r.number}`, `Hi ${first},\n\nYour order is almost ready. ${payLine}\n\nPut ${r.number} in the payment note so we can match it.`],
+      today:[`Your Paradosis laptop arrives today`, `Hi ${first},\n\nYour ${items} is coming today.\nDelivery: ${whereText(r)}${r.slot ? "\nTime: " + r.slot : ""}\nPayment: ${payLine}`],
+      delivered:[`Enjoy your laptop`, `Hi ${first},\n\nYour order ${r.number} is delivered. Hardware defects in the first 30 days are fixed free, and we repair phones, tablets, and laptops any time.`],
+      cancelled:[`Order ${r.number} cancelled`, `Hi ${first},\n\nYour order ${r.number} is cancelled. Nothing was charged${r.paid ? ", and we'll refund your payment" : ""}. You can place a new order any time.`]
+    };
+    const [subject, body] = M[t] || M.received;
+    return { subject, body: body + (t === "delivered" || t === "cancelled" ? "" : track) + sign };
+  }
+  const where = r.drop === "mail" ? "Mail it to us" : r.drop === "locker" ? "Locker " + r.locker : "The Commons, " + r.slot;
+  const M = {
+    received:[`Repair request ${r.number} received`, `Hi ${first},\n\nWe got your repair request for your ${r.model} (${r.issue}).\nHand-off: ${where}\n\nWe'll look at it and send a price before doing any work.`],
+    quote:[`Price ready for repair ${r.number}`, `Hi ${first},\n\nHere's the price for your ${r.model} repair (${r.issue}):\n${asLines(r.lines).length ? asLines(r.lines).map(l => `- ${KIND[l.kind]}: ${l.name}, ${money(l.amount)}`).join("\n") + "\nTotal: " + quoteLabel(r) : (r.quote || "Posted on our site")}\n\nApprove or decline on the Track page, or reply to this message. Nothing is fixed until you approve.`],
+    deposit:[`Down payment for repair ${r.number}`, `Hi ${first},\n\nThanks for approving the price. Before we start, the fees are due as a down payment: ${money(repairMoney(r).fees)}.\nPay on the Track page (card, Cash App, or PayPal), or in cash at the Commons.\n\nThe rest (${money(repairMoney(r).items)}, the parts) is due when it's fixed.`],
+    started:[`Repair ${r.number} started`, `Hi ${first},\n\nYou approved the price, so we've started on your ${r.model}. Most repairs take 1 to 5 school days.`],
+    ready:[`Your ${r.model} is ready`, `Hi ${first},\n\nYour ${r.model} is fixed.${repairMoney(r).lines.length ? `\nBalance due: ${money(r.balancePaid ? 0 : repairMoney(r).items)}` : quoteLabel(r) ? "\nTotal: " + quoteLabel(r) : ""}\nPickup: ${where}\n\nPay the balance on the Track page or in cash at pickup. Per the repair agreement, we hold the device until it's paid.`],
+    returned:[`Repair ${r.number} complete`, `Hi ${first},\n\nYour ${r.model} is back with you. If anything acts up in the next 30 days, tell us and we'll check it again.`]
+  };
+  const [subject, body] = M[t] || M.received;
+  return { subject, body: body + (t === "returned" ? "" : track) + sign };
+}
+let msgCtx = null;
+function suggestTpl(kind, r){
+  if(kind === "order") return r.status === "cancelled" ? "cancelled" : r.status === "delivered" ? "delivered" : r.rescheduled ? "date" : (!r.paid && r.pay === "online" && r.status === "prep") ? "pay" : "received";
+  if(r.status === "approved" && repairDue(r)) return "deposit";
+  return { quoted:"quote", approved:"started", repairing:"started", ready:"ready", returned:"returned" }[r.status] || "received";
+}
+function fillMsg(){
+  if(!msgCtx) return;
+  const { kind, r } = msgCtx, t = $("#msgTpl").value, m = composeMsg(kind, r, t);
+  $("#msgSubject").value = m.subject; $("#msgBody").value = m.body; linkMsg();
+}
+function linkMsg(){
+  const to = String(msgCtx?.r?.contact || "").trim(), isEmail = /@/.test(to), digits = to.replace(/[^0-9+]/g, "");
+  const sub = $("#msgSubject").value, body = $("#msgBody").value;
+  $("#msgEmail").hidden = !isEmail; $("#msgSms").hidden = isEmail || digits.length < 7;
+  $("#msgEmail").href = "mailto:" + encodeURIComponent(to) + "?subject=" + encodeURIComponent(sub) + "&body=" + encodeURIComponent(body);
+  $("#msgSms").href = "sms:" + digits + "?&body=" + encodeURIComponent(sub + "\n\n" + body);
+}
+function openMsg(kind, r){
+  if(!r) return;
+  msgCtx = { kind, r };
+  const T = kind === "order" ? ORDER_TPL : REPAIR_TPL;
+  $("#msgTpl").innerHTML = Object.entries(T).map(([k, l]) => `<option value="${k}">${esc(l)}</option>`).join("");
+  $("#msgTpl").value = suggestTpl(kind, r);
+  $("#msgTo").innerHTML = `To <span class="contact-line">${esc(r.contact || "no contact given")}</span> · ${esc(r.name || "")} · <span class="tnum">${esc(r.number)}</span>`;
+  fillMsg();
+  $("#msgDrawer").classList.add("on"); $("#scrim").classList.add("on"); $("#msgDrawer").setAttribute("aria-hidden","false"); $("#closeMsg").focus();
+}
+function closeMsg(){ $("#msgDrawer").classList.remove("on"); $("#msgDrawer").setAttribute("aria-hidden","true"); if(!$("#drawer").classList.contains("on")) $("#scrim").classList.remove("on"); }
+$("#msgTpl").addEventListener("change", fillMsg);
+["msgSubject","msgBody"].forEach(id => $("#" + id).addEventListener("input", linkMsg));
+$("#closeMsg").onclick = closeMsg;
+$("#scrim").addEventListener("click", closeMsg);
+document.addEventListener("keydown", e => { if(e.key === "Escape") closeMsg(); });
+$("#msgCopy").onclick = async () => {
+  const txt = $("#msgSubject").value + "\n\n" + $("#msgBody").value;
+  try { await navigator.clipboard.writeText(txt); toast("Message copied"); } catch(e){ $("#msgBody").select(); toast("Selected. Press Ctrl+C to copy"); }
+};
+
+/* ================= track page ================= */
+const ORDER_STEPS = [["new","Received"],["prep","Being prepared"],["delivered","Delivered"]];
+const REPAIR_STEPS = [["received","Received"],["quoted","Price ready"],["approved","Approved"],["repairing","On the bench"],["ready","Ready"],["returned","Returned"]];
+const NEXT = {
+  order:{ new:"We're getting your laptop reset and tested. We'll message you when it's prepared.", prep:"Your laptop is prepared and scheduled for your target date.", delivered:"Delivered. Hardware defects in the first 30 days are fixed free.", cancelled:"This order was cancelled. Nothing more will happen with it." },
+  repair:{ received:"We'll look at it and post a price here before doing any work.", quoted:"Your price is ready. Approve it to start the repair, or decline to get it back as is. When you approve, the fees are due as a down payment.", approved:"You approved the price. Once the down payment is in, we start.", repairing:"It's on the bench now. Most repairs take 1 to 5 school days.", ready:"It's fixed. Pay the balance and we'll hand it back.", returned:"It's back with you. Tell us if anything acts up in the next 30 days.", declined:"You declined the price. We'll return it as is." }
+};
+function progressHTML(steps, status){
+  const idx = Math.max(0, steps.findIndex(([k]) => k === status));
+  const pct = steps.length > 1 ? (idx / (steps.length - 1)) * 100 : 100;
+  return `<div class="prog" style="--n:${steps.length};--p:${pct}%" role="img" aria-label="Step ${idx + 1} of ${steps.length}: ${esc(steps[idx][1])}">
+    <div class="prog-track"><div class="prog-fill"></div></div>
+    <ol class="prog-steps">${steps.map(([k, l], i) => `<li class="${i < idx ? "done" : i === idx ? "now" : ""}"><span class="pdot">${i < idx ? "✓" : i + 1}</span><span class="plab">${esc(l)}</span></li>`).join("")}</ol>
+  </div>`;
+}
+const fmtStamp = iso => new Date(iso).toLocaleString(undefined, { month:"short", day:"numeric", hour:"numeric", minute:"2-digit" });
+function daysUntil(ymdStr){ const d = parseYmd(ymdStr), t = new Date(); t.setHours(0,0,0,0); return Math.round((d - t) / 864e5); }
+let trackUnsub = null, trackShown = "", trackKey = "", trackPct = null, trackWantsPay = false;
+const statusName = t => (t.kind === "repair" ? (isHeld(t) ? "Held until the balance is paid" : REPAIR_STATUS[t.status]?.[0]) : ORDER_STATUS[t.status]?.[0]) || t.status;
+function refreshTrackDecide(){
+  const r = window.__myRepair;
+  const box = $("#trDecide");
+  if(box){ box.innerHTML = canDecide(r) ? decideHTML(r) : ""; wireDecide(box); }
+  const pb = $("#trPayBox");
+  if(pb){
+    const due = r && r.number === trackShown ? repairDue(r) : null, key = due ? due.stage + due.amount : "";
+    if(pb.dataset.key === key) return; pb.dataset.key = key;
+    if(!due){ pb.innerHTML = ""; return; }
+    pb.innerHTML = payChooserHTML(`Pay ${money(due.amount)} ${due.stage === "deposit" ? "down payment" : "balance"}`, `<p class="note">Prefer cash? Pay in person at the Commons at lunch and we'll mark it paid.</p>`);
+    wirePayChooser(pb, { kind:"repair", stage:due.stage, number:r.number, total:due.amount, method:"", pay:"online", saved:true });
+    if(trackWantsPay){ trackWantsPay = false; setTimeout(() => pb.scrollIntoView({ behavior: reduceMotion ? "auto" : "smooth", block:"start" }), 80); }
+  }
+}
+function renderTrack(code, t, press){
+  const el = $("#trackResult"); const P = press ? " press" : "";
+  if(!t){ el.innerHTML = `<div class="tr-empty"><svg class="tr-icon" aria-hidden="true"><use href="#i-aperture"/></svg><p class="err">We couldn't find ${esc(code)}.</p><p class="note">Check the letters and numbers, or look at your confirmation message.</p></div>`; return; }
+  const head = (kind, title, stamps) => `<div class="tr-head"><div><p class="meta">${kind}</p><p class="tr-code tnum">${esc(code)} <button class="linkbtn" type="button" id="copyCode">Copy</button></p></div><span class="stamps">${stamps}</span></div><h3 class="track-h">${title}</h3>`;
+  if(t.kind === "order"){
+    const cancelled = t.status === "cancelled", dd = t.date ? daysUntil(t.date) : null;
+    const when = t.date ? `${esc(fmtDate(parseYmd(t.date)))}${t.slot ? ", " + esc(t.slot) : ""}` : "Not set yet";
+    const soon = dd === null || t.status === "delivered" || cancelled ? "" : dd > 1 ? `in ${dd} days` : dd === 1 ? "tomorrow" : dd === 0 ? "today" : "date passed, we'll update it";
+    el.innerHTML = head("Laptop order", esc((t.items || []).join(", ")), `${slot(orderStamp(t, "lg" + P), "Order")}${cancelled ? "" : slot(payStamp(t, P ? "press late" : ""), "Payment")}`)
+      + (cancelled ? "" : progressHTML(ORDER_STEPS, t.status))
+      + `<p class="tr-next">${esc(NEXT.order[t.status] || "")}</p>
+      <div class="tr-cells">
+        <div><span class="meta">${t.rescheduled ? "New target" : "Target"}</span><b>${when}</b>${soon ? `<small>${esc(soon)}</small>` : ""}</div>
+        <div><span class="meta">Delivery</span><b>${esc(METHODS[t.method]?.name || "—")}</b></div>
+        <div><span class="meta">Total</span><b class="tnum">${money(t.total)}</b><small>${t.paid ? "Paid" : t.pay === "online" ? "Due online" : "Cash at hand-off"}</small></div>
+        <div><span class="meta">Last update</span><b>${esc(fmtStamp(t.updatedAt))}</b></div>
+      </div>`;
+  } else {
+    const declined = t.status === "declined";
+    el.innerHTML = head("Repair", `${esc(t.model)}, ${esc(String(t.issue).toLowerCase())}`, slot(repairStamp(t, "lg" + P), "Repair"))
+      + (declined ? "" : progressHTML(REPAIR_STEPS, t.status))
+      + `<p class="tr-next">${esc(NEXT.repair[t.status] || "")}</p>
+      <div class="tr-cells">
+        <div><span class="meta">Price</span><b class="tnum">${quoteLabel(t) ? esc(quoteLabel(t)) : "Pending"}</b>${quoteLabel(t) ? "" : "<small>Posted after we look at it</small>"}</div>
+        <div><span class="meta">Your answer</span><b>${t.decision === "approved" ? "Approved" : t.decision === "declined" ? "Declined" : quoteLabel(t) ? "Waiting on you" : "—"}</b></div>
+        <div><span class="meta">Last update</span><b>${esc(fmtStamp(t.updatedAt))}</b></div>
+      </div>
+      ${isHeld(t) ? `<p class="tr-hold"><b>Held for payment.</b> It's fixed and waiting. We'll hand it back once the balance is paid.</p>` : ""}
+      ${quoteLabel(t) ? `<div class="tr-quote"><p class="meta">Price breakdown</p>${quoteViewHTML(t)}</div>` : ""}
+      ${repairMoney(t).lines.length && t.status !== "declined" ? `<div class="tr-pay"><p class="meta">Payments</p>${paySteps(t)}${myId && t.uid === myId && repairDue(t) ? `<div id="trPayBox"></div>` : ""}</div>` : ""}
+      ${t.status === "quoted" ? (myId && t.uid === myId ? `<div id="trDecide" class="tr-decide"></div>` : `<p class="note">To approve, open this page on the device you sent the request from, or reply to our message.</p>`) : ""}`;
+  }
+  if($("#trDecide") || $("#trPayBox")) refreshTrackDecide();
+  const pr = el.querySelector(".prog");
+  if(pr){ const now = pr.style.getPropertyValue("--p"); if(press && trackPct !== null && trackPct !== now && !reduceMotion){ pr.style.setProperty("--p", trackPct); requestAnimationFrame(() => requestAnimationFrame(() => pr.style.setProperty("--p", now))); } trackPct = now; }
+  const cc = $("#copyCode"); if(cc) cc.onclick = async () => { try { await navigator.clipboard.writeText(code); toast("Code copied"); } catch(e){ toast(code); } };
+}
+async function lookupTrack(raw){
+  const err = $("#trackErr"); err.hidden = true;
+  const code = normCode(raw);
+  if(!code){ err.textContent = "Codes look like PD-XXXX-XXXX or RX-XXXX-XXXX."; err.hidden = false; return; }
+  $("#trackCode").value = code;
+  if(!db){ err.textContent = "Tracking isn't available right now. Try again in a minute."; err.hidden = false; return; }
+  if(trackUnsub){ try { trackUnsub(); } catch(e){} trackUnsub = null; }
+  trackShown = code; trackKey = ""; trackPct = null;
+  $("#trackResult").innerHTML = `<p class="note">Looking up ${esc(code)}…</p>`;
+  let got = false; const timer = setTimeout(() => { if(!got && trackShown === code) renderTrack(code, null); }, 10000);
+  try {
+    trackUnsub = db.doc("track/" + code).onSnapshot(s => {
+      if(trackShown !== code) return;
+      got = true; clearTimeout(timer);
+      const t = s.exists ? s.data() : null;
+      const key = t ? [t.status, t.paid ? 1 : 0, quoteLabel(t), t.date || "", t.decision || "", t.depositPaid ? 1 : 0, t.balancePaid ? 1 : 0].join("|") : "none";
+      const first = !trackKey, changed = !first && key !== trackKey; trackKey = key;
+      renderTrack(code, t, first || changed);
+      if(changed && t) toast("Update: " + statusName(t));
+    }, () => { got = true; clearTimeout(timer); renderTrack(code, null); });
+  } catch(e){ clearTimeout(timer); renderTrack(code, null); }
+}
+$("#trackForm").addEventListener("submit", e => { e.preventDefault(); lookupTrack($("#trackCode").value); });
+$("#homeTrack").addEventListener("submit", e => { e.preventDefault(); const v = $("#homeCode").value; location.hash = "#track"; setTimeout(() => lookupTrack(v), 60); });
+function renderMyCodes(){
+  const codes = [myOrderData, ...(window.__myRepair ? [window.__myRepair] : [])].filter(x => x && x.tracked).map(x => x.number);
+  $("#myCodes").innerHTML = codes.length ? `<p class="note">On this device: ${codes.map(c => `<button class="linkbtn tnum" type="button" data-code="${esc(c)}">${esc(c)}</button>`).join(" ")}</p>` : "";
+  document.querySelectorAll("[data-code]").forEach(b => b.onclick = () => lookupTrack(b.dataset.code));
+}
+
+/* ================= pages ================= */
+const PAGES = { home:"Paradosis", laptops:"Laptops", repairs:"Repairs", track:"Track", delivery:"Delivery and payment", faq:"FAQ", policies:"Policies", staff:"Staff" };
+const POL_ALIAS = { "repair-agreement":"pol-repair", terms:"pol-sale", privacy:"pol-privacy" };
+/* The laptop shop is hidden unless the link carries ?shop (or #shop in places that drop query strings).
+   Once opened that way it stays on for the rest of the visit. */
+const SHOP_KEY = "paradosis-shop";
+let SHOP = (() => {
+  let on = false;
+  try { const q = new URLSearchParams(location.search); on = q.has("shop") || q.has("laptops"); } catch(e){}
+  if(location.hash === "#shop") on = true;
+  try { if(on) sessionStorage.setItem(SHOP_KEY, "1"); else on = sessionStorage.getItem(SHOP_KEY) === "1"; } catch(e){}
+  return on;
+})();
+function applyShop(){ document.body.classList.toggle("shop-on", SHOP); document.body.classList.toggle("shop-off", !SHOP); }
+applyShop();
+let currentPage = "home";
+function route(){
+  let h = location.hash.replace(/^#/, "");
+  if(h === "office") h = "staff";
+  if(h === "shop"){ SHOP = true; try { sessionStorage.setItem(SHOP_KEY, "1"); } catch(e){} applyShop(); h = "laptops"; }
+  if(h === "laptops" && !SHOP) h = "repairs";
+  const polTarget = POL_ALIAS[h]; if(polTarget) h = "policies";
+  if(!PAGES[h] || h === "top") h = "home";
+  const changed = h !== currentPage; currentPage = h;
+  document.querySelectorAll("[data-page]").forEach(el => { el.hidden = el.dataset.page !== h; });
+  document.querySelectorAll("[data-nav]").forEach(a => { if(a.dataset.nav === h) a.setAttribute("aria-current", "page"); else a.removeAttribute("aria-current"); });
+  $("#statusStrip").hidden = h === "staff";
+  document.title = h === "home" ? "Paradosis" : PAGES[h] + " · Paradosis";
+  const n = Object.keys(PAGES).indexOf(h) + 1; $("#tbSheet").textContent = String(n).padStart(2, "0") + " / " + String(Object.keys(PAGES).length).padStart(2, "0") + " · " + (h === "home" ? "Home" : PAGES[h]);
+  if(h === "track") renderMyCodes();
+  if(polTarget){ if($("#drawer")?.classList.contains("on")) closeCart(); setTimeout(() => document.getElementById(polTarget)?.scrollIntoView({ behavior:"instant", block:"start" }), 30); }
+  else if(changed || h !== "home") window.scrollTo(0, 0);
+  if(h === "policies") document.querySelectorAll("[data-polnav]").forEach(a => a.toggleAttribute("aria-current", a.dataset.polnav === (polTarget || "pol-repair")));
+  if(h === "staff" && !isOwner) setTimeout(() => $("#officeCode")?.focus(), 80);
+}
+window.addEventListener("hashchange", route);
+
+/* ================= header iris: the opening narrows on hover ================= */
+function irisPath(R, r){
+  const n = 10, a0 = -Math.PI/2, V = Array.from({ length:n }, (_, k) => [r*Math.cos(a0 + 2*Math.PI*k/n), r*Math.sin(a0 + 2*Math.PI*k/n)]);
+  return V.map((a, k) => { const b = V[(k+1) % n]; let dx = b[0]-a[0], dy = b[1]-a[1]; const L = Math.hypot(dx, dy); dx /= L; dy /= L;
+    const B = 2*(b[0]*dx + b[1]*dy), Cc = b[0]*b[0] + b[1]*b[1] - R*R, t = (-B + Math.sqrt(B*B - 4*Cc)) / 2;
+    return `M${a[0].toFixed(2)} ${a[1].toFixed(2)}L${(b[0]+dx*t).toFixed(2)} ${(b[1]+dy*t).toFixed(2)}`; }).join(" ");
+}
+(function(){
+  const p = $("#irisPath"), brand = document.querySelector(".brand"); if(!p || !brand) return;
+  let cur = 12, raf = 0;
+  const go = to => { cancelAnimationFrame(raf); const from = cur, t0 = performance.now(), dur = reduceMotion ? 1 : 420;
+    const step = now => { const k = Math.min(1, (now - t0) / dur), e = 1 - Math.pow(1 - k, 3); cur = from + (to - from) * e; p.setAttribute("d", irisPath(46, cur)); if(k < 1) raf = requestAnimationFrame(step); };
+    raf = requestAnimationFrame(step); };
+  brand.addEventListener("mouseenter", () => go(4)); brand.addEventListener("mouseleave", () => go(12));
+  brand.addEventListener("focus", () => go(4)); brand.addEventListener("blur", () => go(12));
+  if(!reduceMotion){ cur = 22; p.setAttribute("d", irisPath(46, cur)); setTimeout(() => go(12), 300); }
+})();
+
+/* ================= stamps ================= */
+const ORDER_STAMP = { new:["Pending","warn"], prep:["In prep","info"], delivered:["Delivered","good"], cancelled:["Cancelled","bad"] };
+const REPAIR_STAMP = { received:["Price pending","warn"], quoted:["Price ready","info"], approved:["Approved","good"], declined:["Declined","bad"], repairing:["On the bench","info"], ready:["Ready","good"], returned:["Returned","dim"] };
+function stamp(label, tone, cls){ return `<span class="stamp t-${tone} ${cls || ""}">${esc(label)}</span>`; }
+function slot(inner, label, cls){ return `<span class="slot ${cls || ""}"><span class="slot-l">${esc(label || "Status")}</span>${inner}</span>`; }
+function orderStamp(o, cls){ const [l, t] = ORDER_STAMP[o.status] || ORDER_STAMP.new; return stamp(l, t, cls); }
+function repairStamp(r, cls){ const due = repairDue(r); if(due) return stamp(due.stage === "deposit" ? "Down pay due" : "Held · pay", "warn", cls); const [l, t] = REPAIR_STAMP[r.status] || REPAIR_STAMP.received; return stamp(l, t, cls); }
+function payStamp(o, cls){ return o.paid ? stamp("Paid", "good", cls) : o.pay === "online" ? stamp("Payment due", "warn", cls) : stamp("Cash at hand-off", "dim", cls); }
+let lastOrderKey = null, lastRepairKey = null;
+function bumpCart(){ const b = $("#cartBtn"); b.classList.remove("bump"); void b.offsetWidth; b.classList.add("bump"); }
+
+/* ================= boot ================= */
+renderViewTabs(); showModel(currentModel, false);
+setDevice("phone"); syncRepairDrop();
+applySettings(null); renderCart();
+function armDelete(sel, run, msg){
+  document.querySelectorAll(sel).forEach(b => b.onclick = async () => {
+    if(b.dataset.arm !== "1"){ b.dataset.arm = "1"; b.classList.add("arm"); b.textContent = "Tap again"; setTimeout(() => { if(b.isConnected){ b.dataset.arm = ""; b.classList.remove("arm"); b.textContent = "Delete"; } }, 4000); return; }
+    b.disabled = true;
+    try { await run(b); toast(msg); } catch(e){ b.disabled = false; toast("Couldn't delete that. Check your connection."); }
+  });
+}
+
+/* ---------- staff lock: layer 1 passcode (PBKDF2), layer 2 staff account, layer 3 database rules ---------- */
+const PASS = { salt:"f3ae47bb79050f6238606e9959e891a3", iterations:210000, hash:"d46a78c1e1d54e721bf18ced3ff8381f1490c675642da14b969aa241279dcbcc" };
+const LOCK_KEY = "paradosis-lock";
+const hex = buf => Array.from(new Uint8Array(buf)).map(b => b.toString(16).padStart(2,"0")).join("");
+const unhex = h => new Uint8Array(h.match(/../g).map(x => parseInt(x,16)));
+async function checkPasscode(code){
+  if(!window.crypto?.subtle) return false;
+  const key = await crypto.subtle.importKey("raw", new TextEncoder().encode(code), "PBKDF2", false, ["deriveBits"]);
+  const bits = await crypto.subtle.deriveBits({ name:"PBKDF2", hash:"SHA-256", salt:unhex(PASS.salt), iterations:PASS.iterations }, key, 256);
+  const a = hex(bits), b = PASS.hash; let diff = a.length ^ b.length;
+  for(let i = 0; i < Math.min(a.length, b.length); i++) diff |= a.charCodeAt(i) ^ b.charCodeAt(i);
+  return diff === 0;
+}
+function lockState(){ return store.get(LOCK_KEY, { fails:0, until:0, strikes:0 }); }
+function setLayer(n, state){ const el = $("#layer" + n); if(el){ el.classList.toggle("ok", state === "ok"); el.classList.toggle("busy", state === "busy"); } }
+function showOffice(go){ if(go && currentPage !== "staff") location.hash = "#staff"; }
+function routeHash(){ route(); }
+
+let fb = null, unsubs = [], officeUnsubs = [], idleT = null;
+const CFG = window.PARADOSIS_CONFIG || {};
+const configured = !!(window.firebase && CFG.firebase && CFG.firebase.apiKey && !/^YOUR/.test(CFG.firebase.apiKey));
+/* Artifact mode: when opened as a Claude artifact (no Firebase), the same store runs on the artifact's built-in database. */
+const ARTIFACT = !configured && !!(window.claude && window.claude.use);
+
+function detach(list){ list.splice(0).forEach(u => { try { u(); } catch(e){} }); }
+function bumpIdle(){ if(!isOwner) return; clearTimeout(idleT); idleT = setTimeout(() => lockOffice("Locked after 15 minutes without activity."), 15 * 60 * 1000); }
+["pointerdown","keydown","scroll"].forEach(ev => window.addEventListener(ev, bumpIdle, { passive:true }));
+
+async function lockOffice(msg){
+  isOwner = false; clearTimeout(idleT); detach(officeUnsubs);
+  $("#officeApp").hidden = true; $("#officeLock").hidden = false; [1,2,3].forEach(n => setLayer(n, ""));
+  try { sessionStorage.removeItem("paradosis-staff"); } catch(e){}
+  if(fb && fb.auth.currentUser && !fb.auth.currentUser.isAnonymous){
+    try { await fb.auth.signOut(); } catch(e){}
+  }
+  if(msg){ $("#lockErr").textContent = msg; $("#lockErr").hidden = false; }
+}
+$("#lockOffice").addEventListener("click", () => { lockOffice(); toast("Back office locked"); });
+
+function openOffice(){
+  isOwner = true; setLayer(1,"ok"); setLayer(2,"ok"); setLayer(3,"ok");
+  $("#officeLock").hidden = true; $("#officeApp").hidden = false; showOffice(false);
+  fillSettingsForm(); renderToolsPanel(); bumpIdle();
+  officeUnsubs.push(db.collection("orders").onSnapshot(renderOrders, () => { $("#ownerNote").textContent = "The database refused access. Check that this account is listed under PARADOSIS/admins."; }));
+  officeUnsubs.push(db.collection("repairs").onSnapshot(renderRepairs, () => {}));
+  officeUnsubs.push(db.collection("inventory").onSnapshot(renderStock, () => {}));
+  officeUnsubs.push(db.collection("payments").onSnapshot(snap => { allPayments = {}; snap.docs.forEach(d => { allPayments[d.id] = d.data() || {}; }); if(lastOrdersSnap) renderOrders(lastOrdersSnap); }, () => {}));
+}
+
+$("#lockForm").addEventListener("submit", async e => {
+  e.preventDefault();
+  const err = $("#lockErr"), btn = $("#lockBtn"), input = $("#officeCode");
+  const fail = text => { err.textContent = text; err.hidden = false; btn.disabled = false; btn.textContent = "Unlock"; };
+  err.hidden = true;
+  const st = lockState();
+  if(Date.now() < st.until){ return fail(`Too many tries. Try again in ${Math.ceil((st.until - Date.now())/60000)} min.`); }
+  if(!configured && !ARTIFACT){ return fail("Firebase isn't set up yet. Fill in js/firebase-config.js first."); }
+  if(!ARTIFACT && !CFG.adminEmail){ return fail("Add the staff account email to js/firebase-config.js."); }
+  btn.disabled = true; btn.textContent = "Checking…"; setLayer(1,"busy");
+  const code = input.value;
+  // Layer 1: passcode, checked against a salted PBKDF2 hash (the passcode itself is not in this file)
+  if(!(await checkPasscode(code))){
+    setLayer(1,"");
+    st.fails += 1;
+    if(st.fails >= 5){ st.strikes += 1; st.until = Date.now() + 5 * 60000 * st.strikes; st.fails = 0; }
+    store.set(LOCK_KEY, st);
+    return fail(st.until > Date.now() ? `Too many tries. Locked for ${5 * st.strikes} minutes.` : `That passcode isn't right. ${5 - st.fails} tries left.`);
+  }
+  store.set(LOCK_KEY, { fails:0, until:0, strikes:0 });
+  if(ARTIFACT){
+    input.value = "";
+    const owner = !!window.__pdOwner;
+    setLayer(1,"ok"); setLayer(2, owner ? "ok" : "");
+    if(!db) return fail("The store's database isn't available in this view.");
+    if(!owner){ return fail("Only the store owner's account can open the back office."); }
+    setLayer(3,"ok"); btn.disabled = false; btn.textContent = "Unlock"; openOffice(); return;
+  }
+  setLayer(1,"ok"); setLayer(2,"busy");
+  // Layer 2: the passcode is also the staff account's Firebase Auth password
+  try {
+    await fb.auth.setPersistence(firebase.auth.Auth.Persistence.SESSION);
+    try { sessionStorage.setItem("paradosis-staff", "1"); } catch(e2){}
+    await fb.auth.signInWithEmailAndPassword(CFG.adminEmail, code);
+  } catch(e){
+    setLayer(2,""); try { sessionStorage.removeItem("paradosis-staff"); } catch(e2){}
+    return fail("The staff account sign-in failed. Check the account email and that its password matches the passcode.");
+  } finally { input.value = ""; }
+  // Layer 3 runs in onAuthStateChanged: the database must list this account under PARADOSIS/admins
+});
+
+async function onUser(u){
+  detach(unsubs); detach(officeUnsubs); isOwner = false;
+  if(!u){
+    try { await fb.auth.setPersistence(firebase.auth.Auth.Persistence.LOCAL); await fb.auth.signInAnonymously(); } catch(e){}
+    return;
+  }
+  myId = u.uid;
+  if(u.isAnonymous){
+    unsubs.push(db.doc("orders/" + myId).onSnapshot(s => renderMyOrder(s.exists ? s.data() : null)));
+    unsubs.push(db.doc("repairs/" + myId).onSnapshot(s => renderMyRepair(s.exists ? s.data() : null)));
+    unsubs.push(db.collection("payments/" + myId).onSnapshot(snap => { myPayments = snap.docs.map(d => d.data()); renderMyOrder(myOrderData); }, () => {}));
+    return;
+  }
+  // signed in as staff
+  renderMyOrder(null); renderMyRepair(null);
+  let passed = false; try { passed = sessionStorage.getItem("paradosis-staff") === "1"; } catch(e){}
+  if(!passed){ await fb.auth.signOut(); return; }
+  setLayer(3,"busy");
+  let isAdmin = false;
+  try { isAdmin = (await fb.rtdb.ref("PARADOSIS/admins/" + u.uid).once("value")).val() === true; } catch(e){ isAdmin = false; }
+  if(!isAdmin){ setLayer(3,""); await lockOffice("This account isn't allowed in the back office. Add its UID under PARADOSIS/admins in the database."); return; }
+  $("#lockErr").hidden = true; $("#lockBtn").disabled = false; $("#lockBtn").textContent = "Unlock";
+  openOffice();
+}
+
+if(configured){
+  try {
+    const app = firebase.apps.find(a => a.name === "paradosis") || firebase.initializeApp(CFG.firebase, "paradosis");
+    fb = { auth: app.auth(), rtdb: app.database() }; window.__fb = fb;
+    db = makeDb(fb.rtdb);
+    db.doc("settings").onSnapshot(s => { if(s.exists) applySettings(s.data()); });
+    fb.auth.onAuthStateChanged(onUser);
+  } catch(e){ db = null; }
+}
+else if(ARTIFACT){ /* artifact database */ }
+if(ARTIFACT){
+  (async () => {
+    try {
+      const [cdb, cuser] = await Promise.all([claude.use("db"), claude.use("user")]);
+      if(!cdb) return;
+      const mapDoc = p => p === "settings" ? "store/settings" : p;
+      const snapOf = s => ({ exists: !!(s && s.exists), data: () => (s && s.data ? s.data() : null) });
+      db = {
+        doc: p => { const r = cdb.doc(mapDoc(p)); return {
+          set: v => r.set(v), update: v => r.update(v), delete: () => r.delete(), get: () => r.get().then(snapOf),
+          onSnapshot: (ok, bad) => r.onSnapshot(s => ok(snapOf(s)), bad || (() => {}))
+        }; },
+        collection: p => ({ onSnapshot: (ok, bad) => {
+          if(p.split("/").length % 2 === 0){ ok({ docs:[] }); return () => {}; }
+          return cdb.collection(p).onSnapshot(s => ok({ docs: s.docs.map(d => ({ id:d.id, data: () => d.data() })) }), bad || (() => {}));
+        } })
+      };
+      db.doc("settings").onSnapshot(s => { if(s.exists) applySettings(s.data()); });
+      if(cuser){ myId = await cuser.id(); const own = !!(await cuser.isOwner()); isOwner = false; window.__pdOwner = own; }
+      if(myId){
+        unsubs.push(db.doc("orders/" + myId).onSnapshot(s => renderMyOrder(s.exists ? s.data() : null)));
+        unsubs.push(db.doc("repairs/" + myId).onSnapshot(s => renderMyRepair(s.exists ? s.data() : null)));
+      }
+    } catch(e){ db = null; }
+  })();
+}
+route();
+{ const qp = new URLSearchParams(location.search).get("track"); if(qp){ if(location.hash !== "#track") location.hash = "#track"; const go = () => db ? lookupTrack(qp) : setTimeout(go, 400); setTimeout(go, 300); } }
