@@ -444,30 +444,30 @@ function statusPage(env, path, st) {
 <title>Paradosis payments</title><meta name="robots" content="noindex">
 <link rel="preconnect" href="https://fonts.googleapis.com"><link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Archivo:wght@800;900&family=IBM+Plex+Mono:wght@500&family=IBM+Plex+Sans:wght@400;600&display=swap">
 <style>
-:root{--ground:#16326f;--deep:#0f2556;--panel:#1c3c80;--ink:#f3f6fd;--soft:#bccae8;--faint:#8fa2cc;--bone:#e6ecfa;--line:#4a66a8;--gold:#efcf8f;--green:#9fd3b0;--rose:#f2b3a6;color-scheme:dark}
+:root{--ground:#b7d3d3;--deep:#a4c6c7;--panel:#e6f2f2;--ink:#14304a;--soft:#3c5a70;--faint:#5f7b8c;--bone:#1e4d6b;--line:#8fb1b5;--gold:#9a6400;--green:#2a7a50;--rose:#a8402f;color-scheme:light}
 *{box-sizing:border-box}html,body{margin:0;min-height:100%}
 body{background:var(--ground);color:var(--ink);font:16px/1.55 'IBM Plex Sans',system-ui,sans-serif;
- background-image:linear-gradient(rgba(215,228,255,.13) 1px,transparent 1px),linear-gradient(90deg,rgba(215,228,255,.13) 1px,transparent 1px),linear-gradient(rgba(215,228,255,.06) 1px,transparent 1px),linear-gradient(90deg,rgba(215,228,255,.06) 1px,transparent 1px);
+ background-image:linear-gradient(rgba(20,48,74,.1) 1px,transparent 1px),linear-gradient(90deg,rgba(20,48,74,.1) 1px,transparent 1px),linear-gradient(rgba(20,48,74,.05) 1px,transparent 1px),linear-gradient(90deg,rgba(20,48,74,.05) 1px,transparent 1px);
  background-size:120px 120px,120px 120px,24px 24px,24px 24px;display:grid;place-items:center;padding:40px max(16px,env(safe-area-inset-left))}
-body::after{content:"";position:fixed;inset:0;z-index:-1;pointer-events:none;background:radial-gradient(45% 40% at 12% 8%,rgba(120,170,255,.22),transparent 70%),radial-gradient(40% 36% at 90% 20%,rgba(90,120,240,.18),transparent 72%),radial-gradient(45% 40% at 70% 95%,rgba(150,175,220,.12),transparent 72%)}
+body::after{content:"";position:fixed;inset:0;z-index:-1;pointer-events:none;background:radial-gradient(45% 40% at 12% 8%,rgba(255,255,255,.4),transparent 70%),radial-gradient(40% 36% at 90% 20%,rgba(214,236,236,.45),transparent 72%),radial-gradient(45% 40% at 70% 95%,rgba(150,195,200,.25),transparent 72%)}
 main{width:min(640px,100%)}
 .brand{display:flex;align-items:center;gap:14px;margin-bottom:28px}
 .brand b{font:900 30px/1 'Archivo',Arial,sans-serif;letter-spacing:2px}
 .meta{font:500 12px/1 'IBM Plex Mono',ui-monospace,monospace;letter-spacing:.14em;text-transform:uppercase;color:var(--soft)}
-.sheet{background:linear-gradient(180deg,rgba(64,104,190,.46),rgba(24,52,116,.6));-webkit-backdrop-filter:blur(18px) saturate(150%);backdrop-filter:blur(18px) saturate(150%);border:1px solid rgba(215,228,255,.26);border-radius:8px;position:relative;box-shadow:0 24px 60px -28px rgba(2,10,20,.8),inset 0 1px 0 rgba(255,255,255,.08)}
+.sheet{background:linear-gradient(180deg,rgba(255,255,255,.55),rgba(226,240,240,.5));-webkit-backdrop-filter:blur(18px) saturate(150%);backdrop-filter:blur(18px) saturate(150%);border:1px solid rgba(20,48,74,.2);border-radius:8px;position:relative;box-shadow:0 20px 50px -28px rgba(20,48,74,.5),inset 0 1px 0 rgba(255,255,255,.7)}
 .sheet::before,.sheet::after{content:"";position:absolute;width:14px;height:14px;border-color:var(--faint);border-style:solid}
 .sheet::before{left:10px;top:10px;border-width:2px 0 0 2px}.sheet::after{right:10px;bottom:10px;border-width:0 2px 2px 0}
-.hd{padding:28px 30px 22px;border-bottom:1px solid rgba(215,228,255,.18)}
+.hd{padding:28px 30px 22px;border-bottom:1px solid rgba(20,48,74,.14)}
 h1{font:800 32px/1.1 'Archivo',Arial,sans-serif;margin:10px 0 10px;letter-spacing:-.5px}
 p{margin:0;color:var(--soft)}code{font:500 14px 'IBM Plex Mono',monospace;color:var(--bone)}
 .stamp{display:inline-block;margin-top:18px;border-radius:0;font:500 13px 'IBM Plex Mono',monospace;letter-spacing:.12em;text-transform:uppercase;padding:6px 12px;border:2px solid}
 .ok{color:var(--green);border-color:var(--green)}.no{color:var(--gold);border-color:var(--gold)}
 dl{margin:0;padding:6px 28px 14px}
-dl div{display:grid;grid-template-columns:150px 1fr auto;gap:12px;align-items:baseline;padding:12px 0;border-bottom:1px dashed rgba(215,228,255,.2)}
+dl div{display:grid;grid-template-columns:150px 1fr auto;gap:12px;align-items:baseline;padding:12px 0;border-bottom:1px dashed rgba(20,48,74,.16)}
 dl div:last-child{border-bottom:0}dt{font:500 12px 'IBM Plex Mono',monospace;letter-spacing:.1em;text-transform:uppercase;color:var(--faint)}
 dd{margin:0;min-width:0;overflow-wrap:anywhere}.dot{width:10px;height:10px;border-radius:50%;background:var(--green);box-shadow:0 0 0 3px rgba(159,211,176,.18)}.dot.no{background:var(--gold);box-shadow:0 0 0 3px rgba(239,207,143,.18)}
-.ft{display:flex;flex-wrap:wrap;gap:12px;justify-content:space-between;align-items:center;padding:18px 30px;border-top:1px solid rgba(215,228,255,.18)}
-a.btn{display:inline-block;background:linear-gradient(180deg,#7390ff,#4467f0);color:#fff;font-weight:600;text-decoration:none;padding:10px 16px;border-radius:4px;border:1px solid rgba(140,165,255,.55);box-shadow:0 10px 22px -12px rgba(59,91,219,.8),inset 0 1px 0 rgba(255,255,255,.2)}
+.ft{display:flex;flex-wrap:wrap;gap:12px;justify-content:space-between;align-items:center;padding:18px 30px;border-top:1px solid rgba(20,48,74,.14)}
+a.btn{display:inline-block;background:linear-gradient(180deg,#24496b,#14304a);color:#fff;font-weight:600;text-decoration:none;padding:10px 16px;border-radius:4px;border:1px solid #0d2338;box-shadow:0 8px 18px -10px rgba(20,48,74,.7),inset 0 1px 0 rgba(255,255,255,.2)}
 a.btn:focus-visible{outline:2px solid var(--gold);outline-offset:3px}
 @media(max-width:520px){dl div{grid-template-columns:1fr auto}dt{grid-column:1/-1}.hd,dl,.ft{padding-left:18px;padding-right:18px}h1{font-size:26px}}
 </style></head><body><main>
