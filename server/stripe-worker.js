@@ -1,0 +1,236 @@
+/* Paradosis payments server: a small Cloudflare Worker for Stripe.
+ *
+ * The website is static (GitHub Pages), so anything that needs a secret runs here:
+ *   POST /checkout        create a Checkout Session (Elements) for what a repair owes now
+ *   GET  /session-status  tell the return page whether a Checkout Session was paid
+ *   POST /invoice         (staff only) create and send a Stripe invoice for a repair
+ *   POST /webhook         Stripe events: mark the repair paid in Firebase
+ *
+ * Amounts never come from the browser. They come from the repair's tracking record in
+ * Firebase, and only when its lines add up to the price staff posted:
+ *   deposit = the fee lines (due once the price is approved)
+ *   balance = the item lines (due once the repair is ready)
+ *
+ * Settings (Cloudflare → Workers → this worker → Settings → Variables and Secrets):
+ *   STRIPE_SECRET_KEY      secret  restricted key (rk_live_...) with write access to
+ *                                  Checkout Sessions, Customers, and Invoices
+ *   STRIPE_WEBHOOK_SECRET  secret  whsec_... from the webhook endpoint you add in Stripe
+ *   FIREBASE_DB_SECRET     secret  Firebase → Project settings → Service accounts → Database secrets
+ *   FIREBASE_DB                    https://fti-tools-default-rtdb.firebaseio.com
+ *   FIREBASE_API_KEY               the web apiKey from the site's settings block
+ *   SITE_URL                       https://paradosis.farostechnologiesinc.com
+ *   ALLOWED_ORIGIN                 https://paradosis.farostechnologiesinc.com
+ *   STRIPE_AUTOMATIC_TAX           "true" to turn on Stripe Tax (only after you add a registration)
+ *   STRIPE_TAX_CODE_PART           optional txcd_... for parts (from Stripe's tax code list)
+ *   STRIPE_TAX_CODE_FEE            optional txcd_... for labor and fees
+ *   STRIPE_SHIPPING_RATES          for mailed repairs: shipping rate IDs (shr_...,shr_...) made in
+ *                                  Dashboard → Product catalog → Shipping rates. The first is preselected.
+ *   SHIPPING_FLAT                  or a flat return-shipping price in dollars, like "12.50"
+ *
+ * Mailed repairs: when the balance is paid (that's when we mail it back), Checkout asks for
+ * the return address and adds return shipping. The address is saved to the repair's notes.
+ */
+const STRIPE_VERSION = "2026-11-18.endive";
+const INTEGRATION_ID = "paradosis-repair-desk-kqzvtrmw";
+const CODE = /^RX-[A-Z0-9]{4}-[A-Z0-9]{4}$/;
+const cents = n => Math.round(Number(n || 0) * 100);
+const asLines = v => (Array.isArray(v) ? v : v && typeof v === "object" ? Object.keys(v).sort((a, b) => a - b).map(k => v[k]) : [])
+  .filter(l => l && typeof l === "object")
+  .map(l => ({ kind: l.kind === "fee" ? "fee" : "part", name: String(l.name || (l.kind === "fee" ? "Fee" : "Part")).slice(0, 120), amount: cents(l.amount) }))
+  .filter(l => l.amount > 0);
+
+/* Stripe takes form-encoded bodies with bracketed keys */
+function form(obj, prefix, out = new URLSearchParams()) {
+  for (const [k, v] of Object.entries(obj)) {
+    if (v === undefined || v === null || v === "") continue;
+    const key = prefix ? `${prefix}[${k}]` : k;
+    if (typeof v === "object") form(v, key, out); else out.append(key, String(v));
+  }
+  return out;
+}
+async function stripe(env, method, path, params) {
+  const r = await fetch(`https://api.stripe.com${path}`, {
+    method,
+    headers: { "Authorization": `Bearer ${env.STRIPE_SECRET_KEY}`, "Stripe-Version": STRIPE_VERSION,
+      ...(method === "GET" ? {} : { "Content-Type": "application/x-www-form-urlencoded" }) },
+    body: method === "GET" ? undefined : form(params || {}).toString()
+  });
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error(j.error && j.error.message ? j.error.message : `Stripe error ${r.status}`);
+  return j;
+}
+const db = (env, path, init) => fetch(`${env.FIREBASE_DB}/PARADOSIS/${path}.json${env.FIREBASE_DB_SECRET ? `?auth=${encodeURIComponent(env.FIREBASE_DB_SECRET)}` : ""}`, init)
+  .then(r => r.ok ? r.json() : null).catch(() => null);
+
+/* What a repair owes right now, from its tracking record */
+async function due(env, code, stage) {
+  if (typeof code !== "string" || !CODE.test(code)) throw new Error("That repair code isn't valid.");
+  const tr = await db(env, `track/${code}`);
+  if (!tr || tr.kind !== "repair") throw new Error("We couldn't find that repair.");
+  const ls = asLines(tr.lines);
+  const sum = k => ls.filter(l => !k || l.kind === k).reduce((a, l) => a + l.amount, 0);
+  const posted = cents(String(tr.quote || "").replace(/[^0-9.]/g, ""));
+  if (!ls.length || posted !== sum()) throw new Error("The price changed. Refresh the page and try again.");
+  const live = ["approved", "repairing", "ready"].includes(tr.status);
+  if (stage === "deposit") {
+    if (!live || tr.depositPaid) throw new Error("The down payment isn't due right now.");
+    return { tr, lines: ls.filter(l => l.kind === "fee"), label: "down payment" };
+  }
+  if (stage === "balance") {
+    if (tr.status !== "ready" || tr.balancePaid || !tr.depositPaid) throw new Error("The balance isn't due yet.");
+    return { tr, lines: ls.filter(l => l.kind === "part"), label: "balance" };
+  }
+  if (stage === "full") {
+    if (!live || (tr.depositPaid && tr.balancePaid)) throw new Error("Nothing is due on this repair.");
+    return { tr, lines: ls.filter(l => (l.kind === "fee" && !tr.depositPaid) || (l.kind === "part" && !tr.balancePaid)), label: "repair" };
+  }
+  throw new Error("Unknown payment step.");
+}
+/* Return shipping for mailed repairs */
+async function isMailed(env, tr) {
+  if (tr.drop) return tr.drop === "mail";
+  const rep = tr.uid ? await db(env, `repairs/${tr.uid}`) : null;
+  return !!rep && rep.drop === "mail";
+}
+function shippingOptions(env) {
+  const ids = String(env.STRIPE_SHIPPING_RATES || "").split(",").map(s => s.trim()).filter(s => /^shr_/.test(s));
+  if (ids.length) return ids.slice(0, 5).map(id => ({ shipping_rate: id }));
+  const flat = cents(env.SHIPPING_FLAT);
+  if (flat > 0) return [{ shipping_rate_data: {
+    type: "fixed_amount", display_name: "Return shipping (USPS)",
+    fixed_amount: { amount: flat, currency: "usd" },
+    delivery_estimate: { minimum: { unit: "business_day", value: 2 }, maximum: { unit: "business_day", value: 5 } },
+    ...(autoTax(env) ? { tax_behavior: "exclusive", tax_code: "txcd_92010001" } : {})
+  } }];
+  return [];
+}
+const taxCode = (env, kind) => (kind === "fee" ? env.STRIPE_TAX_CODE_FEE : env.STRIPE_TAX_CODE_PART) || undefined;
+const autoTax = env => String(env.STRIPE_AUTOMATIC_TAX || "").toLowerCase() === "true";
+
+/* Mark a repair paid (from a verified Stripe event). Needs FIREBASE_DB_SECRET. */
+async function markPaid(env, code, stage, amount, ref) {
+  if (!CODE.test(code || "") || !env.FIREBASE_DB_SECRET) return;
+  const tr = await db(env, `track/${code}`);
+  if (!tr) return;
+  const now = new Date().toISOString(), flags = {};
+  if (stage === "deposit" || stage === "full") flags.depositPaid = true;
+  if (stage === "balance" || stage === "full") flags.balancePaid = true;
+  const send = (method, b) => ({ method, headers: { "Content-Type": "application/json" }, body: JSON.stringify(b) });
+  await db(env, `track/${code}`, send("PATCH", { ...flags, updatedAt: now }));
+  if (tr.uid) {
+    await db(env, `repairs/${tr.uid}`, send("PATCH", flags));
+    await db(env, `payments/${tr.uid}/${ref.replace(/[.#$\[\]\/]/g, "")}`,
+      send("PUT", { order: code, amount, status: "paid", at: now, method: "stripe", ref: ref.slice(0, 60) }));
+  }
+}
+
+/* Put the return address in the repair's notes so staff can ship it */
+async function noteAddress(env, code, sd, shipCents) {
+  if (!CODE.test(code || "") || !env.FIREBASE_DB_SECRET) return;
+  const tr = await db(env, `track/${code}`); if (!tr || !tr.uid) return;
+  const rep = await db(env, `repairs/${tr.uid}`) || {};
+  const a = sd.address, line = [sd.name, a.line1, a.line2, `${a.city || ""}, ${a.state || ""} ${a.postal_code || ""}`].filter(Boolean).join(", ");
+  const log = (Array.isArray(rep.log) ? rep.log : Object.values(rep.log || {})).concat([{ at: new Date().toISOString(),
+    text: `Mail back to: ${line}${shipCents ? ` (shipping paid $${(shipCents / 100).toFixed(2)})` : ""}`.slice(0, 300) }]).slice(-50);
+  await db(env, `repairs/${tr.uid}/log`, { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify(log) });
+}
+
+/* Stripe-Signature check (HMAC-SHA256, 5-minute tolerance) */
+async function verify(env, raw, header) {
+  const items = (header || "").split(",").map(s => s.trim());
+  const t = Number((items.find(s => s.startsWith("t=")) || "").slice(2));
+  const sigs = items.filter(s => s.startsWith("v1=")).map(s => s.slice(3));
+  if (!t || !sigs.length || Math.abs(Date.now() / 1000 - t) > 300) return false;
+  const key = await crypto.subtle.importKey("raw", new TextEncoder().encode(env.STRIPE_WEBHOOK_SECRET), { name: "HMAC", hash: "SHA-256" }, false, ["sign"]);
+  const mac = new Uint8Array(await crypto.subtle.sign("HMAC", key, new TextEncoder().encode(`${t}.${raw}`)));
+  const hex = [...mac].map(b => b.toString(16).padStart(2, "0")).join("");
+  return sigs.some(s => s.length === hex.length && [...s].reduce((a, c, i) => a | (c.charCodeAt(0) ^ hex.charCodeAt(i)), 0) === 0);
+}
+
+/* Staff check: a Firebase ID token for an account listed under PARADOSIS/admins */
+async function isStaff(env, req) {
+  const tok = (req.headers.get("Authorization") || "").replace(/^Bearer\s+/i, "");
+  if (!tok || !env.FIREBASE_API_KEY) return false;
+  const r = await fetch(`https://identitytoolkit.googleapis.com/v1/accounts:lookup?key=${env.FIREBASE_API_KEY}`,
+    { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ idToken: tok }) }).then(x => x.json()).catch(() => null);
+  const uid = r && r.users && r.users[0] && r.users[0].localId;
+  return !!uid && (await db(env, `admins/${uid}`)) === true;
+}
+
+export default {
+  async fetch(req, env) {
+    const url = new URL(req.url);
+    const origin = req.headers.get("Origin") || "";
+    const allowed = (env.ALLOWED_ORIGIN || "").split(",").map(s => s.trim()).filter(Boolean);
+    const cors = { "Access-Control-Allow-Origin": allowed.includes(origin) ? origin : allowed[0] || "null",
+      "Access-Control-Allow-Methods": "GET, POST, OPTIONS", "Access-Control-Allow-Headers": "Content-Type, Authorization", "Vary": "Origin" };
+    const reply = (status, body) => new Response(JSON.stringify(body), { status, headers: { ...cors, "Content-Type": "application/json" } });
+
+    // Stripe calls this one directly, so it's checked by signature, not origin
+    if (url.pathname === "/webhook" && req.method === "POST") {
+      const raw = await req.text();
+      if (!env.STRIPE_WEBHOOK_SECRET || !(await verify(env, raw, req.headers.get("Stripe-Signature")))) return new Response("bad signature", { status: 400 });
+      const ev = JSON.parse(raw), o = (ev.data && ev.data.object) || {}, md = o.metadata || {};
+      if ((ev.type === "checkout.session.completed" || ev.type === "checkout.session.async_payment_succeeded") && o.payment_status !== "unpaid") {
+        await markPaid(env, md.code, md.stage, (o.amount_total || 0) / 100, o.id);
+        const sd = (o.collected_information && o.collected_information.shipping_details) || o.shipping_details;
+        if (sd && sd.address) await noteAddress(env, md.code, sd, (o.shipping_cost && o.shipping_cost.amount_total) || 0);
+      } else if (ev.type === "invoice.paid") {
+        await markPaid(env, md.code, md.stage, (o.amount_paid || 0) / 100, o.id);
+      }
+      return new Response("ok");
+    }
+
+    if (req.method === "OPTIONS") return new Response(null, { status: 204, headers: cors });
+    if (allowed.length && origin && !allowed.includes(origin)) return reply(403, { error: "Not allowed from this site." });
+
+    try {
+      if (url.pathname === "/checkout" && req.method === "POST") {
+        const { code, stage } = await req.json();
+        if (stage !== "deposit" && stage !== "balance") throw new Error("Unknown payment step.");
+        const d = await due(env, code, stage);
+        const ship = stage === "balance" && (await isMailed(env, d.tr));
+        const rep = d.tr.uid ? await db(env, `repairs/${d.tr.uid}`) : null;
+        const email = rep && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(String(rep.contact || "").trim()) ? String(rep.contact).trim() : undefined;
+        const s = await stripe(env, "POST", "/v1/checkout/sessions", {
+          mode: "payment", ui_mode: "elements", customer_email: email,
+          return_url: `${env.SITE_URL}/?checkout={CHECKOUT_SESSION_ID}#track`,
+          client_reference_id: code, integration_identifier: INTEGRATION_ID,
+          line_items: d.lines.map(l => ({ quantity: 1, price_data: { currency: "usd", unit_amount: l.amount, product_data: { name: l.name, tax_code: taxCode(env, l.kind) } } })),
+          automatic_tax: autoTax(env) ? { enabled: "true" } : undefined,
+          metadata: { code, stage },
+          payment_intent_data: { description: `Paradosis ${code} ${d.label}`, metadata: { code, stage } },
+          ...(ship ? { shipping_address_collection: { allowed_countries: ["US"] }, shipping_options: shippingOptions(env) } : {})
+        });
+        return reply(200, { clientSecret: s.client_secret, needsEmail: !email, shipping: !!ship });
+      }
+      if (url.pathname === "/session-status" && req.method === "GET") {
+        const id = url.searchParams.get("session_id") || "";
+        if (!/^cs_[A-Za-z0-9_]+$/.test(id)) throw new Error("Unknown checkout.");
+        const s = await stripe(env, "GET", `/v1/checkout/sessions/${id}`);
+        return reply(200, { status: s.status, paymentStatus: s.payment_status, amount: (s.amount_total || 0) / 100, code: (s.metadata && s.metadata.code) || "" });
+      }
+      if (url.pathname === "/invoice" && req.method === "POST") {
+        if (!(await isStaff(env, req))) return reply(401, { error: "Staff sign-in required." });
+        const { code, stage, email, name } = await req.json();
+        const d = await due(env, code, stage);
+        const mail = /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email || "") ? email.trim() : "";
+        let cust = mail ? (await stripe(env, "GET", `/v1/customers?limit=1&email=${encodeURIComponent(mail)}`)).data[0] : null;
+        if (!cust) cust = await stripe(env, "POST", "/v1/customers", { email: mail || undefined, name: String(name || "").slice(0, 80) || undefined, metadata: { source: "paradosis" } });
+        const shipOpt = stage !== "deposit" && (await isMailed(env, d.tr)) ? shippingOptions(env)[0] : null;
+        const inv = await stripe(env, "POST", "/v1/invoices", {
+          customer: cust.id, collection_method: "send_invoice", days_until_due: 3, pending_invoice_items_behavior: "exclude",
+          description: `Paradosis repair ${code}`, automatic_tax: autoTax(env) ? { enabled: "true" } : undefined, metadata: { code, stage },
+          shipping_cost: shipOpt || undefined
+        });
+        for (const l of d.lines) await stripe(env, "POST", "/v1/invoiceitems", { customer: cust.id, invoice: inv.id, currency: "usd", amount: l.amount, description: l.name, tax_code: taxCode(env, l.kind) });
+        let fin = await stripe(env, "POST", `/v1/invoices/${inv.id}/finalize`, {});
+        if (mail) fin = await stripe(env, "POST", `/v1/invoices/${inv.id}/send`, {});
+        return reply(200, { id: fin.id, url: fin.hosted_invoice_url, emailed: !!mail, amount: (fin.amount_due || 0) / 100 });
+      }
+      return reply(404, { error: "Not found." });
+    } catch (e) {
+      return reply(400, { error: e.message || "Something went wrong." });
+    }
+  }
+};

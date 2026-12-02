@@ -1136,3 +1136,10 @@ body:not(.shop-on) .tiles{grid-template-columns:repeat(3,minmax(0,1fr))}
 .cf-ref{display:flex;flex-wrap:wrap;align-items:center;gap:10px;border:1px dashed var(--line-strong);padding:10px 12px}
 .cf-ref b{flex:1;min-width:0;overflow-wrap:anywhere}
 .sq-card{min-height:96px}
+.bc-acts{display:flex;flex-wrap:wrap;gap:6px;margin-top:6px}.bc-acts .btn{margin-top:0}
+/* Stripe Payment Element, on our own panel */
+.sx .sx-slot{display:grid;gap:8px}
+.sx .sx-rates{display:grid;gap:6px}
+.sx-rate{display:grid;grid-template-columns:auto 1fr auto;align-items:center;gap:10px;border:1px solid var(--line-strong);padding:10px 12px;font-size:14.5px;color:var(--ink);cursor:pointer}
+.sx-rate:has(input:checked){border-color:var(--bone);background:rgba(236,231,219,.06)}
+.sx-rate input{accent-color:var(--bone)}

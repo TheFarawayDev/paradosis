@@ -10,7 +10,7 @@ assets/
 firebase/
   database.rules.json         ← merge the "PARADOSIS" block into your Realtime Database rules
 server/
-  square-worker.js            ← card payment server (Cloudflare Worker); holds the Square secret
+  stripe-worker.js            ← payments server (Cloudflare Worker); holds the Stripe secret key
 CNAME                         ← custom domain for GitHub Pages
 .nojekyll                     ← serve files as-is
 ```
@@ -22,23 +22,39 @@ CNAME                         ← custom domain for GitHub Pages
 3. **Sign-in methods:** in Authentication → Sign-in method, turn on **Anonymous** (students get a private ID automatically, no login) and **Email/Password** (for the staff account).
 4. **Staff account:** in Authentication → Users → Add user, create **developer@farostechnologiesinc.com** with the staff passcode as its password. (That email is already set as `adminEmail` at the top of `assets/js/paradosis.js`. If you use a different one, change it there too.)
 5. **Admin list:** copy the new user's UID (Authentication → Users). In Realtime Database → Data, add `PARADOSIS/admins/<that UID>` with the value `true` (boolean). If you skip this, the staff sign-in shows the exact path to add.
-6. **Card payments with Square:** see [Square setup](#square-setup) below. Until it's set up, the Card tab tells the customer we'll send a Square invoice they can pay with any debit or credit card.
+6. **Card payments with Stripe:** see [Stripe setup](#stripe-setup) below. Until the server is running, the Card tab tells the customer we'll send a Stripe invoice they can pay with any debit or credit card.
 7. **PayPal checkout (optional):** paste a PayPal REST app's **Live Client ID** into `paypalClientId` to turn on PayPal checkout in the PayPal tab. Without it, the Cash App and PayPal tabs show your handle (meastwood2008@icloud.com by default; change it in Staff → Settings).
 
-## Square setup
+## Stripe setup
 
-The card form is Square's own secure field, so card numbers never touch this site. Taking the payment needs Square's secret access token, which can't go in a public website, so a tiny free server does that one step: `server/square-worker.js` (a Cloudflare Worker). It reads the repair's posted price from the database and charges only what's due, never an amount the browser sends.
+Cards (and every other method you turn on in Stripe) run through Stripe Checkout with the Payment Element, shown inside the Card tab and styled to match the site: same colors, square corners, IBM Plex type. Card and bank details go straight to Stripe and never touch this site. Anything that needs the secret key runs in a small free server, `server/stripe-worker.js` (a Cloudflare Worker). It works out what's due from the repair's posted price, never from an amount the browser sends, and it marks the repair paid when Stripe confirms the payment.
 
-1. **Square app:** at developer.squareup.com, create an application. Under **Credentials** copy the **Application ID** and the **Access token** (use Sandbox first to test, then Production). Under **Locations** copy your **Location ID**.
-2. **Server:** at dash.cloudflare.com → Workers → Create → paste `server/square-worker.js` → Deploy. In the worker's Settings → Variables, add:
-   - `SQUARE_ACCESS_TOKEN` as an **encrypted secret** (the token goes here and nowhere else)
-   - `SQUARE_LOCATION_ID`, `SQUARE_ENV` (`sandbox` or `production`)
-   - `FIREBASE_DB` = `https://fti-tools-default-rtdb.firebaseio.com`
-   - `ALLOWED_ORIGIN` = `https://paradosis.farostechnologiesinc.com`
-3. **Site:** in the settings block at the top of `assets/js/paradosis.js`, fill in `square.applicationId`, `square.locationId`, `square.environment`, and `square.endpoint` (the worker's URL, like `https://paradosis-pay.<you>.workers.dev`).
-4. **Test** in sandbox with Square's test card `4111 1111 1111 1111`, any future date, any CVV. Then switch both the worker and the site to production.
+The publishable key (`pk_live_…`) is already in the settings block at the top of `assets/js/paradosis.js`. It's public by design. The secret key is not, and it never goes in this repo.
 
-Each card payment saves a record under `PARADOSIS/payments/<student>/<square id>` and shows in Staff. Check it in your Square dashboard, then press Mark paid.
+1. **Restricted key:** Stripe Dashboard → Developers → API keys → **Create restricted key**. Give it **Write** for Checkout Sessions, Customers, and Invoices, and nothing else. Copy the `rk_live_…` key.
+2. **Server:** dash.cloudflare.com → Workers & Pages → Create → Worker → paste `server/stripe-worker.js` → Deploy. In the worker's Settings → Variables and Secrets add:
+   - Secrets (encrypted): `STRIPE_SECRET_KEY` (the `rk_live_…` key), `STRIPE_WEBHOOK_SECRET` (step 3), `FIREBASE_DB_SECRET` (Firebase → Project settings → Service accounts → Database secrets)
+   - Variables: `FIREBASE_DB` = `https://fti-tools-default-rtdb.firebaseio.com`, `FIREBASE_API_KEY` = the `apiKey` from the settings block, `SITE_URL` and `ALLOWED_ORIGIN` = `https://paradosis.farostechnologiesinc.com`
+3. **Webhook:** Stripe Dashboard → Developers → Webhooks (Workbench) → Add destination → URL `https://<your-worker>.workers.dev/webhook`, events `checkout.session.completed`, `checkout.session.async_payment_succeeded`, `checkout.session.async_payment_failed`, `invoice.paid`. Copy its signing secret (`whsec_…`) into `STRIPE_WEBHOOK_SECRET`. This is what marks repairs paid, so don't skip it.
+4. **Site:** put the worker's URL in `stripe.endpoint` in the settings block at the top of `assets/js/paradosis.js`.
+5. **Payment methods:** Stripe Dashboard → Settings → Payment methods. Turn on what you want students to see: cards, Apple Pay, Google Pay, Link, Cash App Pay, Amazon Pay, Klarna, Affirm, Afterpay, and US bank account all work with this setup (the site never lists them by hand, so Stripe shows whichever fit the customer and amount). For Apple Pay and Google Pay, also add `paradosis.farostechnologiesinc.com` under Settings → Payment method domains.
+6. **Test** with a sandbox first: make a sandbox in the Dashboard, use its `pk_test_…` / `rk_test_…` keys and webhook secret, and pay with `4242 4242 4242 4242`, any future date, any CVC. Then switch everything back to live.
+
+**Mailed repairs:** when a mailed repair's balance is paid, Checkout asks for the return address and adds return shipping. Set one of these on the worker:
+- `STRIPE_SHIPPING_RATES` = one or more shipping rate IDs (`shr_…`, comma-separated) made in Dashboard → Product catalog → Shipping rates. The first is preselected. This is the easiest to change later.
+- or `SHIPPING_FLAT` = a flat price in dollars, like `12.50`.
+
+With neither set, Checkout still collects the address but charges no shipping. The address lands in the repair's notes on the Staff page, and card invoices for mailed repairs include the same shipping charge.
+
+**Invoices:** on the Staff work board, any repair with money due has a **Card invoice** button. It creates a Stripe invoice for what's due, emails it if the customer gave an email, and copies the pay link so you can text it if they gave a phone number. Paying it marks the repair paid automatically.
+
+**Sales tax (Stripe Tax):** it's off until you set it up, because Stripe only collects tax where you've added a registration:
+1. Dashboard → Tax → Settings: set your head office address (Fort Wayne, Indiana) and default tax behavior. Choose **exclusive** if tax should be added on top of "part + $40", or **inclusive** if the prices already include it.
+2. Dashboard → Tax → Registrations: add Indiana (and any other state where you're required to collect).
+3. Pick tax codes for parts and for labor from Stripe's tax code list (Dashboard → Tax, or docs.stripe.com/tax/tax-codes) and set `STRIPE_TAX_CODE_PART` and `STRIPE_TAX_CODE_FEE` on the worker. Ask a tax advisor which codes fit: in many states parts and separately listed labor are taxed differently.
+4. Set `STRIPE_AUTOMATIC_TAX` = `true` on the worker. Checkout and invoices then add the right tax.
+
+Each card payment saves a record under `PARADOSIS/payments/<student>/<stripe id>` and shows in Staff.
 
 ## Back office security (3 layers)
 
@@ -50,7 +66,7 @@ Students can only read and write their own order and repair. They can't mark an 
 
 ## Payments
 
-- **Pay online:** students pick Card, Cash App, or PayPal. Cards run through Square (see above); PayPal checkout runs through PayPal once a Client ID is set. Both save a record under `PARADOSIS/payments/<student>/<id>` that shows in Staff. Check the amount in Square or PayPal, then mark it paid. Cash App payments arrive in your Cash App; mark them paid by hand.
+- **Pay online:** students pick Card, Cash App, or PayPal. Cards run through Stripe (see above) and mark the repair paid on their own; PayPal checkout runs through PayPal once a Client ID is set. Both save a record under `PARADOSIS/payments/<student>/<id>` that shows in Staff. For PayPal, check the amount in PayPal, then mark it paid. Cash App payments arrive in your Cash App; mark them paid by hand.
 - **Cash at hand-off:** for the Commons and locker drops.
 - Mailed orders must be paid online before they ship.
 
@@ -74,10 +90,6 @@ In Staff → Repairs, press **+ Build quote** on a repair. Each line is an **Ite
 The Policies page (`#repair-agreement`, `#terms`, `#privacy`) holds the Repair Agreement, Terms of Sale, and Privacy Policy, revision 2026-11-30. The repair form requires agreeing, a parent/guardian confirmation for under-18s, and a typed signature; checkout requires agreeing to the Terms and Privacy Policy. The version, signature, and time are saved with each order and repair (`agreed`). If you change a policy, update its revision date in `index.html` and `POLICY_VERSION` in `paradosis.js`.
 
 These documents are a plain-language starting point, not legal advice. Have a parent, a business teacher, or a lawyer read them before you rely on them, especially the hold and abandoned-device terms (section 3 of the Repair Agreement).
-
-## Square
-
-Square card charging was removed: it needs a server to hold the secret access token, and this site has none. If you created a Square access token earlier, revoke it in the Square Developer Dashboard.
 
 ## Laptop shop (hidden)
 
