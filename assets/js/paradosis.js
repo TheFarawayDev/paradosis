@@ -1267,7 +1267,7 @@ function renderMyRepair(r){
 }
 function applySettings(s){
   if(s){
-    settings = { ...DEFAULTS, ...s, amazon:{ ...DEFAULTS.amazon, ...(s.amazon||{}) }, addonPrices:{ ...DEFAULTS.addonPrices, ...(s.addonPrices||{}) }, stock:{ ...(s.stock||{}) }, promos: Array.isArray(s.promos) ? s.promos : Object.values(s.promos || {}), fees:{ ...DEFAULTS.fees, ...(s.fees||{}) }, pay:{ ...DEFAULTS.pay, ...(s.pay||{}) }, repairPrices:{ ...(s.repairPrices||{}) }, tools:{ ...(s.tools||{}) } };
+    settings = { ...DEFAULTS, ...s, amazon:{ ...DEFAULTS.amazon, ...(s.amazon||{}) }, addonPrices:{ ...DEFAULTS.addonPrices, ...(s.addonPrices||{}) }, stock:{ ...(s.stock||{}) }, promos: Array.isArray(s.promos) ? s.promos : Object.values(s.promos || {}), partGaps: (Array.isArray(s.partGaps) ? s.partGaps : Object.values(s.partGaps || {})).filter(x => typeof x === "string"), fees:{ ...DEFAULTS.fees, ...(s.fees||{}) }, pay:{ ...DEFAULTS.pay, ...(s.pay||{}) }, repairPrices:{ ...(s.repairPrices||{}) }, tools:{ ...(s.tools||{}) } };
     if(!Array.isArray(settings.slots) || !settings.slots.length) settings.slots = DEFAULTS.slots.slice();
   }
   renderLineup(); renderMenu(); if(view==="cart") renderCart();
@@ -1331,7 +1331,7 @@ function fillSettingsForm(){
   $("#addonFields").innerHTML = ADDONS.map(a => `<div class="field"><label for="sa-${a.id}">${esc(a.name)}</label><input id="sa-${a.id}" type="number" step="0.01" min="0" value="${addonPrice(a.id).toFixed(2)}">${a.id==="case" ? `<span class="note">HP: <a href="${MODELS[0].case.url}" target="_blank" rel="noopener">listing ↗</a> · Dell: <a href="${MODELS[1].case.url}" target="_blank" rel="noopener">listing ↗</a></span>` : ""}</div>`).join("");
   $("#s-kit").value = Number(settings.kitSave)||0;
   promoDraft = (settings.promos || []).filter(p => p && p.code).map(p => ({ code:p.code, type:p.type === "pct" ? "pct" : "flat", amount:p.amount, on:promoScope(p), until:p.until || "", label:p.label || "", show:!!p.show, paused:!!p.paused }));
-  renderPromoList();
+  renderPromoList(); renderGapList();
   $("#s-fee-base").value = fee("base"); $("#s-fee-hard").value = fee("hard"); $("#s-fee-major").value = fee("major");
   $("#repairPriceFields").innerHTML = Object.entries(DEVICES).map(([k,d]) => `<details ${k==="phone"?"open":""}><summary>${esc(d.name)}</summary><div class="sgrid" style="margin-top:10px">${d.issues.filter(x=>x!=="Other").map(iss => `<div class="field"><label for="rp-${k}-${slug(iss)}">${esc(iss)}</label><input id="rp-${k}-${slug(iss)}" data-rp="${esc(k+":"+iss)}" value="${esc(settings.repairPrices[k+":"+iss]||"")}" placeholder="Free quote"></div>`).join("")}</div></details>`).join("");
   $("#s-cashapp").value = payHandle("cashapp"); $("#s-paypal").value = payHandle("paypal");
@@ -1352,9 +1352,21 @@ $("#settingsForm").addEventListener("submit", async e => {
   document.querySelectorAll("[data-rp]").forEach(i => { if(i.value.trim()) repairPrices[i.dataset.rp] = i.value.trim(); });
   const lo = Math.max(0, parseInt($("#s-min").value) || 0), hi = Math.max(lo+1, parseInt($("#s-max").value) || 7);
   const next = { amazon, addonPrices, stock, promos, fees, discount: Math.max(0, parseFloat($("#s-discount").value) || 0), kitSave: Math.max(0, parseFloat($("#s-kit").value) || 0), repairPrices, pay:{ cashapp:$("#s-cashapp").value.trim(), paypal:$("#s-paypal").value.trim() },
-    slots: $("#s-slots").value.split("\n").map(s=>s.trim()).filter(Boolean), contact: $("#s-contact").value.trim(), siteUrl: $("#s-site").value.trim() || DEFAULTS.siteUrl, tools: settings.tools || {}, leadMin:lo, leadMax:hi };
+    slots: $("#s-slots").value.split("\n").map(s=>s.trim()).filter(Boolean), contact: $("#s-contact").value.trim(), siteUrl: $("#s-site").value.trim() || DEFAULTS.siteUrl, tools: settings.tools || {}, partGaps: partGapList(), leadMin:lo, leadMax:hi };
   try { await db.doc("settings").set(next); toast("Settings saved"); } catch(err){ toast("Couldn't save settings"); }
 });
+/* Settings: parts staff marked that iFixit didn't have */
+function renderGapList(){
+  const box = $("#gapList"); if(!box) return;
+  const list = partGapList();
+  box.innerHTML = list.length ? `<ul class="gap-list">${list.map(k => { const [m, p] = k.split("|"); return `<li><span><b>${esc(p)}</b> for ${esc(m.replace(/\b\w/g, c => c.toUpperCase()))}</span><button type="button" class="qx" data-gapx="${esc(k)}" aria-label="Remove ${esc(p)} for ${esc(m)}">×</button></li>`; }).join("")}</ul>`
+    : `<p class="note">None yet. On a repair's References panel, tap <b>iFixit didn't have it</b> and that model and part goes here, so next time the other stores come first.</p>`;
+  box.querySelectorAll("[data-gapx]").forEach(b => b.onclick = async () => {
+    const partGaps = partGapList().filter(x => x !== b.dataset.gapx);
+    try { await db.doc("settings").set({ ...settings, partGaps }); settings.partGaps = partGaps; renderGapList(); toast("Removed"); } catch(e){ toast("Couldn't save. Try again."); }
+  });
+}
+
 /* Settings: the promotions editor */
 let promoDraft = [];
 const PROMO_CODE = /^[A-Z0-9-]{2,20}$/;
@@ -1516,10 +1528,52 @@ function refsFor(r){
     { k:"Guides", t:"iFixit step-by-step guides", u:"https://www.ifixit.com/Search?query=" + encodeURIComponent(model + " " + r.issue) },
     { k:"Video", t:"YouTube repair videos", u:"https://www.youtube.com/results?search_query=" + encodeURIComponent(model + " " + r.issue + " repair") },
     ...(manuals.length ? manuals : [{ k:"Manual", t:"Service manual search", u:g(model + " service manual pdf") }]),
-    { k:"Prints", t:"Schematic and boardview search", u:g(model + " schematic boardview pdf") },
-    { k:"Parts", t:"iFixit parts and fix kits", u:"https://www.ifixit.com/Search?query=" + encodeURIComponent(model + " " + (PART[r.issue] || r.issue)) },
-    { k:"Parts", t:"Amazon parts (when iFixit doesn't stock it)", u:"https://www.amazon.com/s?k=" + encodeURIComponent(model + " " + (PART[r.issue] || r.issue) + " replacement") }
+    { k:"Prints", t:"Schematic and boardview search", u:g(model + " schematic boardview pdf") }
   ];
+}
+/* ---- where to buy a part: iFixit first, unless it's a part iFixit usually doesn't carry ---- */
+const siteSearch = (domain, q) => "https://www.google.com/search?q=" + encodeURIComponent(`site:${domain} ${q}`);
+const STORES = {
+  ifixit:   { name:"iFixit", why:"Fix kits with tools, lifetime warranty", url:q => "https://www.ifixit.com/Search?query=" + encodeURIComponent(q) },
+  samsung:  { name:"Samsung Parts", why:"Genuine Samsung parts, sold by Encompass, an authorized distributor", url:q => "https://samsungparts.com/search?q=" + encodeURIComponent(q.replace(/^samsung\s+/i, "")) },
+  injured:  { name:"Injured Gadgets", why:"Phone and tablet parts for repair shops, Samsung and Motorola included", url:q => siteSearch("injuredgadgets.com", q) },
+  sentrix:  { name:"MobileSentrix", why:"Phone and tablet parts, back glass, warranty on most parts", url:q => siteSearch("mobilesentrix.com", q) },
+  dell:     { name:"Parts-People", why:"Genuine Dell laptop and Chromebook parts", url:q => siteSearch("parts-people.com", q) },
+  lcd:      { name:"LaptopScreen.com", why:"Laptop and Chromebook screens, lifetime warranty", url:q => siteSearch("laptopscreen.com", q) },
+  encompass:{ name:"Encompass", why:"Authorized parts distributor for laptops and more", url:q => siteSearch("encompass.com", q) },
+  amazon:   { name:"Amazon", why:"Last resort: check the seller and reviews", url:q => "https://www.amazon.com/s?k=" + encodeURIComponent(q + " replacement") }
+};
+/* Parts iFixit usually doesn't carry ("gap"), or carries for only some models ("maybe"), and the stores to try instead */
+const PART_GAPS = [
+  { level:"gap",   test:r => PART[r.issue] === "back glass", why:"iFixit only carries back glass for a few models.", stores:r => [...(isSamsung(r) ? ["samsung"] : []), "sentrix", "injured"] },
+  { level:"maybe", test:r => isSamsung(r), why:"iFixit carries Samsung parts for some Galaxy models, not all.", stores:() => ["samsung", "injured", "sentrix"] },
+  { level:"maybe", test:r => r.device === "phone" && /motorola|moto\b/i.test((r.brand || "") + " " + (r.model || "")), why:"iFixit carries parts for only a few Motorola phones.", stores:() => ["injured", "sentrix"] },
+  { level:"maybe", test:r => r.device === "laptop" && PART[r.issue] === "screen", why:"Chromebook screens are often easier to find at a screen specialist.", stores:r => ["lcd", ...(isDell(r) ? ["dell"] : []), "encompass"] },
+  { level:"maybe", test:r => r.device === "laptop" && ["keyboard","hinges","battery","charging port"].includes(PART[r.issue]), why:"iFixit carries some Chromebook parts, not all.", stores:r => [...(isDell(r) ? ["dell"] : []), "encompass"] },
+  { level:"maybe", test:r => r.device === "tablet" && !/ipad/i.test((r.brand || "") + " " + (r.model || "")), why:"iFixit carries few Android tablet parts.", stores:r => [...(isSamsung(r) ? ["samsung"] : []), "injured", "sentrix"] }
+];
+const isSamsung = r => /samsung|galaxy/i.test((r.brand || "") + " " + (r.model || ""));
+const isDell = r => /dell|3100/i.test((r.brand || "") + " " + (r.model || ""));
+const modelOf = r => (r.brand && r.brand !== "Other" && !String(r.model).toLowerCase().includes(r.brand.toLowerCase().split(" ")[0]) ? r.brand + " " : "") + (r.model || "");
+/* Staff can mark "iFixit didn't have it" for a model and part; next time the other stores come first. */
+const gapKey = r => `${modelOf(r).toLowerCase().replace(/\s+/g, " ").trim()}|${PART[r.issue] || String(r.issue || "").toLowerCase()}`;
+const partGapList = () => (settings.partGaps || []).filter(x => typeof x === "string").slice(0, 200);
+function partSources(r){
+  const part = PART[r.issue] || r.issue, q = modelOf(r) + " " + part;
+  const marked = partGapList().includes(gapKey(r));
+  const rule = PART_GAPS.find(g => g.test(r));
+  const alt = rule ? rule.stores(r) : r.device === "laptop" ? ["encompass"] : ["sentrix", "injured"];
+  const level = marked ? "gap" : rule ? rule.level : "ok";
+  const order = level === "gap" ? [...alt, "ifixit", "amazon"] : level === "maybe" ? ["ifixit", ...alt, "amazon"] : ["ifixit", ...alt.slice(0, 1), "amazon"];
+  return { part, q, level, marked, why: marked ? "You marked that iFixit didn't have this one." : rule ? rule.why : "", links:[...new Set(order)].map(id => ({ id, ...STORES[id], u:STORES[id].url(q) })) };
+}
+function partsHTML(r){
+  if(!PART[r.issue]) return "";
+  const ps = partSources(r);
+  return `<div class="kit-parts kp-${ps.level}"><p class="meta">Where to buy the ${esc(ps.part)} <span class="slash">//</span> ${ps.level === "gap" ? "skip iFixit" : ps.level === "maybe" ? "check iFixit, then these" : "iFixit first"}</p>
+    ${ps.why ? `<p class="note ${ps.level === "gap" ? "c-warn" : ""}">${esc(ps.why)}${ps.level === "gap" ? " Try these first." : ""}</p>` : ""}
+    <ol class="kp-list">${ps.links.map((l, i) => `<li><a href="${esc(l.u)}" target="_blank" rel="noopener noreferrer"><b>${esc(l.name)}${l.id === "ifixit" && ps.level === "gap" ? " (often out)" : ""} ↗</b><small>${esc(l.why)}</small></a>${i === 0 ? `<span class="kp-best">Start here</span>` : ""}</li>`).join("")}</ol>
+    <button type="button" class="linkbtn" data-gapmark="${esc(r.id)}">${ps.marked ? "iFixit has it after all" : "iFixit didn't have it"}</button></div>`;
 }
 const PART = { "Cracked screen":"screen", "Screen":"screen", "Battery":"battery", "Charging port":"charging port", "Won't charge":"charging port", "Back glass":"back glass", "Camera":"camera", "Speaker or mic":"speaker", "Keyboard or trackpad":"keyboard", "Hinge":"hinges" };
 const KIT_INCLUDES = ["phillips","pentalobe","triwing","torx","spudger","suction","tweezers"];
@@ -1530,11 +1584,13 @@ function kitHTML(r){
   const part = PART[r.issue];
   const model = (r.brand && r.brand !== "Other" && !String(r.model).toLowerCase().includes(r.brand.toLowerCase().split(" ")[0]) ? r.brand + " " : "") + (r.model || "");
   const kitCovers = missing.filter(t => KIT_INCLUDES.includes(t));
-  const firstTime = part && missing.length ? `<div class="kit-tip"><b>First time doing this one?</b> Buy the ${esc(part)} as a fix kit. It comes with the part plus the opening tools and drivers${kitCovers.length ? `, which covers ${kitCovers.length} of the ${missing.length} tools you're missing` : ""}.
+  const ps = part ? partSources(r) : null;
+  const firstTime = part && missing.length && ps.level === "gap" ? `<div class="kit-tip"><b>First time doing this one?</b> iFixit usually doesn't have this ${esc(part)}, so buy the part from ${esc(ps.links[0].name)} and get the opening tools separately (links under Tools).</div>` : part && missing.length ? `<div class="kit-tip"><b>First time doing this one?</b> Buy the ${esc(part)} as a fix kit. It comes with the part plus the opening tools and drivers${kitCovers.length ? `, which covers ${kitCovers.length} of the ${missing.length} tools you're missing` : ""}.
       <span class="row" style="gap:8px;margin-top:8px"><a class="btn btn-bone btn-sm" href="https://www.ifixit.com/Search?query=${encodeURIComponent(model + " " + part + " fix kit")}" target="_blank" rel="noopener noreferrer">${esc(part[0].toUpperCase() + part.slice(1))} fix kit on iFixit ↗</a><a class="btn btn-ghost btn-sm" href="https://www.amazon.com/s?k=${encodeURIComponent(model + " " + part + " replacement kit with tools")}" target="_blank" rel="noopener noreferrer">With tools on Amazon ↗</a>${kitCovers.length ? `<button class="btn btn-ghost btn-sm" type="button" data-gotkit="${esc(kitCovers.join(","))}">I bought the kit</button>` : ""}</span></div>` : "";
   return `<div class="kit">
     <div><p class="meta">References <span class="slash">//</span> ${esc(r.model)}, ${esc(r.issue)}</p>
-      <div class="kit-links">${refsFor(r).map(l => `<a href="${esc(l.u)}" target="_blank" rel="noopener noreferrer"><span class="meta">${esc(l.k)}</span>${esc(l.t)} ↗</a>`).join("")}</div></div>
+      <div class="kit-links">${refsFor(r).map(l => `<a href="${esc(l.u)}" target="_blank" rel="noopener noreferrer"><span class="meta">${esc(l.k)}</span>${esc(l.t)} ↗</a>`).join("")}</div>
+      ${partsHTML(r)}</div>
     <div><p class="meta">Tools for this job ${need.length ? `<span class="slash">//</span> ${need.length - missing.length} of ${need.length} on hand` : ""}</p>
       ${need.length ? `<ul class="kit-tools">${need.map(t => { const tool = TOOLS.find(x => x.id === t); const ok = !!have[t]; return `<li class="${ok ? "ok" : "miss"}">${ok ? "✓" : "✗"} ${esc(tool ? tool.name : t)}${ok ? "" : ` <span class="find">${findLinks(tool ? tool.name : t)}</span>`}</li>`; }).join("")}</ul>` : `<p class="note">No special tools.</p>`}
       ${firstTime}
@@ -1679,6 +1735,13 @@ function renderRepairs(snap){
     <td class="acts-cell"><div class="acts"><button class="del kit-btn" type="button" data-notes="${id}" aria-expanded="${openNotes.has(r.id)}">Notes${asLog(r.log).length ? ` <span class="tnum">${asLog(r.log).length}</span>` : ""}</button><button class="del kit-btn" type="button" data-kit="${id}" aria-expanded="${openKits.has(r.id)}">Fix kit</button><button class="del" type="button" data-rmsg="${id}">Message</button>${repairDue(r) && r.tracked !== false && STRIPE_CFG().endpoint ? `<button class="del" type="button" data-binv="${id}">Card invoice</button>` : ""}<button class="del del-x" type="button" data-rdel="${id}" aria-label="Delete repair ${esc(r.number)}">Delete</button></div></td>
   </tr><tr class="kit-row quote-row" ${openQuotes.has(r.id) ? "" : "hidden"} id="qrow-${id}"><td colspan="8"><div class="qed" id="qed-${id}"></div></td></tr><tr class="kit-row" ${openNotes.has(r.id) ? "" : "hidden"} id="notes-${id}"><td colspan="8">${notesHTML(r)}</td></tr><tr class="kit-row" ${openKits.has(r.id) ? "" : "hidden"} id="kit-${id}"><td colspan="8">${kitHTML(r)}</td></tr>`; }).join("");
   labelRows($("#repairsBody"));
+  document.querySelectorAll("[data-gapmark]").forEach(b => b.onclick = async () => {
+    const r = byId[b.dataset.gapmark]; if(!r) return;
+    const k = gapKey(r), list = partGapList(), on = !list.includes(k);
+    const partGaps = on ? [k, ...list].slice(0, 200) : list.filter(x => x !== k);
+    try { await db.doc("settings").set({ ...settings, partGaps }); settings.partGaps = partGaps; toast(on ? `Noted. Next ${modelOf(r)} ${PART[r.issue]}, the other stores come first.` : "OK, iFixit is back on top for this one"); renderRepairs(lastRepairsSnap); renderGapList(); }
+    catch(e){ toast("Couldn't save that. Try again."); }
+  });
   document.querySelectorAll("[data-gotkit]").forEach(b => b.onclick = async () => {
     const add = {}; b.dataset.gotkit.split(",").forEach(t => { add[t] = true; });
     try { await db.doc("settings").set({ ...settings, tools:{ ...(settings.tools || {}), ...add } }); toast("Kit tools marked as on hand"); } catch(e){ toast("Couldn't save. Try again."); }

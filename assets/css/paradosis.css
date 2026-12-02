@@ -2398,3 +2398,20 @@ section#repairs .promo-strip{margin:0 0 16px}
 .qed-head > div{display:flex;flex-direction:column;gap:2px}
 .pr-amt{grid-template-columns:minmax(0,1fr) 104px}
 b span[data-fee],h3 span[data-fee],h2 span[data-fee]{font:inherit!important;color:inherit!important;letter-spacing:inherit!important;text-transform:inherit!important;line-height:inherit!important;display:inline!important;margin:0!important;padding:0!important}
+
+/* ---------- where to buy a part ---------- */
+.kit-parts{display:flex;flex-direction:column;gap:8px;margin-top:14px;padding-top:12px;border-top:1px dashed var(--line-strong)}
+.kit-parts .note{margin:0}
+.kp-list{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:6px}
+.kp-list li{position:relative}
+.kp-list a{display:flex;flex-direction:column;gap:1px;padding:8px 12px;border:1px solid var(--line-strong);border-radius:var(--rad-sm);background:var(--sheet-2);color:var(--ink);text-decoration:none}
+.kp-list a:hover{border-color:var(--bone)}
+.kp-list b{font-size:14px;font-weight:600}
+.kp-list small{font-size:12px;color:var(--ink-soft)}
+.kp-list li:first-child a{border-color:var(--bone);box-shadow:inset 3px 0 0 var(--bone)}
+.kp-best{position:absolute;top:8px;right:10px;font:700 10px var(--f-mono);letter-spacing:.1em;text-transform:uppercase;color:var(--good)}
+.kp-gap .kp-list li:first-child a{border-color:var(--warn);box-shadow:inset 3px 0 0 var(--warn)}
+.kit-parts .linkbtn{align-self:flex-start;font-size:12.5px}
+.gap-list{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:6px}
+.gap-list li{display:flex;justify-content:space-between;align-items:center;gap:10px;padding:8px 12px;border:1px solid var(--line-strong);border-radius:var(--rad-sm);background:var(--sheet-2);font-size:14px}
+.gap-list b{text-transform:capitalize}
