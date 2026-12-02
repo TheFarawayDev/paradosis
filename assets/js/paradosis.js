@@ -800,22 +800,22 @@ function dropStripeCheckout(){ if(stripeCheckout){ try { stripeCheckout.destroy 
 const STRIPE_LOOK = {
   theme: "night",
   variables: {
-    colorPrimary: "#5674ec", colorBackground: "#0e1324", colorText: "#e8ebf2", colorTextSecondary: "#a7afc2",
-    colorTextPlaceholder: "#6f7990", colorDanger: "#f2b3a6", colorSuccess: "#9fd3b0", colorIconTab: "#a7afc2", colorIconTabSelected: "#ffffff",
+    colorPrimary: "#6684ff", colorBackground: "#14306b", colorText: "#f3f6fd", colorTextSecondary: "#bccae8",
+    colorTextPlaceholder: "#8fa2cc", colorDanger: "#f2b3a6", colorSuccess: "#9fd3b0", colorIconTab: "#bccae8", colorIconTabSelected: "#ffffff",
     fontFamily: "'IBM Plex Sans', system-ui, sans-serif", fontSizeBase: "15px", borderRadius: "4px", spacingUnit: "4px",
     focusBoxShadow: "0 0 0 3px rgba(59,91,219,.3)", focusOutline: "none"
   },
   rules: {
-    ".Input": { border: "1px solid #2b3450", boxShadow: "none", backgroundColor: "#090d19" },
-    ".Input:focus": { borderColor: "#5674ec" },
+    ".Input": { border: "1px solid #4a66a8", boxShadow: "none", backgroundColor: "#102759" },
+    ".Input:focus": { borderColor: "#6684ff" },
     ".Input--invalid": { borderColor: "#f2b3a6" },
-    ".Label": { fontFamily: "'IBM Plex Mono', ui-monospace, monospace", fontSize: "11px", letterSpacing: "0.08em", textTransform: "uppercase", color: "#a7afc2" },
-    ".Tab": { border: "1px solid #2b3450", backgroundColor: "#0e1324", boxShadow: "none" },
-    ".Tab:hover": { borderColor: "#5674ec" },
-    ".Tab--selected, .Tab--selected:hover": { backgroundColor: "#3b5bdb", borderColor: "#5674ec", color: "#ffffff" },
+    ".Label": { fontFamily: "'IBM Plex Mono', ui-monospace, monospace", fontSize: "11px", letterSpacing: "0.08em", textTransform: "uppercase", color: "#bccae8" },
+    ".Tab": { border: "1px solid #4a66a8", backgroundColor: "#14306b", boxShadow: "none" },
+    ".Tab:hover": { borderColor: "#6684ff" },
+    ".Tab--selected, .Tab--selected:hover": { backgroundColor: "#4467f0", borderColor: "#8aa2ff", color: "#ffffff" },
     ".TabLabel": { fontWeight: "600" },
-    ".AccordionItem": { border: "1px solid #2b3450", boxShadow: "none" },
-    ".Block": { border: "1px solid #2b3450", boxShadow: "none" }
+    ".AccordionItem": { border: "1px solid #4a66a8", boxShadow: "none" },
+    ".Block": { border: "1px solid #4a66a8", boxShadow: "none" }
   }
 };
 const STRIPE_FONTS = [{ cssSrc: "https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@500&family=IBM+Plex+Sans:wght@400;600&display=swap" }];
