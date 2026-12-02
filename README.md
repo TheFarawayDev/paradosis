@@ -68,7 +68,7 @@ Not legal advice. Check with a parent, a business teacher, or an accountant, and
 - **Collect the tax:** 7% on parts (and laptops); not on separately listed labor or USPS postage. The site and the payment server already do this. Keep your records (the Staff page and Stripe both keep them).
 - **Stripe account owner:** Stripe requires anyone under 18 to have a parent or legal guardian take over as the account owner before it can accept payments. Set the account up under Faros Technologies Inc. with an adult as the representative if you're under 18.
 - **Agreements:** the Repair Agreement and Terms of Sale (revision 2026-12-01) state the tax. Customers agree to them when they book.
-- **Laptop shop:** its checkout doesn't add sales tax yet. Add that before you turn the shop back on with `?shop=true`.
+- **Laptop shop:** checkout adds 7% Indiana sales tax on the laptops, add-ons, and protection plan. "Setup and transfer" is a separately listed service, so it isn't taxed (ask your tax advisor if you're unsure). A promo code comes off before tax. Online payments for laptop orders use the same Stripe checkout as repairs.
 
 ## Back office security (3 layers)
 
