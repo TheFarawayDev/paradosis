@@ -11,7 +11,8 @@
  *   deposit = the fee lines (due once the price is approved)
  *   balance = the item lines (due once the repair is ready)
  *
- * Settings (Cloudflare → Workers → this worker → Settings → Variables and Secrets):
+ * Settings (Cloudflare → Workers → this worker → Settings → Variables and Secrets).
+ * Only the three secrets are required; the rest have working defaults for paradosis.farostechnologiesinc.com.
  *   STRIPE_SECRET_KEY      secret  restricted key (rk_live_...) with write access to
  *                                  Checkout Sessions, Customers, and Invoices
  *   STRIPE_WEBHOOK_SECRET  secret  whsec_... from the webhook endpoint you add in Stripe
@@ -64,7 +65,8 @@ async function stripe(env, method, path, params) {
   if (!r.ok) throw new Error(j.error && j.error.message ? j.error.message : `Stripe error ${r.status}`);
   return j;
 }
-const db = (env, path, init) => fetch(`${env.FIREBASE_DB}/PARADOSIS/${path}.json${env.FIREBASE_DB_SECRET ? `?auth=${encodeURIComponent(env.FIREBASE_DB_SECRET)}` : ""}`, init)
+const DB_URL = env => (env.FIREBASE_DB || "https://fti-tools-default-rtdb.firebaseio.com").replace(/\/+$/, "");
+const db = (env, path, init) => fetch(`${DB_URL(env)}/PARADOSIS/${path}.json${env.FIREBASE_DB_SECRET ? `?auth=${encodeURIComponent(env.FIREBASE_DB_SECRET)}` : ""}`, init)
   .then(r => r.ok ? r.json() : null).catch(() => null);
 
 /* What a repair owes right now, from its tracking record */
@@ -164,20 +166,41 @@ async function verify(env, raw, header) {
 /* Staff check: a Firebase ID token for an account listed under PARADOSIS/admins */
 async function isStaff(env, req) {
   const tok = (req.headers.get("Authorization") || "").replace(/^Bearer\s+/i, "");
-  if (!tok || !env.FIREBASE_API_KEY) return false;
-  const r = await fetch(`https://identitytoolkit.googleapis.com/v1/accounts:lookup?key=${env.FIREBASE_API_KEY}`,
+  if (!tok) return false;
+  const apiKey = env.FIREBASE_API_KEY || "AIzaSyDZh_GMlByZ5I7RrJxErEIyj4U5pL3cp4A";   // public web key from the site's settings
+  const r = await fetch(`https://identitytoolkit.googleapis.com/v1/accounts:lookup?key=${apiKey}`,
     { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ idToken: tok }) }).then(x => x.json()).catch(() => null);
   const uid = r && r.users && r.users[0] && r.users[0].localId;
   return !!uid && (await db(env, `admins/${uid}`)) === true;
 }
 
+const SITE = "https://paradosis.farostechnologiesinc.com";
+
 export default {
   async fetch(req, env) {
+    try { return await handle(req, env); }
+    catch (e) {
+      // Never let an unexpected error come back without CORS headers (browsers report that as "blocked by CORS").
+      const origin = req.headers.get("Origin") || "";
+      return new Response(JSON.stringify({ error: "The payment server hit an error. Try again in a minute." }), { status: 500,
+        headers: { "Content-Type": "application/json", "Access-Control-Allow-Origin": originsFor(env).includes(origin) ? origin : SITE, "Vary": "Origin" } });
+    }
+  }
+};
+
+/* Sites allowed to call this server: ALLOWED_ORIGIN (comma-separated), SITE_URL, and the live site. */
+function originsFor(env) {
+  const list = [env.ALLOWED_ORIGIN, env.SITE_URL, SITE].join(",").split(",").map(s => s.trim().replace(/\/+$/, "")).filter(Boolean);
+  return [...new Set(list.flatMap(o => o.startsWith("https://") && !o.includes("://www.") ? [o, o.replace("https://", "https://www.")] : [o]))];
+}
+
+async function handle(req, env) {
+  {
     const url = new URL(req.url);
     const origin = req.headers.get("Origin") || "";
-    const allowed = (env.ALLOWED_ORIGIN || "").split(",").map(s => s.trim()).filter(Boolean);
+    const allowed = originsFor(env);
     const cors = { "Access-Control-Allow-Origin": allowed.includes(origin) ? origin : allowed[0] || "null",
-      "Access-Control-Allow-Methods": "GET, POST, OPTIONS", "Access-Control-Allow-Headers": "Content-Type, Authorization", "Vary": "Origin" };
+      "Access-Control-Allow-Methods": "GET, POST, OPTIONS", "Access-Control-Allow-Headers": "Content-Type, Authorization", "Access-Control-Max-Age": "86400", "Vary": "Origin" };
     const reply = (status, body) => new Response(JSON.stringify(body), { status, headers: { ...cors, "Content-Type": "application/json" } });
 
     // Stripe calls this one directly, so it's checked by signature, not origin
@@ -203,15 +226,15 @@ export default {
       return reply(200, {
         service: "Paradosis payments",
         note: url.pathname === "/" || url.pathname === "/health" ? "Setup check." : `${url.pathname} only accepts POST requests from the website or Stripe. Opening it in a browser won't do anything.`,
-        ready: !!(key && env.STRIPE_WEBHOOK_SECRET && env.FIREBASE_DB_SECRET && env.FIREBASE_DB && env.SITE_URL && env.ALLOWED_ORIGIN),
+        ready: !!(key && env.STRIPE_WEBHOOK_SECRET && env.FIREBASE_DB_SECRET),
         checks: {
           STRIPE_SECRET_KEY: key ? (key.startsWith("rk_live_") ? "set (restricted, live)" : key.startsWith("rk_test_") ? "set (restricted, test)" : key.startsWith("sk_") ? "set (full secret key: use a restricted key instead)" : "set, but doesn't look like a Stripe key") : "missing",
           STRIPE_WEBHOOK_SECRET: env.STRIPE_WEBHOOK_SECRET ? (String(env.STRIPE_WEBHOOK_SECRET).startsWith("whsec_") ? "set" : "set, but doesn't start with whsec_") : "missing",
           FIREBASE_DB_SECRET: env.FIREBASE_DB_SECRET ? "set" : "missing (repairs won't be marked paid automatically)",
-          FIREBASE_DB: env.FIREBASE_DB || "missing",
-          FIREBASE_API_KEY: env.FIREBASE_API_KEY ? "set" : "missing (staff Card invoice button won't work)",
-          SITE_URL: env.SITE_URL || "missing",
-          ALLOWED_ORIGIN: env.ALLOWED_ORIGIN || "missing",
+          FIREBASE_DB: DB_URL(env),
+          FIREBASE_API_KEY: env.FIREBASE_API_KEY ? "set" : "default (site's public key)",
+          SITE_URL: env.SITE_URL || `${SITE} (default)`,
+          allowedSites: originsFor(env),
           tax: autoTax(env) ? "Stripe Tax" : `flat ${env.SALES_TAX_RATE !== undefined ? env.SALES_TAX_RATE : 0.07} on parts`,
           returnShipping: env.STRIPE_SHIPPING_RATES ? "shipping rates" : env.SHIPPING_FLAT ? `flat $${env.SHIPPING_FLAT}` : "address only, no charge"
         }
@@ -229,7 +252,7 @@ export default {
         const email = rep && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(String(rep.contact || "").trim()) ? String(rep.contact).trim() : undefined;
         const s = await stripe(env, "POST", "/v1/checkout/sessions", {
           mode: "payment", ui_mode: "elements", customer_email: email,
-          return_url: `${env.SITE_URL}/?checkout={CHECKOUT_SESSION_ID}#track`,
+          return_url: `${(env.SITE_URL || SITE).replace(/\/+$/, "")}/?checkout={CHECKOUT_SESSION_ID}#track`,
           client_reference_id: code, integration_identifier: INTEGRATION_ID,
           line_items: withTax(env, d.lines).map(l => ({ quantity: 1, price_data: { currency: "usd", unit_amount: l.amount,
             tax_behavior: autoTax(env) ? "exclusive" : undefined, product_data: { name: l.name, tax_code: taxCode(env, l.kind) } } })),
@@ -270,4 +293,4 @@ export default {
       return reply(400, { error: e.message || "Something went wrong." });
     }
   }
-};
+}
