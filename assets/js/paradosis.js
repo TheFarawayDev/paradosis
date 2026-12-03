@@ -1168,6 +1168,7 @@ const issueLabel = (list, max) => { const all = list.join(", "); if(all.length <
 const G = {
   genuine:["Genuine", "New, from the maker. Best match for color, brightness, and features. Costs the most."],
   refurb:["Refurbished original", "An original screen with new glass, restored to work like new. Costs less."],
+  used:["Used original", "A genuine part taken from another device, tested before we put it in. Costs less than new genuine."],
   aftermarket:["Aftermarket", "New, made by another company. Costs the least."],
   recommend:["Not sure", "We'll recommend one with your price."] };
 const grades = (...k) => ({ key:"grade", label:"Which grade?", opts:k.map(x => [x, ...G[x]]) });
@@ -1186,6 +1187,7 @@ function partQuestions(dev, issue, st){
   }
   if(part === "charging port"){
     if(dev === "laptop") q.push({ key:"which", label:"What isn't working?", opts:[["port", "The charging port", "The plug is loose, or it only charges at an angle."], ["charger", "The charger", "The charger is broken or lost."], ["unsure", "Not sure", "We'll test both."]] });
+    if(st.which !== "charger") q.push(grades("genuine", "used", "aftermarket", "recommend"));
   }
   if(part === "back glass"){
     q.push({ key:"which", label:"What's broken?", opts:[["glass", "Just the back glass", "The glass is cracked; the frame is fine."], ["housing", "Glass and frame", "The frame is bent or dented too, so it needs a full housing."], ["unsure", "Not sure", "We'll check."]] });
@@ -1207,7 +1209,7 @@ function partQuestions(dev, issue, st){
   return q;
 }
 /* Parts where the grade makes no real difference, so we just buy a good new one */
-const NO_GRADE = ["charging port", "speaker", "keyboard", "hinges"];
+const NO_GRADE = ["speaker", "keyboard", "hinges"];
 const outKey = (dev, part, key, val) => `${dev}.${String(part || "").replace(/\s+/g, "-")}.${key}.${val}`;
 const isOut = (dev, part, key, val) => !["recommend", "unsure"].includes(val) && (settings.outOfStock || []).includes(outKey(dev, part, key, val));
 let partState = {};   // slug -> { grade, kind, which }
@@ -1248,7 +1250,7 @@ function quoteLineName(dev, issue, ch){
     : part === "keyboard" ? (ch.which === "trackpad" ? "Trackpad" : ch.which === "both" ? "Keyboard and trackpad" : "Keyboard")
     : PART_NAME[part] || part;
   const kind = ch.kind ? { "soft-oled":"soft OLED", "hard-oled":"hard OLED", lcd:"LCD", standard:"standard", high:"high capacity", logo:"with logo", nologo:"no logo" }[ch.kind] : "";
-  const grade = { genuine:"genuine", refurb:"refurbished original", aftermarket: dev === "laptop" && part === "screen" ? "compatible" : "aftermarket" }[ch.grade] || "";
+  const grade = { genuine:"genuine", refurb:"refurbished original", used:"used original", aftermarket: dev === "laptop" && part === "screen" ? "compatible" : "aftermarket" }[ch.grade] || "";
   const tail = [kind, grade].filter(Boolean).join(", ");
   return tail ? `${base} (${tail})` : base;
 }
@@ -1266,7 +1268,7 @@ function renderPartPick(){
       ${qs.map(q => { const on = q.opts.find(o => o[0] === st[q.key]);
         return `<div class="pp-q"><span class="pp-ql" id="pq-${slug}-${q.key}">${esc(q.label)}</span><div class="pp-chips" role="radiogroup" aria-labelledby="pq-${slug}-${q.key}">${q.opts.map(o => `<label class="pp-chip ${o.out ? "out" : ""}"><input type="radio" name="pp-${slug}-${q.key}" data-pslug="${slug}" data-pkey="${q.key}" value="${o[0]}" ${o[0] === st[q.key] ? "checked" : ""} ${o.out ? "disabled" : ""}><span>${esc(o[1])}${o.out ? `<small>Out of stock</small>` : ""}</span></label>`).join("")}</div>${on && on[2] ? `<p class="pp-desc">${esc(on[2])}</p>` : ""}</div>`; }).join("")}
       ${(settings.outOfStock || []).includes(outKey(dev, PART[issue], "part", "all")) ? `<p class="note c-warn">We're out of these right now. You can still book; we'll order one, which can add a few days.</p>` : ""}
-      ${NO_GRADE.includes(PART[issue]) || (PART[issue] === "camera" && st.which === "lens") ? `<p class="note">We use a new part. For this one, a good aftermarket part works just like the original, so there's nothing to choose.</p>` : ""}
+      ${NO_GRADE.includes(PART[issue]) || (PART[issue] === "camera" && st.which === "lens") || (PART[issue] === "charging port" && st.which === "charger") ? `<p class="note">We use a new part. For this one, a good aftermarket part works just like the original, so there's nothing to choose.</p>` : ""}
       ${brand === "iPhone" && dev === "phone" && ["screen", "battery"].includes(PART[issue]) && ["refurb", "aftermarket"].includes(st.grade) ? `<p class="note">Newer iPhones show a notice in Settings for a ${PART[issue]} that wasn't installed through Apple.${PART[issue] === "screen" ? " Touch and Face ID still work; True Tone may not." : " Battery Health may not show a percentage."}</p>` : ""}
     </fieldset>`; }).join("")
     + (checkOnly.length ? `<p class="note pp-check"><b>${esc(checkOnly.join(", "))}:</b> we'll check it first, then tell you what it needs in your price.</p>` : "")
@@ -1743,7 +1745,7 @@ const localYmd = () => { const d = new Date(); return `${d.getFullYear()}-${Stri
 function partSources(r){
   const part = PART[r.issue] || r.issue;
   const ch = r._ch || {};
-  const gradeQ = ch.grade === "genuine" ? " genuine" : ch.grade === "refurb" ? " refurbished original" : ch.grade === "aftermarket" ? ({ "soft-oled":" soft OLED", "hard-oled":" hard OLED", lcd:" LCD", high:" high capacity", logo:" with logo", nologo:" no logo" }[ch.kind] || " aftermarket") : "";
+  const gradeQ = ch.grade === "genuine" ? " genuine" : ch.grade === "refurb" ? " refurbished original" : ch.grade === "used" ? " original pulled" : ch.grade === "aftermarket" ? ({ "soft-oled":" soft OLED", "hard-oled":" hard OLED", lcd:" LCD", high:" high capacity", logo:" with logo", nologo:" no logo" }[ch.kind] || " aftermarket") : "";
   const what = r._ch ? quoteLineName(r.device, r.issue, { which:ch.which }).toLowerCase() : part;
   const q = modelOf(r) + " " + what + gradeQ;
   const marked = partGapList().includes(gapKey(r));
@@ -1756,10 +1758,14 @@ function partSources(r){
   if((ch.grade === "aftermarket" || ch.grade === "refurb") && r.device !== "laptop") order = ["sentrix", "injured", ...order.filter(x => !["sentrix","injured"].includes(x))];
   if(ch.grade === "genuine" && apple) order = ["apple", ...order];
   if(ch.grade === "genuine" && isSamsung(r)) order = ["samsung", ...order.filter(x => x !== "samsung")];
+  // iFixit only sells aftermarket charging ports; genuine and used ones come from the parts suppliers.
+  const portNotIfixit = part === "charging port" && ["genuine", "used"].includes(ch.grade);
+  if(ch.grade === "used" && r.device !== "laptop") order = ["sentrix", "injured", ...order.filter(x => !["sentrix","injured"].includes(x))];
+  if(portNotIfixit) order = [...(r.device === "laptop" ? [...(isDell(r) ? ["dell"] : []), "encompass"] : ["sentrix", "injured"]), ...order.filter(x => x !== "ifixit")];
   // Stores marked out of this part for this model drop to the bottom until the mark lapses.
   const links = [...new Set(order)].map(id => ({ id, ...STORES[id], u:STORES[id].url(q), outOn: storeOutDate(r, id) }));
   const sorted = [...links.filter(l => !l.outOn), ...links.filter(l => l.outOn)];
-  return { part: what, q, level, marked, choice: r._ch ? choiceWords(r.device, r.issue, ch) : "", why: marked ? "You marked that iFixit doesn't sell this one." : rule ? rule.why : "", links: sorted, first: sorted.find(l => !l.outOn) || null, allOut: sorted.every(l => l.outOn) };
+  return { part: what, q, level, marked, choice: r._ch ? choiceWords(r.device, r.issue, ch) : "", why: portNotIfixit ? `iFixit only sells aftermarket charging ports, so for ${ch.grade === "used" ? "a used original" : "a genuine one"} start here.` : marked ? "You marked that iFixit doesn't sell this one." : rule ? rule.why : "", links: sorted, first: sorted.find(l => !l.outOn) || null, allOut: sorted.every(l => l.outOn) };
 }
 function partsHTML(r){
   const list = partChoices(r);
