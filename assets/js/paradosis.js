@@ -949,10 +949,32 @@ const STRIPE_LOOK = {
   }
 };
 const STRIPE_FONTS = [{ cssSrc: "https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@500&family=IBM+Plex+Sans:wght@400;600&display=swap" }];
+/* Plan payments: what autopay would cover after this one, if it isn't on already */
+function autopayChoice(o){
+  if(o.stage !== "plan" || !trackData || trackShown !== o.number || (trackAutopay && trackAutopay.on)) return null;
+  const rows = (planRows(trackData.plan) || []).filter(x => !x.paid);
+  const rest = rows.slice(1);
+  return rest.length ? { rest, total: Math.round(rest.reduce((a, x) => a + x.amount, 0) * 100) / 100 } : null;
+}
+function autopayBoxHTML(o, ch){
+  const a = o.autopay || {}, on = !!a.want, agreed = !!a.agree;
+  return `<div class="sx-ap ${on ? "on" : ""}">
+    <label class="check"><input type="checkbox" data-apwant ${on ? "checked" : ""}> <span><b>Pay the rest automatically</b><small>Save this card and we charge the other ${ch.rest.length} payment${ch.rest.length === 1 ? "" : "s"} (${money(ch.total)}) on ${ch.rest.length === 1 ? "its date" : "their dates"}. Turn it off any time.</small></span></label>
+    ${on ? `<div class="sx-apf">
+      <div class="row2"><div class="field"><label for="sxap-name">Cardholder's full name</label><input id="sxap-name" autocomplete="cc-name" maxlength="80" value="${esc(a.payer || "")}" ${agreed ? "disabled" : ""}></div>
+        <div class="field"><label for="sxap-rel">The cardholder is</label><select id="sxap-rel" ${agreed ? "disabled" : ""}>${[["self","The student"],["parent","A parent"],["guardian","A legal guardian"],["other","Someone else paying for them"]].map(([v, l]) => `<option value="${v}" ${a.rel === v ? "selected" : ""}>${l}</option>`).join("")}</select></div></div>
+      <div class="field"><label for="sxap-mail">Cardholder's email, for receipts</label><input id="sxap-mail" type="email" autocomplete="email" maxlength="120" value="${esc(a.email || "")}" ${agreed ? "disabled" : ""}></div>
+      <div class="ap-mandate"><p>I authorize Paradosis, a Faros Technologies Inc. company, to save this card and charge it for the remaining payments on plan <b>${esc(o.number)}</b>: ${ch.rest.map(x => `<b>${money(x.amount)}</b> on ${esc(x.date ? fmtDate(parseYmd(x.date)) : "its date")}`).join(", ")}, totaling <b>${money(ch.total)}</b>, plus any payment that becomes past due. No interest or fees. If a charge is declined, Stripe may try again over the next few days. This lasts until the plan is paid in full or I turn autopay off on the Track page or by contacting Paradosis at least one day before a charge. I'm the cardholder or have their permission, and I've read the <a href="#autopay-authorization">Autopay Authorization (PD-06)</a>.</p></div>
+      <label class="check"><input type="checkbox" data-apagree ${agreed ? "checked" : ""}> <span>I agree. Typing the cardholder's name above is my signature.</span></label>
+      <p class="err" data-aperr2 hidden></p>
+    </div>` : ""}</div>`;
+}
 async function renderCardStripe(el, o){
   dropStripeCheckout();
+  const apc = autopayChoice(o), apOn = !!(apc && o.autopay && o.autopay.want && o.autopay.agree);
   el.innerHTML = `<form class="cf sx" novalidate>
     <div class="cf-head"><span class="meta">Amount due</span><span class="cf-amt tnum" data-sxamt>${money(o.total)}</span></div>
+    ${apc ? autopayBoxHTML(o, apc) : ""}
     <div class="sx-express" data-sxexwrap hidden>
       <div class="sx-exhead"><span class="meta">Fast checkout</span><button class="sx-hint" type="button" data-sxhint hidden aria-label="Show more fast checkout options">More <span aria-hidden="true">→</span></button></div>
       <div class="sx-scroll" data-sxscroll tabindex="0" aria-label="Fast checkout options"><div class="sx-row" data-sxex></div></div>
@@ -961,12 +983,26 @@ async function renderCardStripe(el, o){
     <div class="sx-slot" data-sxcontact hidden></div>
     <div class="sx-slot" data-sxship hidden><span class="meta">Mail it back to</span><div data-sxaddr></div><div class="sx-rates" data-sxrates></div></div>
     <div class="sx-slot sx-pe" data-sxpay><div class="sx-skel" aria-hidden="true"><i></i><i></i><i></i></div><p class="note">Loading secure checkout…</p></div>
-    <button class="btn btn-bone sq-pay" type="submit" data-sxbtn disabled>Pay ${money(o.total)}</button>
+    <button class="btn btn-bone sq-pay" type="submit" data-sxbtn disabled>Pay ${money(o.total)}${apOn ? " and turn on autopay" : ""}</button>
     <p class="err" data-sxerr hidden></p>
-    <p class="cf-note"><svg aria-hidden="true"><use href="#i-lock"/></svg>Processed by Stripe. Your card and bank details go to Stripe, never to Paradosis.</p></form>`;
+    <p class="cf-note"><svg aria-hidden="true"><use href="#i-lock"/></svg>Processed by Stripe. Your card and bank details go to Stripe, never to Paradosis.${apOn ? " Stripe saves the card for autopay." : ""}</p></form>`;
   const q = s => el.querySelector(s), btn = q("[data-sxbtn]"), err = q("[data-sxerr]");
   const showErr = m => { err.textContent = m; err.hidden = !m; };
   let info = null, secret = "", actions = null;
+  // Autopay checkbox: turning it on (and agreeing) restarts checkout so Stripe saves the card with this payment
+  if(apc){
+    const restart = ap => renderCardStripe(el, { ...o, autopay: ap });
+    const read = () => ({ want: true, payer: (q("#sxap-name") || {}).value || "", rel: (q("#sxap-rel") || {}).value || "self", email: (q("#sxap-mail") || {}).value || "" });
+    q("[data-apwant]").onchange = e => restart(e.target.checked ? { ...(o.autopay || {}), want: true, agree: false } : { ...(o.autopay || {}), want: false, agree: false });
+    const ag = q("[data-apagree]");
+    if(ag) ag.onchange = () => {
+      const a = read(), e2 = q("[data-aperr2]"), bad = m => { e2.textContent = m; e2.hidden = false; ag.checked = false; };
+      if(!ag.checked) return restart({ ...o.autopay, agree: false });
+      if(a.payer.trim().length < 3) return bad("Type the cardholder's full name first.");
+      if(!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(a.email.trim())) return bad("Add the cardholder's email so Stripe can send receipts.");
+      restart({ ...a, payer: a.payer.trim(), email: a.email.trim(), agree: true });
+    };
+  }
   const getActions = async checkout => {
     if(actions) return actions;
     const la = await checkout.loadActions();
@@ -977,14 +1013,15 @@ async function renderCardStripe(el, o){
     const ref = String(secret.split("_secret_")[0] || "").slice(0, 60);
     try { if(db && myId && ref) await db.doc("payments/" + myId + "/" + ref).set({ order:o.number, amount:Number(o.total), status:"complete", at:new Date().toISOString(), method:"stripe", ref }); } catch(e2){}
     dropStripeCheckout();
-    el.innerHTML = `<div class="sq-done">${slot(stamp("Paid", "good", "lg press"), "Payment", "paper")}<p>Payment received. Stripe emails your receipt.</p></div>`;
+    el.innerHTML = `<div class="sq-done">${slot(stamp("Paid", "good", "lg press"), "Payment", "paper")}<p>Payment received. Stripe emails your receipt.${apOn ? " Autopay is on for the rest; your schedule updates here in a moment." : ""}</p></div>`;
     const st = el.parentElement && el.parentElement.querySelector("[data-paystate]"); if(st) st.textContent = o.kind === "repair" ? "Thanks! Your repair updates as soon as Stripe confirms it." : "Thanks! Your order shows Paid as soon as Stripe confirms it.";
     toast("Payment complete");
   };
   try {
     const S = await loadStripeJs();
     stripeObj = stripeObj || S(STRIPE_CFG().publishableKey);
-    const sec = stripeApi("/checkout", { method:"POST", headers:{ "Content-Type":"application/json" }, body:JSON.stringify({ code:o.number, stage:o.stage === "plan" ? "plan" : o.kind === "repair" ? o.stage : "order" }) })
+    const sec = stripeApi("/checkout", { method:"POST", headers:{ "Content-Type":"application/json" }, body:JSON.stringify({ code:o.number, stage:o.stage === "plan" ? "plan" : o.kind === "repair" ? o.stage : "order",
+      ...(apOn ? { autopay:{ payer:o.autopay.payer, rel:o.autopay.rel, email:o.autopay.email, agree:true, version:AP_VERSION } } : {}) }) })
       .then(j => { info = j; return (secret = j.clientSecret); });
     sec.catch(() => {});   // handled below; stops a stray "uncaught" in the console
     const checkout = stripeCheckout = stripeObj.initCheckoutElementsSdk({ clientSecret: sec, elementsOptions: { appearance: STRIPE_LOOK, fonts: STRIPE_FONTS } });
@@ -1015,7 +1052,7 @@ async function renderCardStripe(el, o){
     checkout.on("change", ss => {
       btn.disabled = !ss.canConfirm;
       const amt = ss.total && ss.total.total && ss.total.total.amount;
-      if(amt){ btn.textContent = `Pay ${amt}`; q("[data-sxamt]").textContent = amt; }
+      if(amt){ btn.textContent = `Pay ${amt}${apOn ? " and turn on autopay" : ""}`; q("[data-sxamt]").textContent = amt; }
       const opts = ss.shippingOptions || [], pick = ss.shipping && ss.shipping.shippingOption && ss.shipping.shippingOption.id;
       const key = opts.map(x => x.id).join() + "|" + pick;
       if(info.shipping && opts.length && key !== shown.rates){
@@ -2897,7 +2934,7 @@ function renderTrack(code, t, press){
         <div><span class="meta">Last update</span><b>${esc(fmtStamp(t.updatedAt))}</b></div>
       </div>
       ${planRows(t.plan) ? `<div class="tr-pay"><p class="meta">Payments</p>${planSchedHTML(t.plan, !cancelled)}</div>` : ""}
-      ${orderDue(t) ? `<div class="tr-pay"><p class="meta">${planRows(t.plan) ? "Make a payment" : "Payment"}</p><div id="trOrderPay"></div></div>` : ""}
+      ${orderDue(t) ? `<div class="tr-pay"><p class="meta">${planRows(t.plan) ? "Make a payment" : "Payment"}</p><div id="trOrderPay"></div>${planRows(t.plan) ? `<div id="trAutopay"></div>` : ""}</div>` : ""}
       ${trackBillsHTML()}
       ${!cancelled ? `<div id="trPlan"></div>` : ""}
       ${t.status === "delivered" ? `<div id="trRate"></div>` : ""}`;
@@ -2928,7 +2965,7 @@ function renderTrack(code, t, press){
       </div>
       ${isHeld(t) ? `<p class="tr-hold"><b>Held for payment.</b> It's fixed and waiting. We'll hand it back once the balance is paid.</p>` : ""}
       ${quoteLabel(t) ? `<div class="tr-quote"><p class="meta">Price breakdown</p>${quoteViewHTML(t)}</div>` : ""}
-      ${repairMoney(t).lines.length && t.status !== "declined" ? `<div class="tr-pay"><p class="meta">Payments</p>${paySteps(t)}${repairDue(t) ? `<div id="trPayBox"></div>` : ""}</div>` : ""}
+      ${repairMoney(t).lines.length && t.status !== "declined" ? `<div class="tr-pay"><p class="meta">Payments</p>${paySteps(t)}${repairDue(t) ? `<div id="trPayBox"></div>` : ""}${planRows(t.plan) ? `<div id="trAutopay"></div>` : ""}</div>` : ""}
       ${trackOutHTML(t)}
       ${trackBillsHTML()}
       ${t.status === "quoted" ? `<div id="trDecide" class="tr-decide"></div>` : ""}
@@ -2937,6 +2974,7 @@ function renderTrack(code, t, press){
   }
   renderPlanAsk(code, t);
   if($("#trRate")) renderRate(code, t);
+  if($("#trAutopay")) renderAutopay(code, t);
   const wb = document.querySelector("[data-warranty]"); if(wb) wb.onclick = () => { fbWarranty = code; renderRate(code, t); setTimeout(() => { $("#trRate")?.scrollIntoView({ behavior: reduceMotion ? "auto" : "smooth", block:"center" }); $("#wNote")?.focus(); }, 60); };
   if($("#trDecide") || $("#trPayBox")) refreshTrackDecide();
   const pr = el.querySelector(".prog");
@@ -3033,10 +3071,10 @@ let trackAutopay = null, apUnsub = null, apOpen = false;
 const AP_VERSION = "PD-06 2026-12-03";
 const cardWord = b => ({ visa:"Visa", mastercard:"Mastercard", amex:"American Express", discover:"Discover", jcb:"JCB", diners:"Diners Club", unionpay:"UnionPay", link:"Link" }[String(b || "").toLowerCase()] || "Card");
 function renderAutopay(code, t){
-  const box = $("#trPlan"); if(!box) return;
+  const box = $("#trAutopay"); if(!box) return;
   const rows = planRows(t.plan), left = rows ? rows.filter(x => !x.paid) : [];
   if(!left.length || !stripeReady() || ["declined","cancelled"].includes(t.status)){ if(!box.querySelector(".sx")) box.innerHTML = ""; return; }
-  if(box.querySelector("[data-apform] .sx")) return;   // card form open: don't redraw under the payer
+  if(box.querySelector("[data-apform] .sx, [data-apform] form")) return;   // form open: don't redraw under the payer
   const ap = trackAutopay, next = left[0], nextDay = next.date ? fmtDate(parseYmd(next.date)) : "when we confirm";
   if(ap && ap.on){
     const fail = ap.failed && ap.failed.at;
@@ -3054,15 +3092,14 @@ function renderAutopay(code, t){
     };
     return;
   }
-  box.innerHTML = `<details class="autopay" ${apOpen ? "open" : ""}><summary><span class="pa-ico" aria-hidden="true"><svg><use href="#i-card"/></svg></span><span><b>Turn on autopay</b><small>Charge a saved card on each due date. Next: ${money(next.amount)} on ${esc(nextDay)}.</small></span></summary><div data-apform></div></details>`;
-  const d = box.querySelector("details");
-  d.addEventListener("toggle", () => { apOpen = d.open; if(d.open) renderAutopayForm(code, t, false); });
-  if(apOpen) renderAutopayForm(code, t, false);
+  if(apOpen) return renderAutopayForm(code, t, false);
+  box.innerHTML = `<div class="ap-off"><span class="meta">Autopay</span><p>Off. Check <b>Pay the rest automatically</b> when you pay by card, and each payment after that is charged on its date. <button type="button" class="linkbtn" data-apnow>Turn it on without paying now</button></p></div>`;
+  box.querySelector("[data-apnow]").onclick = () => { apOpen = true; renderAutopayForm(code, t, false); };
 }
 function renderAutopayForm(code, t, change){
-  const box = $("#trPlan"); if(!box) return;
-  let el = box.querySelector("[data-apform]");
-  if(!el){ box.innerHTML = `<div class="autopay"><div data-apform></div></div>`; el = box.querySelector("[data-apform]"); }
+  const box = $("#trAutopay"); if(!box) return;
+  box.innerHTML = `<div class="autopay"><div data-apform></div></div>`;
+  const el = box.querySelector("[data-apform]");
   const rows = planRows(t.plan).filter(x => !x.paid), total = rows.reduce((a, x) => a + x.amount, 0);
   el.innerHTML = `<form class="ap-body" novalidate>
     <p class="note">${change ? "Save a new card. It replaces the old one for every payment left." : "We'll charge this card for each payment left on its due date, at about 8 a.m. Any payment already due is charged right away."}</p>
@@ -3073,10 +3110,10 @@ function renderAutopayForm(code, t, change){
     <div class="ap-mandate"><p><b>Autopay authorization.</b> I authorize Paradosis, a Faros Technologies Inc. company, to charge the card I save below for each remaining payment on plan <b>${esc(code)}</b>: <b>${rows.length} payment${rows.length === 1 ? "" : "s"} totaling ${money(total)}</b>, in the amounts and on the dates shown above (about two weeks apart), plus any payment already past due. The amounts never include interest or fees. If a charge is declined, Stripe may try again over the next few days. This authorization lasts until the plan is paid in full or I turn autopay off on this page or by contacting Paradosis at least one day before a charge. I'm the cardholder or have the cardholder's permission, and I've read the <a href="#autopay-authorization">Autopay Authorization (PD-06)</a> and the <a href="#payment-policy">Payment and Non-Payment Policy (PD-05)</a>.</p></div>
     <label class="check"><input type="checkbox" id="ap-ok"> <span>I agree. Typing the cardholder's name above is my signature.</span></label>
     <p class="err" data-aperr hidden></p>
-    <div class="btn-row"><button type="submit" class="btn btn-bone">Continue to card details</button>${change ? `<button type="button" class="btn btn-ghost" data-apcancel>Keep my card</button>` : ""}</div>
+    <div class="btn-row"><button type="submit" class="btn btn-bone">Continue to card details</button><button type="button" class="btn btn-ghost" data-apcancel>${change ? "Keep my card" : "Not now"}</button></div>
   </form>`;
   const f = el.querySelector("form"), err = el.querySelector("[data-aperr]"), showErr = m => { err.textContent = m; err.hidden = !m; };
-  const cx = el.querySelector("[data-apcancel]"); if(cx) cx.onclick = () => { apOpen = false; renderAutopay(code, t); };
+  const cx = el.querySelector("[data-apcancel]"); if(cx) cx.onclick = () => { apOpen = false; $("#trAutopay").innerHTML = ""; renderAutopay(code, t); };
   f.onsubmit = async e => {
     e.preventDefault(); showErr("");
     const payer = $("#ap-name").value.trim(), mail = $("#ap-mail").value.trim(), rel = $("#ap-rel").value;
@@ -3135,7 +3172,7 @@ let planReq = null, planUnsub = null, planPick = 3, planOpen = false;
 function renderPlanAsk(code, t){
   const box = $("#trPlan"); if(!box || !t) return;
   const kind = t.kind === "order" ? "order" : "repair";
-  if(planRows(t.plan)){ renderAutopay(code, t); return; }
+  if(planRows(t.plan)){ box.innerHTML = ""; return; }
   const req = planReq;
   if(req && req.status === "asked"){
     box.innerHTML = `<div class="planask sent"><div class="pa-head">${stamp("Plan requested", "info", "sm")}<b>${req.n} payments, 0% interest</b></div>

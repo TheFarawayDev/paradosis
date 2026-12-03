@@ -182,7 +182,8 @@ The Tools tab is a bench shopping list of about 70 tools in 10 groups (heat and 
 
 ## Autopay for payment plans
 
-- After a plan is confirmed, the Track page offers **Turn on autopay**. The payer enters the cardholder's name, who they are (the student, a parent, a guardian, or someone else), and an email for receipts, reads and agrees to the autopay authorization (PD-06), then saves a card in Stripe's secure card form. Nothing is charged at that moment unless a payment is already past due.
+- When paying a plan payment by card on the Track page, the payer can check **Pay the rest automatically** right in the payment box. They fill in the cardholder's name, relationship, and email, agree to the authorization, and Stripe saves the card while it takes that payment; the other payments are then charged on their dates. The Payments box also has **Turn it on without paying now**, which saves a card without a payment (the steps below).
+- Without paying now: The payer enters the cardholder's name, who they are (the student, a parent, a guardian, or someone else), and an email for receipts, reads and agrees to the autopay authorization (PD-06), then saves a card in Stripe's secure card form. Nothing is charged at that moment unless a payment is already past due.
 - Each unpaid payment then becomes a Stripe invoice that charges the saved card on its due date at about 8 a.m. Fort Wayne time. Payments paid another way (cash, a Pay link) cancel that charge automatically.
 - A declined charge shows **Card declined** on the Track page and on the plan in the back office. Stripe retries it on its own (Smart Retries), the payer can switch cards, and staff can tap **Try the card again** in the invoice history.
 - The payer or staff can **turn off autopay** at any time. That cancels the scheduled charges, removes the card from Stripe, and sends a Pay link for each payment instead.
