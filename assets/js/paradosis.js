@@ -75,7 +75,7 @@ const DEVICES = {
     prep:["Back it up","Charge it if it still turns on","Take off the case or keyboard cover"], issues:["Cracked screen","Battery","Charging port","Won't turn on","Software","Other"] },
   laptop:{ name:"Laptops", one:"Laptop or Chromebook", icon:"i-laptop", brands:["Chromebook","Windows","Mac","Other"], ph:"e.g. Dell 3100, HP 11 G9",
     prep:["Save your files to the cloud or a USB drive","Include the charger","Write down any error message you see"], issues:["Screen","Keyboard or trackpad","Battery","Won't charge","Hinge","Won't turn on","Software or reset","Other"] },
-  console:{ name:"Game consoles", one:"Game console or controller", icon:"i-console", brands:["Nintendo Switch","PlayStation","Xbox","Steam Deck","Controller","Retro handheld","Other"], ph:"e.g. Switch OLED, PS5, DualSense, Game Boy Color",
+  console:{ name:"Consoles", one:"Game console or controller", icon:"i-console", brands:["Nintendo Switch","PlayStation","Xbox","Steam Deck","Controller","Retro handheld","Other"], ph:"e.g. Switch OLED, PS5, DualSense, Game Boy Color",
     prep:["Take out game cards and discs","Sync your saves to the cloud if you can","Bring the dock or charger only if it won't charge","Write down any error code or blinking light"], issues:["Stick drift","Cracked screen","Battery","Charging port","HDMI port","Overheating or loud fan","Buttons","Disc drive","Cartridge slot","Won't turn on","Other"] },
 };
 const DEFAULTS = {
@@ -1690,7 +1690,7 @@ $("#settingsForm").addEventListener("submit", async e => {
 /* Settings: part options that are out of stock. Tap one to mark it out (saved right away); students see it greyed out. */
 function renderOutList(){
   const box = $("#outList"); if(!box) return;
-  const DEV = [["phone", "Phones"], ["tablet", "Tablets"], ["laptop", "Laptops"], ["console", "Game consoles"]];
+  const DEV = [["phone", "Phones"], ["tablet", "Tablets"], ["laptop", "Laptops"], ["console", "Consoles"]];
   box.innerHTML = DEV.map(([dev, title]) => {
     const seen = new Set(), rows = DEVICES[dev].issues.filter(i => PART[i] && !seen.has(PART[i]) && seen.add(PART[i])).map(issue => {
       const qs = partQuestions(dev, issue, { grade:"aftermarket" }, "").map(q => ({ ...q, opts:q.opts.filter(o => !["recommend", "unsure"].includes(o[0])) })).filter(q => q.opts.length);
