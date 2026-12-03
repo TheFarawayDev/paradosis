@@ -1168,7 +1168,7 @@ const issueLabel = (list, max) => { const all = list.join(", "); if(all.length <
 const G = {
   genuine:["Genuine", "New, from the maker. Best match for color, brightness, and features. Costs the most."],
   refurb:["Refurbished original", "An original screen with new glass, restored to work like new. Costs less."],
-  used:["Used original", "A genuine part taken from another device, tested before we put it in. Costs less than new genuine."],
+  used:["Refurbished original", "A genuine port from another device, cleaned and tested to work like new. Costs less than new genuine."],
   aftermarket:["Aftermarket", "New, made by another company. Costs the least."],
   recommend:["Not sure", "We'll recommend one with your price."] };
 const grades = (...k) => ({ key:"grade", label:"Which grade?", opts:k.map(x => [x, ...G[x]]) });
@@ -1250,7 +1250,7 @@ function quoteLineName(dev, issue, ch){
     : part === "keyboard" ? (ch.which === "trackpad" ? "Trackpad" : ch.which === "both" ? "Keyboard and trackpad" : "Keyboard")
     : PART_NAME[part] || part;
   const kind = ch.kind ? { "soft-oled":"soft OLED", "hard-oled":"hard OLED", lcd:"LCD", standard:"standard", high:"high capacity", logo:"with logo", nologo:"no logo" }[ch.kind] : "";
-  const grade = { genuine:"genuine", refurb:"refurbished original", used:"used original", aftermarket: dev === "laptop" && part === "screen" ? "compatible" : "aftermarket" }[ch.grade] || "";
+  const grade = { genuine:"genuine", refurb:"refurbished original", used:"refurbished original", aftermarket: dev === "laptop" && part === "screen" ? "compatible" : "aftermarket" }[ch.grade] || "";
   const tail = [kind, grade].filter(Boolean).join(", ");
   return tail ? `${base} (${tail})` : base;
 }
@@ -1745,7 +1745,7 @@ const localYmd = () => { const d = new Date(); return `${d.getFullYear()}-${Stri
 function partSources(r){
   const part = PART[r.issue] || r.issue;
   const ch = r._ch || {};
-  const gradeQ = ch.grade === "genuine" ? " genuine" : ch.grade === "refurb" ? " refurbished original" : ch.grade === "used" ? " original pulled" : ch.grade === "aftermarket" ? ({ "soft-oled":" soft OLED", "hard-oled":" hard OLED", lcd:" LCD", high:" high capacity", logo:" with logo", nologo:" no logo" }[ch.kind] || " aftermarket") : "";
+  const gradeQ = ch.grade === "genuine" ? " genuine" : ch.grade === "refurb" ? " refurbished original" : ch.grade === "used" ? " used original" : ch.grade === "aftermarket" ? ({ "soft-oled":" soft OLED", "hard-oled":" hard OLED", lcd:" LCD", high:" high capacity", logo:" with logo", nologo:" no logo" }[ch.kind] || " aftermarket") : "";
   const what = r._ch ? quoteLineName(r.device, r.issue, { which:ch.which }).toLowerCase() : part;
   const q = modelOf(r) + " " + what + gradeQ;
   const marked = partGapList().includes(gapKey(r));
@@ -1765,7 +1765,7 @@ function partSources(r){
   // Stores marked out of this part for this model drop to the bottom until the mark lapses.
   const links = [...new Set(order)].map(id => ({ id, ...STORES[id], u:STORES[id].url(q), outOn: storeOutDate(r, id) }));
   const sorted = [...links.filter(l => !l.outOn), ...links.filter(l => l.outOn)];
-  return { part: what, q, level, marked, choice: r._ch ? choiceWords(r.device, r.issue, ch) : "", why: portNotIfixit ? `iFixit only sells aftermarket charging ports, so for ${ch.grade === "used" ? "a used original" : "a genuine one"} start here.` : marked ? "You marked that iFixit doesn't sell this one." : rule ? rule.why : "", links: sorted, first: sorted.find(l => !l.outOn) || null, allOut: sorted.every(l => l.outOn) };
+  return { part: what, q, level, marked, choice: r._ch ? choiceWords(r.device, r.issue, ch) : "", why: portNotIfixit ? `iFixit only sells aftermarket charging ports, so for ${ch.grade === "used" ? "a refurbished original (stores list them as used)" : "a genuine one"} start here.` : marked ? "You marked that iFixit doesn't sell this one." : rule ? rule.why : "", links: sorted, first: sorted.find(l => !l.outOn) || null, allOut: sorted.every(l => l.outOn) };
 }
 function partsHTML(r){
   const list = partChoices(r);
