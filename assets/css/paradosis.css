@@ -2589,3 +2589,15 @@ b span[data-fee],h3 span[data-fee],h2 span[data-fee]{font:inherit!important;colo
 .rv blockquote{margin:0;font-size:15px;line-height:1.5}
 .rv figcaption{font-size:12.5px;color:var(--ink-soft)}
 .rate input,.rate textarea{text-transform:none;letter-spacing:normal;font-family:var(--f-body)}
+
+/* Button groups: every button in a group shares the full width equally, and wraps to equal rows when narrow */
+.btn-row{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,140px),1fr));gap:8px;width:100%;align-items:stretch}
+.btn-row>.btn{width:100%;margin:0;white-space:normal;text-align:center;line-height:1.25}
+.btn-row>.btn[hidden],.btn-row>[hidden]{display:none}
+.run-list li{grid-template-columns:96px minmax(0,1fr) 250px}
+.run-acts.btn-row{grid-template-columns:repeat(auto-fit,minmax(100px,1fr))}
+.kit-parts .btn-row{margin-top:2px}
+@media (max-width:640px){.run-list li{grid-template-columns:1fr}}
+.btn-row>.note,.btn-row>p,.btn-row>span:not(.btn){grid-column:1/-1}
+.hero-btns{max-width:460px}
+.lu-btns.btn-row,.inv-acts.btn-row{grid-template-columns:repeat(auto-fit,minmax(min(100%,120px),1fr))}

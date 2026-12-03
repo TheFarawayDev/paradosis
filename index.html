@@ -9,7 +9,7 @@
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='-60 -60 120 120'%3E%3Crect x='-60' y='-60' width='120' height='120' rx='18' fill='%23152a3f'/%3E%3Cg fill='none' stroke='%23ece7db' stroke-width='6' stroke-linecap='round'%3E%3Ccircle r='46'/%3E%3Cpath d='M0.00 -12.00L45.91 2.92 M7.05 -9.71L35.43 29.34 M11.41 -3.71L11.41 44.56 M11.41 3.71L-16.96 42.76 M7.05 9.71L-38.85 24.62 M0.00 12.00L-45.91 -2.92 M-7.05 9.71L-35.43 -29.34 M-11.41 3.71L-11.41 -44.56 M-11.41 -3.71L16.96 -42.76 M-7.05 -9.71L38.85 -24.62'/%3E%3C/g%3E%3C/svg%3E">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Archivo:wdth,wght@62..125,400..900&family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:wght@400;500;600&display=swap">
-<link rel="stylesheet" href="assets/css/paradosis.css?v=20261203b">
+<link rel="stylesheet" href="assets/css/paradosis.css?v=20261203c">
 </head>
 <body>
 <svg width="0" height="0" style="position:absolute" aria-hidden="true">
@@ -53,7 +53,7 @@
       <div>
         <h1 class="x" style="margin-top:0">Repairs that come to you <span class="slash">//</span> <span class="bone">honest price, always.</span></h1>
         <p class="lede">Phones, tablets, and laptops for Fort Wayne students. We pick it up, fix it on our bench, and bring it back, or you mail it in. You pay what the part cost us plus a <span data-fee="base">$50</span> base fee, and Indiana sales tax on the part. No markup, no hidden fees.</p>
-        <div class="row"><a class="btn btn-bone" href="#repairs">Book a repair</a><a class="btn btn-ghost" href="#track">Track a repair</a></div>
+        <div class="btn-row hero-btns"><a class="btn btn-bone" href="#repairs">Book a repair</a><a class="btn btn-ghost" href="#track">Track a repair</a></div>
         <div class="promo-strip" data-promostrip hidden></div>
         <div class="facts">
           <div><b class="tnum"><span data-fee="base">$50</span></b><span>Base fee, plus the part at what we paid</span></div>
@@ -86,7 +86,7 @@
       <div>
         <h1 class="x" style="margin-top:0">Your school laptop <span class="slash">//</span> <span class="bone">yours to keep.</span></h1>
         <p class="lede">The same model your grade carries every day, reset and unlocked for personal use. Usually in your hands in about a week. We fix phones, tablets, and laptops too.</p>
-        <div class="row"><a class="btn btn-bone" href="#laptops">Shop laptops</a><a class="btn btn-ghost" href="#repairs">Book a repair</a></div>
+        <div class="btn-row hero-btns"><a class="btn btn-bone" href="#laptops">Shop laptops</a><a class="btn btn-ghost" href="#repairs">Book a repair</a></div>
         <div class="facts">
           <div><b class="tnum" id="factDays">~7 days</b><span>Typical delivery: mailed, locker, or the Commons</span></div>
           <div><b>$0 today</b><span>Pay at hand-off, or online before it ships</span></div>
@@ -680,7 +680,7 @@
     <div class="field"><label for="msgTpl">Template</label><select id="msgTpl"></select></div>
     <div class="field"><label for="msgSubject">Subject</label><input id="msgSubject"></div>
     <div class="field"><label for="msgBody">Message</label><textarea id="msgBody" rows="12"></textarea></div>
-    <div class="row"><button class="btn btn-bone" type="button" id="msgCopy">Copy message</button><a class="btn btn-ghost" id="msgEmail" href="#" target="_blank" rel="noopener">Open in email</a><a class="btn btn-ghost" id="msgSms" href="#">Open in Messages</a></div>
+    <div class="btn-row"><button class="btn btn-bone" type="button" id="msgCopy">Copy message</button><a class="btn btn-ghost" id="msgEmail" href="#" target="_blank" rel="noopener">Open in email</a><a class="btn btn-ghost" id="msgSms" href="#">Open in Messages</a></div>
     <p class="note">Edit anything before sending. Email and text links open your own mail or messaging app. If one doesn't open, copy the message and paste it.</p>
   </div>
 </aside>
@@ -713,7 +713,7 @@
       <p class="note" id="invWhenNote"></p>
       <p class="err" id="invErr" hidden></p>
     </div>
-    <div class="inv-acts"><button class="btn btn-bone" type="submit" id="invGo">Create invoice</button><button class="btn btn-ghost" type="button" id="invCancel">Cancel</button></div>
+    <div class="inv-acts btn-row"><button class="btn btn-bone" type="submit" id="invGo">Create invoice</button><button class="btn btn-ghost" type="button" id="invCancel">Cancel</button></div>
     <div class="inv-out" id="invOut" hidden>
       <span class="meta">Done</span>
       <div class="inv-link" id="invLinkRow"><input id="invUrl" readonly aria-label="Invoice link"><button class="btn btn-ghost btn-sm" type="button" id="invCopy">Copy</button></div>
@@ -735,6 +735,6 @@
 <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-app-compat.js"></script>
 <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-auth-compat.js"></script>
 <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-database-compat.js"></script>
-<script src="assets/js/paradosis.js?v=20261203b"></script>
+<script src="assets/js/paradosis.js?v=20261203c"></script>
 </body>
 </html>
