@@ -2454,3 +2454,26 @@ b span[data-fee],h3 span[data-fee],h2 span[data-fee]{font:inherit!important;colo
 .pp-card .note{margin:0}
 .pp-check{padding:10px 14px;border:1px dashed var(--line-strong);border-radius:var(--rad-sm)}
 .pp-chip input:checked + span{background:var(--ink)!important;color:#fff!important;border-color:var(--ink)!important}
+
+/* ---------- part stock ---------- */
+.pp-chip.out{cursor:not-allowed}
+.pp-chip.out span{opacity:.55;text-decoration:line-through;text-decoration-thickness:1px}
+.pp-chip.out span small{display:inline-block;margin-left:6px;font:700 9.5px var(--f-mono);letter-spacing:.08em;text-transform:uppercase;text-decoration:none;color:var(--bad)}
+.out-list{display:flex;flex-direction:column;gap:14px}
+.os-dev{display:flex;flex-direction:column;gap:6px}
+.os-row{display:grid;grid-template-columns:160px minmax(0,1fr);gap:10px;align-items:start;padding:8px 0;border-top:1px dashed var(--line-strong)}
+.os-row b{font-size:14px;padding-top:5px}
+.os-chips{display:flex;flex-wrap:wrap;gap:6px}
+.os-chip{appearance:none;padding:5px 10px;border:1px solid var(--line-strong);border-radius:var(--rad-sm);background:var(--sheet-2);color:var(--ink);font:500 12.5px var(--f-body);cursor:pointer}
+.os-chip[aria-pressed="true"]{background:color-mix(in srgb,var(--bad) 14%,var(--sheet-2));border-color:var(--bad);color:var(--bad);text-decoration:line-through}
+.os-chip:focus-visible{outline:2px solid var(--bone);outline-offset:2px}
+@media (max-width:620px){.os-row{grid-template-columns:1fr}}
+.os-chip.os-all{font-weight:700;border-style:dashed}.os-chip.os-all[aria-pressed="true"]{border-style:solid}
+/* out of stock on an order */
+.kp-change{display:flex;flex-wrap:wrap;align-items:flex-end;gap:8px 12px;padding:10px 12px;border:1px dashed var(--line-strong);border-radius:var(--rad-sm)}
+.kp-change .meta{flex-basis:100%}
+.kp-sel{display:flex;flex-direction:column;gap:3px;font-size:12px;color:var(--ink-soft)}
+.kp-sel select{min-height:34px;padding:4px 8px;font-size:13px}
+.kp-out{color:var(--bad);border-color:color-mix(in srgb,var(--bad) 45%,transparent)}
+.tr-out{display:flex;flex-direction:column;gap:6px;padding:14px 16px;border:1px solid var(--line-strong);border-left:4px solid var(--bad);border-radius:var(--rad-sm);background:var(--panel)}
+.tr-out p{margin:0}

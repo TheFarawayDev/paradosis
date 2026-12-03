@@ -143,6 +143,11 @@
               }
             }
           },
+          "partsOut": {
+            "$p": {
+              ".validate": "$p.matches(/^[a-z-]{2,20}$/) && newData.isBoolean()"
+            }
+          },
           "details": {
             ".validate": "newData.isString() && newData.val().length <= 1000"
           },
@@ -354,6 +359,11 @@
           },
           "total": {
             ".validate": "newData.isNumber() && newData.val() >= 0 && newData.val() < 100000"
+          },
+          "partsOut": {
+            "$p": {
+              ".validate": "$p.matches(/^[a-z-]{2,20}$/) && newData.isString() && newData.val().length <= 80"
+            }
           },
           "$other": {
             ".validate": false
