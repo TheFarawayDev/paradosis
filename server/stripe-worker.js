@@ -514,8 +514,10 @@ async function schedulePlan(env, code, opt) {
 async function autopayReady(env, session) {
   const md = session.metadata || {}, code = md.code;
   if (!(CODE.test(code || "") || ORDER.test(code || "")) || !env.FIREBASE_DB_SECRET) return;
-  const si = await stripe(env, "GET", `/v1/setup_intents/${session.setup_intent}?expand[]=payment_method`);
-  const pm = si.payment_method || {}, card = pm.card || {}, cust = session.customer || si.customer;
+  let pm, cust;
+  if (session.mode === "setup") { const si = await stripe(env, "GET", `/v1/setup_intents/${session.setup_intent}?expand[]=payment_method`); pm = si.payment_method || {}; cust = session.customer || si.customer; }
+  else { const pi = await stripe(env, "GET", `/v1/payment_intents/${session.payment_intent}?expand[]=payment_method`); pm = pi.payment_method || {}; cust = session.customer || pi.customer; }
+  const card = pm.card || {};
   if (!pm.id || !cust) return;
   const old = await db(env, `autopayx/${code}`);
   await stripe(env, "POST", `/v1/customers/${cust}`, { invoice_settings: { default_payment_method: pm.id } });
@@ -600,6 +602,7 @@ async function handle(req, env) {
         if (md.src === "paradosis-autopay") await autopayReady(env, o);
       } else if ((ev.type === "checkout.session.completed" || ev.type === "checkout.session.async_payment_succeeded") && o.payment_status !== "unpaid") {
         await markPaid(env, md.code, md.stage, (o.amount_total || 0) / 100, o.id, md.idx);
+        if (md.autopay === "1" && md.stage === "plan") await autopayReady(env, o).catch(() => {});
         const sd = (o.collected_information && o.collected_information.shipping_details) || o.shipping_details;
         if (sd && sd.address) await noteAddress(env, md.code, sd, (o.shipping_cost && o.shipping_cost.amount_total) || 0);
       } else if (ev.type && ev.type.startsWith("invoice.") && o.object === "invoice") {
@@ -634,20 +637,37 @@ async function handle(req, env) {
 
     try {
       if (url.pathname === "/checkout" && req.method === "POST") {
-        const { code, stage } = await req.json();
+        const b = await req.json(), { code, stage } = b;
         if (stage === "plan") {
           const d = await duePlan(env, code);
           const ob = await openBill(env, code, "plan", d.idx);
           if (ob) return reply(409, { error: "We already sent an invoice for this payment. Pay it with the invoice so you aren't charged twice.", invoiceUrl: ob.url });
+          // "Pay the rest automatically": save this card for autopay while paying (the payer signed PD-06 on the page)
+          const ap = b.autopay && typeof b.autopay === "object" ? b.autopay : null;
+          let apCust = null, apMeta = {};
+          if (ap) {
+            if (ap.agree !== true) throw new Error("Check the box to authorize autopay first.");
+            if (!env.FIREBASE_DB_SECRET) throw new Error("Autopay isn't switched on yet. Uncheck it to pay this payment.");
+            const payer = String(ap.payer || "").trim().slice(0, 80), mail = String(ap.email || "").trim();
+            if (payer.length < 3) throw new Error("Type the cardholder's full name.");
+            if (!isMail(mail)) throw new Error("Add the cardholder's email so Stripe can send receipts.");
+            if (planOf(d.tr).rows.filter(r => !r.paid).length < 2) throw new Error("This is the last payment, so there's nothing for autopay to cover.");
+            const x = await db(env, `autopayx/${code}`);
+            apCust = x && x.cust ? await stripe(env, "GET", `/v1/customers/${x.cust}`).catch(() => null) : null;
+            if (!apCust || apCust.deleted) apCust = await stripe(env, "POST", "/v1/customers", { email: mail, name: payer, metadata: { source: "paradosis", code } });
+            else apCust = await stripe(env, "POST", `/v1/customers/${apCust.id}`, { email: mail, name: payer });
+            apMeta = { autopay: "1", payer, rel: ["self", "parent", "guardian", "other"].includes(ap.rel) ? ap.rel : "self", version: AUTOPAY_VERSION };
+          }
+          const meta = { code, stage, idx: String(d.idx), ...apMeta };
           const s = await stripe(env, "POST", "/v1/checkout/sessions", {
-            mode: "payment", ui_mode: "elements",
+            mode: "payment", ui_mode: "elements", ...(apCust ? { customer: apCust.id } : {}),
             return_url: `${SITE_URL(env)}/?checkout={CHECKOUT_SESSION_ID}#track`,
             client_reference_id: code, integration_identifier: INTEGRATION_ID,
             line_items: d.lines.map(l => ({ quantity: 1, price_data: { currency: "usd", unit_amount: l.amount, product_data: { name: l.name } } })),
-            metadata: { code, stage, idx: String(d.idx) },
-            payment_intent_data: { description: `Paradosis ${code} ${d.label}`, metadata: { code, stage, idx: String(d.idx) } }
+            metadata: meta,
+            payment_intent_data: { description: `Paradosis ${code} ${d.label}`, metadata: meta, ...(apCust ? { setup_future_usage: "off_session" } : {}) }
           });
-          return reply(200, { clientSecret: s.client_secret, needsEmail: true, shipping: false, idx: d.idx, n: d.n });
+          return reply(200, { clientSecret: s.client_secret, needsEmail: !apCust, shipping: false, idx: d.idx, n: d.n });
         }
         if (stage === "order") {
           const d = await dueOrder(env, code);
