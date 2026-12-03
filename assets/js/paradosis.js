@@ -232,7 +232,7 @@ function invPayHTML(b){
   return `<div class="invpay"><div class="ivp-top">${billTag(b)}<span class="meta">${b.number ? "Invoice " + esc(b.number) : "Your invoice"}</span></div>
     ${b.amount ? `<b class="ivp-amt tnum">${money(b.amount)}</b>` : ""}
     <p>We sent an invoice for this payment${b.due ? `, ${b.status === "overdue" ? "which was due" : "due"} <b>${esc(fmtDate(parseYmd(b.due)))}</b>` : ""}. Pay it there so it's only charged once. Card, Apple Pay, and Google Pay all work.</p>
-    <div class="ivp-acts">${url ? `<a class="btn btn-bone" href="${esc(url)}" target="_blank" rel="noopener">Pay invoice ↗</a>` : ""}${pdf ? `<a class="btn btn-ghost btn-sm" href="${esc(pdf)}" target="_blank" rel="noopener">Download PDF</a>` : ""}</div>
+    <div class="ivp-acts btn-row">${url ? `<a class="btn btn-bone" href="${esc(url)}" target="_blank" rel="noopener">Pay invoice ↗</a>` : ""}${pdf ? `<a class="btn btn-ghost btn-sm" href="${esc(pdf)}" target="_blank" rel="noopener">Download PDF</a>` : ""}</div>
     <p class="note">Prefer cash? Pay in person at the Commons at lunch and we'll cancel the invoice.</p></div>`;
 }
 /* Track page: a part they picked is out of stock (from the tracking record, or this device's own copy of the request) */
@@ -313,7 +313,7 @@ function paySteps(r){
 }
 const canDecide = r => !!r && r.status === "quoted" && !!quoteLabel(r);
 function decideHTML(r){
-  return `<div class="decide"><button class="btn btn-bone" type="button" data-decide="approved">Approve ${esc(quoteLabel(r))}</button><button class="btn btn-ghost" type="button" data-decide="declined">Decline</button><span class="note">Nothing is fixed until you approve.</span></div>`;
+  return `<div class="decide btn-row"><button class="btn btn-bone" type="button" data-decide="approved">Approve ${esc(quoteLabel(r))}</button><button class="btn btn-ghost" type="button" data-decide="declined">Decline</button><span class="note">Nothing is fixed until you approve.</span></div>`;
 }
 /* Approve or decline. On the device that booked it, this updates the repair itself. Anywhere else, the
    tracking code is enough: it updates the tracking record, and the booking device and the Staff page pick it up. */
@@ -668,7 +668,7 @@ function renderLineup(){
           <div class="lu-price"><div><span class="meta">Price</span><p class="price tnum">${money(price(m.id))}</p></div>${stockBadge(m.id)}</div>
           <p class="price-note">Charger in the box · reset and tested · about 7 days</p>
           <ul class="lu-adds" aria-label="Add-ons">${ADDONS.filter(a => addonFits(a, m.id)).map(a => `<li>+ ${esc(a.name.replace(", installed", "").replace("UZBL Air clear case", "Clear case").replace("Spare 45W USB-C charger", "Spare charger"))}</li>`).join("")}</ul>
-          <div class="lu-btns"><button class="btn btn-bone" type="button" data-add="${m.id}" ${soldOut(m.id) ? "disabled" : ""}>${soldOut(m.id) ? "Sold out" : "Add to cart"}</button><button class="btn btn-ghost" type="button" data-inspect="${m.id}">View in 3D</button></div>
+          <div class="lu-btns btn-row"><button class="btn btn-bone" type="button" data-add="${m.id}" ${soldOut(m.id) ? "disabled" : ""}>${soldOut(m.id) ? "Sold out" : "Add to cart"}</button><button class="btn btn-ghost" type="button" data-inspect="${m.id}">View in 3D</button></div>
         </div>
       </div>
     </article>`).join("");
@@ -872,7 +872,7 @@ function confirmHTML(o){
     ${o.saved ? `<p class="note">We have your order. We'll message you when the date is set and when it's on the way.</p>`
       : `<p style="color:var(--warn)">This order couldn't be sent from here. Copy the summary and send it to Paradosis so we can schedule it.</p>${contact}`}
     <div class="summary-box sr" id="sumBox">${esc(orderText(o))}</div>
-    <div class="row"><button class="btn btn-ghost" type="button" id="copySum">Copy summary</button><button class="btn btn-bone" type="button" id="doneBtn">Done</button></div>
+    <div class="btn-row"><button class="btn btn-ghost" type="button" id="copySum">Copy summary</button><button class="btn btn-bone" type="button" id="doneBtn">Done</button></div>
   </div>`;
 }
 function wireConfirm(){
@@ -1532,7 +1532,7 @@ function fillSettingsForm(){
   $("#s-cashapp").value = payHandle("cashapp"); $("#s-paypal").value = payHandle("paypal");
   const ep = STRIPE_CFG().endpoint || "";
   $("#payStat").innerHTML = `<div class="ps-row"><span class="ps-dot ${stripeReady() ? "on" : ""}" aria-hidden="true"></span><div><b>Stripe checkout ${stripeReady() ? "is on" : "isn't connected"}</b><span class="note">${stripeReady() ? "Students pay by card, Apple Pay, Google Pay, and the other methods turned on in your Stripe Dashboard. Payments mark orders and repairs paid on their own." : "Fill in the Stripe endpoint and publishable key at the top of assets/js/paradosis.js."}</span></div></div>
-    ${ep ? `<div class="ps-links"><a class="btn btn-ghost btn-sm" href="${esc(ep.replace(/\/$/, ""))}/health" target="_blank" rel="noopener">Check payments server ↗</a><a class="btn btn-ghost btn-sm" href="https://dashboard.stripe.com/payments" target="_blank" rel="noopener">Stripe payments ↗</a><a class="btn btn-ghost btn-sm" href="https://dashboard.stripe.com/settings/payment_methods" target="_blank" rel="noopener">Payment methods ↗</a></div>` : ""}`;
+    ${ep ? `<div class="ps-links btn-row"><a class="btn btn-ghost btn-sm" href="${esc(ep.replace(/\/$/, ""))}/health" target="_blank" rel="noopener">Check payments server ↗</a><a class="btn btn-ghost btn-sm" href="https://dashboard.stripe.com/payments" target="_blank" rel="noopener">Stripe payments ↗</a><a class="btn btn-ghost btn-sm" href="https://dashboard.stripe.com/settings/payment_methods" target="_blank" rel="noopener">Payment methods ↗</a></div>` : ""}`;
   $("#s-slots").value = settings.slots.join("\n"); $("#s-halls").value = hallList().join("\n"); $("#s-contact").value = settings.contact || ""; $("#s-site").value = settings.siteUrl || "";
   $("#s-min").value = settings.leadMin; $("#s-max").value = settings.leadMax;
 }
@@ -1925,7 +1925,7 @@ function partHTML(r){
     ${ps.allOut ? `<p class="note c-bad"><b>Every store here is marked out.</b> Check again, or tap <b>Out of stock for this order</b> below to tell them and offer another part.</p>` : ""}
     <ol class="kp-list">${ps.links.map(l => `<li class="${l.outOn ? "is-out" : ""}"><a href="${esc(l.u)}" target="_blank" rel="noopener noreferrer"${l.paste ? ` data-pasteq="${esc(ps.q)}" data-pastestore="${esc(l.name)}"` : ""}><b>${esc(l.name)}${l.id === "ifixit" && ps.level === "gap" && !l.outOn ? " (often out)" : ""} ↗</b><small>${l.outOn ? `Out of stock since ${esc(ymdDay(l.outOn))}. Back on the list ${esc(ymdDay(plusDays(l.outOn, STORE_OUT_DAYS)))}.` : esc(l.why) + (l.paste ? ". Opens their store with your search copied, ready to paste." : "")}</small>${ps.first && l.id === ps.first.id ? `<span class="kp-best">Start here</span>` : ""}</a><button type="button" class="kp-sout" data-sout="${esc(r.id)}" data-sissue="${esc(r.issue)}" data-sstore="${esc(l.id)}" aria-label="${l.outOn ? `${esc(l.name)} has it again` : `${esc(l.name)} is out of stock`}">${l.outOn ? "Has it" : "Out"}</button></li>`).join("")}</ol>
     ${r._ch ? `<div class="kp-change"><span class="meta">Change their pick</span>${partQuestions(r.device, r.issue, r._ch).map(q => `<label class="kp-sel"><span>${esc(q.label)}</span><select data-pchg="${esc(r.id)}" data-pslug="${esc(partSlug(r.issue))}" data-pkey="${q.key}">${q.opts.map(o => `<option value="${o[0]}" ${o[0] === r._ch[q.key] ? "selected" : ""}>${esc(o[1])}${o.out ? " (out of stock)" : ""}</option>`).join("")}</select></label>`).join("")}</div>` : ""}
-    <div class="row" style="gap:12px;flex-wrap:wrap"><button type="button" class="btn btn-ghost btn-sm ${r._out ? "" : "kp-out"}" data-pout="${esc(r.id)}" data-pslug="${esc(partSlug(r.issue))}">${r._out ? "Back in stock" : "Out of stock for this order"}</button>
+    <div class="btn-row"><button type="button" class="btn btn-ghost btn-sm ${r._out ? "" : "kp-out"}" data-pout="${esc(r.id)}" data-pslug="${esc(partSlug(r.issue))}">${r._out ? "Back in stock" : "Out of stock for this order"}</button>
     <button type="button" class="btn btn-ghost btn-sm" data-gapmark="${esc(r.id)}" data-gapissue="${esc(r.issue)}">${ps.marked ? "iFixit sells it after all" : "iFixit doesn't sell this"}</button></div></div>`;
 }
 const PART = { "Cracked screen":"screen", "Screen":"screen", "Battery":"battery", "Charging port":"charging port", "Won't charge":"charging port", "Back glass":"back glass", "Camera":"camera", "Speaker or mic":"speaker", "Keyboard or trackpad":"keyboard", "Hinge":"hinges" };
@@ -1940,7 +1940,7 @@ function kitHTML(r){
   const kitCovers = missing.filter(t => KIT_INCLUDES.includes(t));
   const ps = part ? partSources({ ...r, issue:firstPart.issue, _ch:firstPart.choice }) : null;
   const firstTime = part && missing.length && ps.level === "gap" ? `<div class="kit-tip"><b>First time doing this one?</b> iFixit usually doesn't have this ${esc(part)}, so buy the part from ${esc((ps.first || ps.links[0]).name)} and get the opening tools separately (links under Tools).</div>` : part && missing.length ? `<div class="kit-tip"><b>First time doing this one?</b> Buy the ${esc(part)} as a fix kit. It comes with the part plus the opening tools and drivers${kitCovers.length ? `, which covers ${kitCovers.length} of the ${missing.length} tools you're missing` : ""}.
-      <span class="row" style="gap:8px;margin-top:8px"><a class="btn btn-bone btn-sm" href="https://www.ifixit.com/Search?query=${encodeURIComponent(model + " " + part + " fix kit")}" target="_blank" rel="noopener noreferrer">${esc(part[0].toUpperCase() + part.slice(1))} fix kit on iFixit ↗</a><a class="btn btn-ghost btn-sm" href="https://www.amazon.com/s?k=${encodeURIComponent(model + " " + part + " replacement kit with tools")}" target="_blank" rel="noopener noreferrer">With tools on Amazon ↗</a>${kitCovers.length ? `<button class="btn btn-ghost btn-sm" type="button" data-gotkit="${esc(kitCovers.join(","))}">I bought the kit</button>` : ""}</span></div>` : "";
+      <span class="btn-row" style="margin-top:8px"><a class="btn btn-bone btn-sm" href="https://www.ifixit.com/Search?query=${encodeURIComponent(model + " " + part + " fix kit")}" target="_blank" rel="noopener noreferrer">${esc(part[0].toUpperCase() + part.slice(1))} fix kit on iFixit ↗</a><a class="btn btn-ghost btn-sm" href="https://www.amazon.com/s?k=${encodeURIComponent(model + " " + part + " replacement kit with tools")}" target="_blank" rel="noopener noreferrer">With tools on Amazon ↗</a>${kitCovers.length ? `<button class="btn btn-ghost btn-sm" type="button" data-gotkit="${esc(kitCovers.join(","))}">I bought the kit</button>` : ""}</span></div>` : "";
   return `<div class="kit">
     <div><p class="meta">References <span class="slash">//</span> ${esc(r.model)}, ${esc(issuesOf(r).join(", "))}</p>
       <div class="kit-links">${refsFor(r).map(l => `<a href="${esc(l.u)}" target="_blank" rel="noopener noreferrer"><span class="meta">${esc(l.k)}</span>${esc(l.t)} ↗</a>`).join("")}</div>
@@ -1977,7 +1977,7 @@ function notesHTML(r){
       <div class="intake">${INTAKE.map(([k, l]) => `<label class="check"><input type="checkbox" data-intake="${id}" data-k="${k}" ${it[k] ? "checked" : ""}> ${l}</label>`).join("")}</div>
       ${["approved","repairing","ready"].includes(r.status) ? `<p class="meta qc-h" id="qc-${id}">Final test <span class="slash">//</span> ${qcDone(r)} of ${qcList(r).length}</p>
       <div class="intake qc">${qcList(r).map(([k, l]) => `<label class="check"><input type="checkbox" data-qc="${id}" data-k="${k}" ${(r.qc || {})[k] ? "checked" : ""}> ${esc(l)}</label>`).join("")}</div>
-      ${r.status === "ready" ? `<p class="note c-good">Marked fixed.</p>` : `<div class="row" style="gap:10px;margin-top:8px"><button type="button" class="btn btn-bone btn-sm" data-qcfix="${id}" ${qcAll(r) ? "" : "disabled"}>Mark fixed</button>${qcAll(r) ? "" : `<button type="button" class="btn btn-ghost btn-sm" data-qcskip="${id}">Mark fixed anyway</button>`}</div>`}` : ""}
+      ${r.status === "ready" ? `<p class="note c-good">Marked fixed.</p>` : `<div class="btn-row" style="margin-top:8px"><button type="button" class="btn btn-bone btn-sm" data-qcfix="${id}" ${qcAll(r) ? "" : "disabled"}>Mark fixed</button>${qcAll(r) ? "" : `<button type="button" class="btn btn-ghost btn-sm" data-qcskip="${id}">Mark fixed anyway</button>`}</div>`}` : ""}
       <p class="sub">Tick what you see when it comes in. Only staff can see this.</p></div>
     <div class="nt-col"><p class="meta">Notes</p>
       <form class="nt-add" data-noteform="${id}"><input maxlength="300" placeholder="e.g. Ordered screen from iFixit, $54.99, arrives Thu" aria-label="New note"><button class="btn btn-bone btn-sm" type="submit">Add</button></form>
@@ -2009,10 +2009,10 @@ function renderRun(rows){
     `<ol class="run-list">${shown.map(x => { const r = x.r, L = runLine(x), id = esc(r.id), late = x.type === "pick" && x.day < today;
       return `<li class="run-${x.type} ${late ? "late" : ""}"><span class="run-kind">${x.type === "pick" ? "Pick up" : x.type === "held" ? "Held" : "Hand back"}</span>
         <div class="run-main"><b>${esc(L.where)}</b><span>${esc(L.when)}${late ? " · missed" : ""}</span><small>${esc(r.name)} · ${esc(r.model)} · ${esc(r.number)}${x.type === "pick" && r.access ? ` · <b>${esc(ACCESS[r.access] ? ACCESS[r.access][0] : "")}</b>` : ""}${r.missed ? ` · missed ${r.missed}×` : ""}</small></div>
-        <div class="run-acts">${x.type === "pick" ? `<button type="button" class="btn btn-bone btn-sm" data-run="got" data-rid="${id}">Got it</button><button type="button" class="btn btn-ghost btn-sm" data-run="miss" data-rid="${id}">Not there</button>`
+        <div class="run-acts btn-row">${x.type === "pick" ? `<button type="button" class="btn btn-bone btn-sm" data-run="got" data-rid="${id}">Got it</button><button type="button" class="btn btn-ghost btn-sm" data-run="miss" data-rid="${id}">Not there</button>`
           : x.type === "held" ? `<button type="button" class="btn btn-ghost btn-sm" data-run="paid" data-rid="${id}">Mark balance paid</button><button type="button" class="btn btn-ghost btn-sm" data-run="msg" data-rid="${id}">Message</button>`
           : `<button type="button" class="btn btn-bone btn-sm" data-run="back" data-rid="${id}">${r.drop === "locker" && r.returnTo !== "commons" ? "Put back" : r.drop === "mail" ? "Mailed" : "Handed back"}</button>`}</div></li>`; }).join("")}</ol>
-    <div class="row run-foot"><button type="button" class="btn btn-ghost btn-sm" data-runcopy>Copy today's list</button>${later.length ? `<button type="button" class="btn btn-ghost btn-sm" data-runall>${runAll ? "Today only" : "Show later this week"}</button>` : ""}</div>`;
+    <div class="btn-row run-foot"><button type="button" class="btn btn-ghost btn-sm" data-runcopy>Copy today's list</button>${later.length ? `<button type="button" class="btn btn-ghost btn-sm" data-runall>${runAll ? "Today only" : "Show later this week"}</button>` : ""}</div>`;
   el.querySelectorAll("[data-runall]").forEach(b => b.onclick = () => { runAll = !runAll; renderRun(rows); });
   const cp = el.querySelector("[data-runcopy]");
   if(cp) cp.onclick = async () => {
@@ -2072,7 +2072,7 @@ function staffPlanHTML(kind, r){
   }
   if(req && req.status === "asked") return `<div class="splan ask"><span class="meta c-info">Plan requested</span><b>${req.n} payments of about ${money(planRows(splitPlan(planBase(kind, r) || req.total || 0, req.n))[1].amount)}</b>
     <span class="sub">Signed ${esc(req.signer)}${req.minor ? ` · under 18, with ${esc(req.guardian || "?")} (${esc(req.relation || "guardian")}) ${esc(req.contact || "")}` : " · 18+"} · PD-04 ${esc(req.version || "")}</span>
-    <span class="splan-acts"><button type="button" class="btn btn-bone btn-sm" data-plok="${id}" data-kind="${kind}" ${planBase(kind, r) >= PLAN_MIN ? "" : "disabled title=\"Nothing to split yet\""}>Set up plan</button><button type="button" class="btn btn-ghost btn-sm" data-plno="${esc(r.number)}">Decline</button></span></div>`;
+    <span class="splan-acts btn-row"><button type="button" class="btn btn-bone btn-sm" data-plok="${id}" data-kind="${kind}" ${planBase(kind, r) >= PLAN_MIN ? "" : "disabled title=\"Nothing to split yet\""}>Set up plan</button><button type="button" class="btn btn-ghost btn-sm" data-plno="${esc(r.number)}">Decline</button></span></div>`;
   return "";
 }
 function wireStaffPlans(kind, byId, upd){
@@ -2126,9 +2126,9 @@ function renderFeedback(){
         <span class="tnum sub">${esc(f.code)} · ${esc(f.model || "")} · ${esc(f.at ? fmtStamp(f.at) : "")}</span>${f.followUp && !f.handled ? stamp("Reach out", "warn", "sm") : ""}${f.handled ? `<span class="sub c-good">Handled</span>` : ""}</div>
       ${tagsOf(f.good).length || tagsOf(f.bad).length ? `<p class="fb-tags">${tagsOf(f.good).map(k => `<span class="good">${esc(fbLabel(FB_GOOD, k))}</span>`).join("")}${tagsOf(f.bad).map(k => `<span class="bad">${esc(fbLabel(f.declined ? FB_DECLINE : FB_BAD, k))}</span>`).join("")}</p>` : ""}
       ${f.comment ? `<blockquote>${esc(f.comment)}</blockquote>` : ""}
-      <div class="row fb-acts"><button type="button" class="btn btn-ghost btn-sm" data-fbmsg="${esc(f.code)}">Message</button>
+      <div class="btn-row fb-acts"><button type="button" class="btn btn-ghost btn-sm" data-fbmsg="${esc(f.code)}">Message</button>
         <button type="button" class="btn btn-ghost btn-sm" data-fbdone="${esc(f.code)}">${f.handled ? "Reopen" : "Mark handled"}</button>
-        ${f.quoteOk && f.comment && f.rating >= 4 ? `<button type="button" class="btn btn-ghost btn-sm" data-fbfeat="${esc(f.code)}">${featured.has(f.code) ? "Remove from site" : "Show on site"}</button><span class="sub">as ${esc(f.name || "a student")}</span>` : ""}</div></article>`).join("");
+        ${f.quoteOk && f.comment && f.rating >= 4 ? `<button type="button" class="btn btn-ghost btn-sm" data-fbfeat="${esc(f.code)}">${featured.has(f.code) ? "Remove from site" : `Show on site as ${esc(f.name || "a student")}`}</button>` : ""}</div></article>`).join("");
   box.querySelectorAll("[data-fbdone]").forEach(b => b.onclick = async () => { const f = fbAll[b.dataset.fbdone]; try { await db.doc("feedback/" + b.dataset.fbdone).update({ handled: !f.handled }); toast(f.handled ? "Reopened" : "Marked handled"); } catch(e){ toast("Couldn't save. Try again."); } });
   box.querySelectorAll("[data-fbmsg]").forEach(b => b.onclick = () => {
     const code = b.dataset.fbmsg, all = [...(lastRepairsSnap ? sortNew(lastRepairsSnap) : []).map(r => ["repair", r]), ...(lastOrdersSnap ? sortNew(lastOrdersSnap) : []).map(o => ["order", o])];
@@ -2317,7 +2317,7 @@ function renderRepairs(snap){
         ${usable.length ? `<select class="qpromo" data-qpromo aria-label="Promotion"><option value="">${promoLine ? "Remove promo" : "Apply a promo…"}</option>${usable.map(p => `<option value="${esc(p.code)}" ${promoLine && promoLine.name === "Promo " + p.code ? "selected" : ""}>${esc(p.code)} · ${p.type === "pct" ? +p.amount + "%" : money0(p.amount)} off labor</option>`).join("")}</select>` : ""}</div>
       <p class="qhint">Parts go in at exactly what we paid. Labor is ${money0(fee("base"))} for most repairs, ${money0(fee("hard"))} for a hard one, and ${money0(fee("major"))} for major work. Discounts come off the labor only.</p>
       <div class="qfoot"><dl><div><dt>Items</dt><dd class="tnum" data-qt="part">${money(tot("part"))}</dd></div><div><dt>Labor${ls.some(l => l.kind === "discount") ? " after discount" : ""}</dt><dd class="tnum" data-qt="fee">${money(tot("fee"))}</dd></div><div><dt>Tax 7%</dt><dd class="tnum" data-qt="tax">${money(taxOn(tot("part")))}</dd></div><div class="qtot"><dt>Total</dt><dd class="tnum" data-qt="all">${money(tot() + taxOn(tot("part")))}</dd></div></dl>
-        <div class="qbtns">${sent.length ? `<button class="btn btn-ghost btn-sm" type="button" data-qclear>Withdraw price</button>` : ""}<button class="btn btn-bone btn-sm" type="button" data-qsend ${dirty || !sent.length ? "" : "disabled"}>${sent.length ? "Send updated price" : "Send price to student"}</button></div></div>
+        <div class="qbtns btn-row">${sent.length ? `<button class="btn btn-ghost btn-sm" type="button" data-qclear>Withdraw price</button>` : ""}<button class="btn btn-bone btn-sm" type="button" data-qsend ${dirty || !sent.length ? "" : "disabled"}>${sent.length ? "Send updated price" : "Send price to student"}</button></div></div>
       <p class="note c-warn" data-qerr hidden></p>`;
     const totals = () => { syncPromo(); box.querySelectorAll("[data-qamt]").forEach(inp => { const l = ls[+inp.dataset.qamt]; if(isPromoLine(l)) inp.value = l.amount; }); box.querySelectorAll("[data-qt]").forEach(d => d.textContent = money(d.dataset.qt === "tax" ? taxOn(tot("part")) : d.dataset.qt === "all" ? tot() + taxOn(tot("part")) : tot(d.dataset.qt))); };
     box.querySelectorAll("[data-qk]").forEach(b => b.onclick = () => { const l = ls[+b.dataset.qk]; if(isPromoLine(l)) return; l.kind = b.dataset.k; renderQuote(id); });
@@ -2611,7 +2611,7 @@ function renderInvHist(){
     ${list.length ? `<ol class="ih-list">${list.map(b => { const url = safeUrl(b.url), pdf = safeUrl(b.pdf), live = BILL_LIVE.includes(b.status), sent = ["open","overdue"].includes(b.status);
       return `<li class="ih-${esc(b.status)}"><div class="ih-top"><span class="ih-what"><b>${esc(billWhat(b))}</b><small>${[b.number, billWhen(b), b.remindedAt ? "reminded " + shortDay(new Date(b.remindedAt)) : ""].filter(Boolean).map(esc).join(" · ")}</small></span><b class="tnum">${money(b.amount)}</b>${billTag(b)}</div>
         ${b.error ? `<p class="err">${esc(b.error)}</p>` : ""}
-        <div class="ih-acts">${url ? `<a class="btn btn-ghost btn-sm" href="${esc(url)}" target="_blank" rel="noopener">${b.status === "paid" ? "Receipt" : "Open"} ↗</a>` : ""}${pdf ? `<a class="btn btn-ghost btn-sm" href="${esc(pdf)}" target="_blank" rel="noopener">PDF</a>` : ""}${url && live ? `<button class="btn btn-ghost btn-sm" type="button" data-ihcopy="${esc(url)}">Copy link</button>` : ""}${sent ? `<button class="btn btn-ghost btn-sm" type="button" data-ia="remind" data-id="${esc(b.id)}">Email again</button>` : ""}${b.status === "scheduled" || b.status === "draft" ? `<button class="btn btn-bone btn-sm" type="button" data-ia="send-now" data-id="${esc(b.id)}">Send now</button>` : ""}${live ? `<button class="btn btn-ghost btn-sm ih-x" type="button" data-ia="close" data-id="${esc(b.id)}">${sent ? "Void" : "Cancel"}</button>` : ""}</div></li>`; }).join("")}</ol>`
+        <div class="ih-acts btn-row">${url ? `<a class="btn btn-ghost btn-sm" href="${esc(url)}" target="_blank" rel="noopener">${b.status === "paid" ? "Receipt" : "Open"} ↗</a>` : ""}${pdf ? `<a class="btn btn-ghost btn-sm" href="${esc(pdf)}" target="_blank" rel="noopener">PDF</a>` : ""}${url && live ? `<button class="btn btn-ghost btn-sm" type="button" data-ihcopy="${esc(url)}">Copy link</button>` : ""}${sent ? `<button class="btn btn-ghost btn-sm" type="button" data-ia="remind" data-id="${esc(b.id)}">Email again</button>` : ""}${b.status === "scheduled" || b.status === "draft" ? `<button class="btn btn-bone btn-sm" type="button" data-ia="send-now" data-id="${esc(b.id)}">Send now</button>` : ""}${live ? `<button class="btn btn-ghost btn-sm ih-x" type="button" data-ia="close" data-id="${esc(b.id)}">${sent ? "Void" : "Cancel"}</button>` : ""}</div></li>`; }).join("")}</ol>`
     : `<p class="note">No Stripe invoices for this yet.</p>`}`;
   box.querySelectorAll("[data-ihcopy]").forEach(b => b.onclick = async () => { try { await navigator.clipboard.writeText(b.dataset.ihcopy); toast("Link copied"); } catch(e){ toast("Couldn't copy. Open it and copy from there."); } });
   box.querySelectorAll("[data-ia]").forEach(b => b.onclick = async () => {
@@ -2787,7 +2787,7 @@ async function renderRate(code, t){
     box.innerHTML = `<div class="rate done"><p class="meta">${declined ? "Thanks for telling us" : "Your rating"}</p>
       ${fb.rating ? `<p class="stars-static" aria-label="${fb.rating} of 5 stars">${"★".repeat(fb.rating)}<span>${"★".repeat(5 - fb.rating)}</span></p>` : ""}
       <p>${fb.followUp ? "We'll reach out within a school day about what's not right." : declined ? "That helps us price and plan better. If you change your mind, book again any time." : fb.rating >= 4 ? "Thank you. Know someone with a cracked screen? Send them our way." : "Thank you for being honest. We read every one and use it to get better."}</p>
-      <div class="row" style="gap:10px">${fb.rating >= 4 && !fb.followUp ? `<button type="button" class="btn btn-bone btn-sm" data-rshare>Copy our link</button>` : ""}<button type="button" class="btn btn-ghost btn-sm" data-redit>Change my answer</button></div></div>`;
+      <div class="btn-row">${fb.rating >= 4 && !fb.followUp ? `<button type="button" class="btn btn-bone btn-sm" data-rshare>Copy our link</button>` : ""}<button type="button" class="btn btn-ghost btn-sm" data-redit>Change my answer</button></div></div>`;
     box.querySelector("[data-redit]").onclick = () => { fbEdit = code; fbDraft = null; renderRate(code, t); };
     const sh = box.querySelector("[data-rshare]"); if(sh) sh.onclick = async () => { try { await navigator.clipboard.writeText(siteUrl()); toast("Link copied"); } catch(e){ toast(siteUrl()); } };
     return;
@@ -2805,7 +2805,7 @@ async function renderRate(code, t){
     <label class="check"><input type="checkbox" id="rQuote" ${d.quoteOk ? "checked" : ""}> <span>You can show my review on the site</span></label>
     <div class="field" id="rNameWrap" ${d.quoteOk ? "" : "hidden"}><label for="rName">First name to show</label><input id="rName" maxlength="30" autocomplete="given-name" value="${esc(d.name)}"></div>`}
     <p class="err" id="rErr" hidden></p>
-    <div class="row" style="gap:10px"><button type="submit" class="btn btn-bone btn-sm">Send</button>${fb ? `<button type="button" class="btn btn-ghost btn-sm" data-rcancel>Cancel</button>` : ""}</div>` : ""}
+    <div class="btn-row"><button type="submit" class="btn btn-bone btn-sm">Send</button>${fb ? `<button type="button" class="btn btn-ghost btn-sm" data-rcancel>Cancel</button>` : ""}</div>` : ""}
   </form>`;
   const f = box.querySelector("form");
   const keep = () => { const c = $("#rComment"); if(c) d.comment = c.value; const fu = $("#rFollow"); if(fu) d.followUp = fu.checked; const q = $("#rQuote"); if(q) d.quoteOk = q.checked; const nm = $("#rName"); if(nm) d.name = nm.value; };
