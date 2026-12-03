@@ -1696,17 +1696,19 @@ function refsFor(r){
   ];
 }
 /* ---- where to buy a part: iFixit first, unless it's a part iFixit usually doesn't carry ---- */
-const siteSearch = (domain, q) => "https://www.google.com/search?q=" + encodeURIComponent(`site:${domain} ${q}`);
+/* Each link opens the store's own search with the part filled in. Apple, Parts-People and LaptopScreen.com
+   have no search address to link to, so their link opens the store and copies the search to paste in ("paste"). */
+const qs = q => encodeURIComponent(q);
 const STORES = {
-  apple:    { name:"Apple Self Service Repair", why:"Genuine Apple parts, from Apple", url:q => siteSearch("selfservicerepair.com", q.replace(/^iphone\s+iphone/i, "iPhone")) },
-  ifixit:   { name:"iFixit", why:"Fix kits with tools, lifetime warranty", url:q => "https://www.ifixit.com/Search?query=" + encodeURIComponent(q) },
-  samsung:  { name:"Samsung Parts", why:"Genuine Samsung parts, sold by Encompass, an authorized distributor", url:q => "https://samsungparts.com/search?q=" + encodeURIComponent(q.replace(/^samsung\s+/i, "")) },
-  injured:  { name:"Injured Gadgets", why:"Phone and tablet parts for repair shops, Samsung and Motorola included", url:q => siteSearch("injuredgadgets.com", q) },
-  sentrix:  { name:"MobileSentrix", why:"Phone and tablet parts, back glass, warranty on most parts", url:q => siteSearch("mobilesentrix.com", q) },
-  dell:     { name:"Parts-People", why:"Genuine Dell laptop and Chromebook parts", url:q => siteSearch("parts-people.com", q) },
-  lcd:      { name:"LaptopScreen.com", why:"Laptop and Chromebook screens, lifetime warranty", url:q => siteSearch("laptopscreen.com", q) },
-  encompass:{ name:"Encompass", why:"Authorized parts distributor for laptops and more", url:q => siteSearch("encompass.com", q) },
-  amazon:   { name:"Amazon", why:"Last resort: check the seller and reviews", url:q => "https://www.amazon.com/s?k=" + encodeURIComponent(q + " replacement") }
+  apple:    { name:"Apple Self Service Repair", why:"Genuine Apple parts, from Apple", paste:true, url:() => "https://selfservicerepair.com/en-US/order" },
+  ifixit:   { name:"iFixit", why:"Fix kits with tools, lifetime warranty", url:q => "https://www.ifixit.com/Search?query=" + qs(q) },
+  samsung:  { name:"Samsung Parts", why:"Genuine Samsung parts, sold by Encompass, an authorized distributor", url:q => "https://samsungparts.com/search?q=" + qs(q.replace(/^samsung\s+/i, "")) },
+  injured:  { name:"Injured Gadgets", why:"Phone and tablet parts for repair shops, Samsung and Motorola included", url:q => "https://www.injuredgadgets.com/catalogsearch/result/?q=" + qs(q) },
+  sentrix:  { name:"MobileSentrix", why:"Phone and tablet parts, back glass, warranty on most parts", url:q => "https://www.mobilesentrix.com/catalogsearch/result/?q=" + qs(q) },
+  dell:     { name:"Parts-People", why:"Genuine Dell laptop and Chromebook parts", paste:true, url:() => "https://www.parts-people.com/search.htm" },
+  lcd:      { name:"LaptopScreen.com", why:"Laptop and Chromebook screens, lifetime warranty", paste:true, url:() => "https://www.laptopscreen.com/English/section/search/" },
+  encompass:{ name:"Encompass", why:"Authorized parts distributor for laptops and more", url:q => "https://encompass.com/search?searchTerm=" + qs(q) },
+  amazon:   { name:"Amazon", why:"Last resort: check the seller and reviews", url:q => "https://www.amazon.com/s?k=" + qs(q + " replacement") }
 };
 /* Parts iFixit usually doesn't carry ("gap"), or carries for only some models ("maybe"), and the stores to try instead */
 const PART_GAPS = [
@@ -1771,7 +1773,7 @@ function partHTML(r){
     ${ps.choice ? `<p class="note">They chose <b>${esc(ps.choice)}</b>${/your recommendation/i.test(ps.choice) ? ". Pick the grade that fits and say why in the quote." : ". The searches look for that."}</p>` : ""}
     ${ps.why ? `<p class="note ${ps.level === "gap" ? "c-warn" : ""}">${esc(ps.why)}${ps.level === "gap" ? " Try these first." : ""}</p>` : ""}
     ${ps.allOut ? `<p class="note c-bad"><b>Every store here is marked out.</b> Check again, or tap <b>Out of stock for this order</b> below to tell them and offer another part.</p>` : ""}
-    <ol class="kp-list">${ps.links.map(l => `<li class="${l.outOn ? "is-out" : ""}"><a href="${esc(l.u)}" target="_blank" rel="noopener noreferrer"><b>${esc(l.name)}${l.id === "ifixit" && ps.level === "gap" && !l.outOn ? " (often out)" : ""} ↗</b><small>${l.outOn ? `Out of stock since ${esc(ymdDay(l.outOn))}. Back on the list ${esc(ymdDay(plusDays(l.outOn, STORE_OUT_DAYS)))}.` : esc(l.why)}</small>${ps.first && l.id === ps.first.id ? `<span class="kp-best">Start here</span>` : ""}</a><button type="button" class="kp-sout" data-sout="${esc(r.id)}" data-sissue="${esc(r.issue)}" data-sstore="${esc(l.id)}" aria-label="${l.outOn ? `${esc(l.name)} has it again` : `${esc(l.name)} is out of stock`}">${l.outOn ? "Has it" : "Out"}</button></li>`).join("")}</ol>
+    <ol class="kp-list">${ps.links.map(l => `<li class="${l.outOn ? "is-out" : ""}"><a href="${esc(l.u)}" target="_blank" rel="noopener noreferrer"${l.paste ? ` data-pasteq="${esc(ps.q)}" data-pastestore="${esc(l.name)}"` : ""}><b>${esc(l.name)}${l.id === "ifixit" && ps.level === "gap" && !l.outOn ? " (often out)" : ""} ↗</b><small>${l.outOn ? `Out of stock since ${esc(ymdDay(l.outOn))}. Back on the list ${esc(ymdDay(plusDays(l.outOn, STORE_OUT_DAYS)))}.` : esc(l.why) + (l.paste ? ". Opens their store with your search copied, ready to paste." : "")}</small>${ps.first && l.id === ps.first.id ? `<span class="kp-best">Start here</span>` : ""}</a><button type="button" class="kp-sout" data-sout="${esc(r.id)}" data-sissue="${esc(r.issue)}" data-sstore="${esc(l.id)}" aria-label="${l.outOn ? `${esc(l.name)} has it again` : `${esc(l.name)} is out of stock`}">${l.outOn ? "Has it" : "Out"}</button></li>`).join("")}</ol>
     ${r._ch ? `<div class="kp-change"><span class="meta">Change their pick</span>${partQuestions(r.device, r.issue, r._ch).map(q => `<label class="kp-sel"><span>${esc(q.label)}</span><select data-pchg="${esc(r.id)}" data-pslug="${esc(partSlug(r.issue))}" data-pkey="${q.key}">${q.opts.map(o => `<option value="${o[0]}" ${o[0] === r._ch[q.key] ? "selected" : ""}>${esc(o[1])}${o.out ? " (out of stock)" : ""}</option>`).join("")}</select></label>`).join("")}</div>` : ""}
     <div class="row" style="gap:12px;flex-wrap:wrap"><button type="button" class="btn btn-ghost btn-sm ${r._out ? "" : "kp-out"}" data-pout="${esc(r.id)}" data-pslug="${esc(partSlug(r.issue))}">${r._out ? "Back in stock" : "Out of stock for this order"}</button>
     <button type="button" class="btn btn-ghost btn-sm" data-gapmark="${esc(r.id)}" data-gapissue="${esc(r.issue)}">${ps.marked ? "iFixit sells it after all" : "iFixit doesn't sell this"}</button></div></div>`;
@@ -1964,6 +1966,11 @@ function renderRepairs(snap){
     try { await db.doc("settings").set({ ...settings, partGaps }); settings.partGaps = partGaps; toast(on ? `Noted. Next ${modelOf(r)} ${PART[r.issue]}, the other stores come first.` : "OK, iFixit is back on top for this one"); renderRepairs(lastRepairsSnap); renderGapList(); }
     catch(e){ toast("Couldn't save that. Try again."); }
   });
+  document.querySelectorAll("[data-pasteq]").forEach(a => a.addEventListener("click", () => {
+    const q = a.dataset.pasteq, store = a.dataset.pastestore;
+    try { navigator.clipboard.writeText(q).then(() => toast(`Copied "${q}". Paste it into ${store}'s search.`), () => toast(`Search ${store} for: ${q}`)); }
+    catch(e){ toast(`Search ${store} for: ${q}`); }
+  }));
   document.querySelectorAll("[data-sout]").forEach(b => b.onclick = async () => {
     const r0 = byId[b.dataset.sout], st = STORES[b.dataset.sstore]; if(!r0 || !st) return;
     const r = { ...r0, issue: b.dataset.sissue || r0.issue };
