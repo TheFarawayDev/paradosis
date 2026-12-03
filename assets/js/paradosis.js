@@ -154,7 +154,13 @@ const nowIso = () => new Date().toISOString();
 function trackOf(kind, r, uid){
   return kind === "order"
     ? { kind:"order", uid, status:r.status, date:r.date || "", slot:r.slot || "", method:r.method || "", pay:r.pay || "", paid:!!r.paid, rescheduled:!!r.rescheduled, items:(r.items||[]).map(i => i.model), total:Number(r.total)||0, ...(planRows(r.plan) ? { plan:r.plan } : {}), updatedAt:nowIso() }
-    : { kind:"repair", uid, status:r.status, model:r.model || "", issue:issueLabel(issuesOf(r), 80), quote:r.quote || "", lines:asLines(r.lines), decision:r.decision || "", depositPaid:!!r.depositPaid, balancePaid:!!r.balancePaid, ...(planRows(r.plan) ? { plan:r.plan } : {}), updatedAt:nowIso() };
+    : { kind:"repair", uid, status:r.status, model:r.model || "", issue:issueLabel(issuesOf(r), 80), quote:r.quote || "", lines:asLines(r.lines), decision:r.decision || "", depositPaid:!!r.depositPaid, balancePaid:!!r.balancePaid, ...(planRows(r.plan) ? { plan:r.plan } : {}), ...(outWords(r) ? { partsOut:outWords(r) } : {}), updatedAt:nowIso() };
+}
+/* Parts out of stock on a repair, in words for the Track page: { screen: "Screen: soft OLED, aftermarket" } */
+function outWords(r){
+  if(!r.partsOut || typeof r.partsOut !== "object" || typeof partChoices !== "function") return null;
+  const o = {}; partChoices(r).forEach(p => { if(r.partsOut[p.slug]) o[p.slug] = `${PART_NAME[PART[p.issue]] || p.issue}${p.words ? ` (${p.words})` : ""}`.slice(0, 80); });
+  return Object.keys(o).length ? o : null;
 }
 /* Itemized repair quotes: each line is an item (a part) or a fee. */
 const KIND = { part:"Item", fee:"Fee", discount:"Discount" };
@@ -224,6 +230,14 @@ function invPayHTML(b){
     <p>We sent an invoice for this payment${b.due ? `, ${b.status === "overdue" ? "which was due" : "due"} <b>${esc(fmtDate(parseYmd(b.due)))}</b>` : ""}. Pay it there so it's only charged once. Card, Apple Pay, and Google Pay all work.</p>
     <div class="ivp-acts">${url ? `<a class="btn btn-bone" href="${esc(url)}" target="_blank" rel="noopener">Pay invoice ↗</a>` : ""}${pdf ? `<a class="btn btn-ghost btn-sm" href="${esc(pdf)}" target="_blank" rel="noopener">Download PDF</a>` : ""}</div>
     <p class="note">Prefer cash? Pay in person at the Commons at lunch and we'll cancel the invoice.</p></div>`;
+}
+/* Track page: a part they picked is out of stock (from the tracking record, or this device's own copy of the request) */
+function trackOutHTML(t){
+  const mine = window.__myRepair && window.__myRepair.number === trackShown ? outWords(window.__myRepair) : null;
+  const o = (t.partsOut && typeof t.partsOut === "object" ? t.partsOut : null) || mine;
+  const items = o ? Object.values(o).filter(x => typeof x === "string") : [];
+  if(!items.length) return "";
+  return `<div class="tr-out"><span class="meta c-bad">Out of stock</span><p><b>${items.map(esc).join(", ")}</b> ${items.length === 1 ? "is" : "are"} out of stock right now.</p><p class="note">We'll message you with what we can get instead. Reply with the one you want, or ask us to wait for it. Your price is updated before any work starts.</p></div>`;
 }
 function trackBillsHTML(){
   const list = curBills().filter(b => b.status !== "cancelled");
@@ -332,7 +346,7 @@ function syncTrack(code, patch, full){
   if(!db || !code) return Promise.resolve();
   const ref = db.doc("track/" + code);
   // Staff rewrite the whole record from the source of truth, which also repairs a record that went missing.
-  if(full) return ref.set(trackOf(full.kind, full.data, full.uid)).catch(() => {});
+  if(full){ const t = trackOf(full.kind, full.data, full.uid); return ref.set(t).catch(() => { if(!t.partsOut) return; const { partsOut, ...rest } = t; return ref.set(rest).catch(() => {}); }); }
   const kind = code.startsWith("RX") ? "repair" : "order", p = {};
   TRACK_FIELDS[kind].forEach(k => { if(k in patch) p[k] = kind === "repair" && k === "lines" ? asLines(patch[k]) : patch[k]; });
   return ref.update({ ...p, updatedAt:nowIso() }).catch(() => {});
@@ -1152,9 +1166,9 @@ const issuesOf = r => { const l = Array.isArray(r && r.issues) ? r.issues.filter
 /* The one-line problem: every issue when it fits, else the first plus a count. */
 const issueLabel = (list, max) => { const all = list.join(", "); if(all.length <= max) return all; const more = ` + ${list.length - 1} more`; return list[0].slice(0, max - more.length) + more; };
 const G = {
-  genuine:["Genuine", "From the maker. Best match for color, brightness, and features. Costs the most."],
-  refurb:["Refurbished original", "An original part, restored to work like new. Costs less."],
-  aftermarket:["Aftermarket", "Made by another company. Costs the least."],
+  genuine:["Genuine", "New, from the maker. Best match for color, brightness, and features. Costs the most."],
+  refurb:["Refurbished original", "An original screen with new glass, restored to work like new. Costs less."],
+  aftermarket:["Aftermarket", "New, made by another company. Costs the least."],
   recommend:["Not sure", "We'll recommend one with your price."] };
 const grades = (...k) => ({ key:"grade", label:"Which grade?", opts:k.map(x => [x, ...G[x]]) });
 /* The questions for one part, given the device and what's been picked so far */
@@ -1163,7 +1177,7 @@ function partQuestions(dev, issue, st){
   if(part === "screen"){
     if(dev === "tablet") q.push({ key:"which", label:"What's broken?", opts:[["glass", "Just the glass", "Cracked, but the picture looks fine and touch works. Often costs less."], ["display", "Glass and display", "Lines, spots, flicker, or no picture."], ["unsure", "Not sure", "We'll check when we have it."]] });
     if(dev === "laptop") q.push({ key:"which", label:"Is it a touchscreen?", opts:[["touch", "Touchscreen", "You can tap the screen, like on a 2-in-1."], ["plain", "Not touch", "A regular laptop screen."], ["unsure", "Not sure", "We'll look it up from the model."]] });
-    q.push(dev === "laptop" ? { key:"grade", label:"Which grade?", opts:[["genuine", "Genuine", "An original panel from the maker. Costs the most."], ["aftermarket", "Compatible", "Another maker's panel, same size and resolution. Costs less."], ["recommend", ...G.recommend]] } : grades("genuine", "refurb", "aftermarket", "recommend"));
+    q.push(dev === "laptop" ? { key:"grade", label:"Which grade?", opts:[["genuine", "Genuine", "A new panel from the maker. Costs the most."], ["aftermarket", "Compatible", "A new panel from another maker, same size and resolution. Costs less."], ["recommend", ...G.recommend]] } : dev === "phone" ? grades("genuine", "refurb", "aftermarket", "recommend") : grades("genuine", "aftermarket", "recommend"));
     if(dev === "phone" && st.grade === "aftermarket") q.push({ key:"kind", label:"Which aftermarket screen?", opts:[["soft-oled", "Soft OLED", "Flexible, thin, and sharp, like most original screens. True blacks. The best aftermarket."], ["hard-oled", "Hard OLED", "Rigid OLED. True blacks, a little thicker and less bright."], ["lcd", "LCD", "The budget pick. Thicker, less vivid color, no true blacks. The right match if your phone came with an LCD, like an iPhone 11, XR, or SE."]] });
   }
   if(part === "battery"){
@@ -1172,33 +1186,36 @@ function partQuestions(dev, issue, st){
   }
   if(part === "charging port"){
     if(dev === "laptop") q.push({ key:"which", label:"What isn't working?", opts:[["port", "The charging port", "The plug is loose, or it only charges at an angle."], ["charger", "The charger", "The charger is broken or lost."], ["unsure", "Not sure", "We'll test both."]] });
-    q.push(grades("genuine", "aftermarket", "recommend"));
   }
   if(part === "back glass"){
     q.push({ key:"which", label:"What's broken?", opts:[["glass", "Just the back glass", "The glass is cracked; the frame is fine."], ["housing", "Glass and frame", "The frame is bent or dented too, so it needs a full housing."], ["unsure", "Not sure", "We'll check."]] });
     q.push(grades("genuine", "aftermarket", "recommend"));
+    if(st.grade === "aftermarket") q.push({ key:"kind", label:"Logo or no logo?", opts:[["logo", "With logo", "Looks like the original, brand logo and all."], ["nologo", "No logo", "Plain glass with no brand logo. Often costs a little less."]] });
   }
   if(part === "camera"){
     q.push({ key:"which", label:"Which camera?", opts:[["rear", "Back camera", "Blurry, black, or won't focus."], ["front", "Front camera", "Selfie camera or Face ID area."], ["lens", "Just the lens cover", "The glass over the back camera is cracked. A quick, cheap fix."], ["unsure", "Not sure", "We'll check."]] });
-    if(st.which !== "lens") q.push(grades("genuine", "refurb", "aftermarket", "recommend"));
+    if(st.which !== "lens") q.push(grades("genuine", "aftermarket", "recommend"));
   }
   if(part === "speaker"){
     q.push({ key:"which", label:"Which one?", opts:[["earpiece", "Earpiece", "You can't hear people on calls."], ["loud", "Loudspeaker", "Music, videos, and the ringer are quiet or crackly."], ["mic", "Microphone", "People can't hear you."], ["unsure", "Not sure", "We'll test them all."]] });
-    q.push(grades("genuine", "aftermarket", "recommend"));
   }
   if(part === "keyboard"){
     q.push({ key:"which", label:"Which one?", opts:[["keyboard", "Keyboard", "Keys stick, miss, or don't work."], ["trackpad", "Trackpad", "Won't click, jumps, or doesn't move."], ["both", "Both", ""]] });
-    q.push(grades("genuine", "aftermarket", "recommend"));
   }
-  if(part === "hinges") q.push(grades("genuine", "aftermarket", "recommend"));
+  // Out of stock: staff mark options in Settings; they show greyed out and can't be picked.
+  q.forEach(x => x.opts.forEach(o => { if(isOut(dev, PART[issue], x.key, o[0])) o.out = true; }));
   return q;
 }
+/* Parts where the grade makes no real difference, so we just buy a good new one */
+const NO_GRADE = ["charging port", "speaker", "keyboard", "hinges"];
+const outKey = (dev, part, key, val) => `${dev}.${String(part || "").replace(/\s+/g, "-")}.${key}.${val}`;
+const isOut = (dev, part, key, val) => !["recommend", "unsure"].includes(val) && (settings.outOfStock || []).includes(outKey(dev, part, key, val));
 let partState = {};   // slug -> { grade, kind, which }
 const stateFor = slug => partState[slug] || (partState[slug] = { grade:"recommend" });
 /* Keep only the answers that apply: a stale "kind" after switching away from aftermarket is dropped. */
 function cleanChoice(dev, issue, st){
   const out = {};
-  partQuestions(dev, issue, st).forEach(q => { const v = st[q.key]; out[q.key] = q.opts.some(o => o[0] === v) ? v : q.opts.find(o => o[0] === "unsure") ? "unsure" : q.key === "grade" ? "recommend" : q.opts[0][0]; });
+  partQuestions(dev, issue, st).forEach(q => { const v = st[q.key], ok = q.opts.filter(o => !o.out); out[q.key] = ok.some(o => o[0] === v) ? v : ok.find(o => o[0] === "unsure") ? "unsure" : q.key === "grade" && ok.some(o => o[0] === "recommend") ? "recommend" : (ok[0] || q.opts[0])[0]; });
   return out;
 }
 /* Words for one part's choice, like "Back camera, genuine" or "Soft OLED, aftermarket" */
@@ -1207,7 +1224,7 @@ function choiceWords(dev, issue, ch){
   const qs = partQuestions(dev, issue, ch), name = k => { const q = qs.find(x => x.key === k); const o = q && q.opts.find(x => x[0] === ch[k]); return o ? o[1] : ""; };
   const which = ch.which && ch.which !== "unsure" ? name("which") : "", kind = ch.kind ? name("kind") : "";
   const grade = ch.grade === "recommend" ? "your recommendation" : ch.grade ? name("grade").toLowerCase() : "";
-  return [which, kind, grade].filter(Boolean).join(", ").replace(/^./, c => c.toUpperCase()).replace(/oled/gi, "OLED").replace(/lcd/gi, "LCD");
+  return [which, kind, grade].filter(Boolean).map((x, i) => i ? x.toLowerCase() : x).join(", ").replace(/^./, c => c.toUpperCase()).replace(/oled/gi, "OLED").replace(/lcd/gi, "LCD");
 }
 /* Every part's choice on a request; reads older requests that saved one screen choice too. */
 function partChoices(r){
@@ -1230,7 +1247,7 @@ function quoteLineName(dev, issue, ch){
     : part === "charging port" ? (ch.which === "charger" ? "Charger" : "Charging port")
     : part === "keyboard" ? (ch.which === "trackpad" ? "Trackpad" : ch.which === "both" ? "Keyboard and trackpad" : "Keyboard")
     : PART_NAME[part] || part;
-  const kind = ch.kind ? { "soft-oled":"soft OLED", "hard-oled":"hard OLED", lcd:"LCD", standard:"standard", high:"high capacity" }[ch.kind] : "";
+  const kind = ch.kind ? { "soft-oled":"soft OLED", "hard-oled":"hard OLED", lcd:"LCD", standard:"standard", high:"high capacity", logo:"with logo", nologo:"no logo" }[ch.kind] : "";
   const grade = { genuine:"genuine", refurb:"refurbished original", aftermarket: dev === "laptop" && part === "screen" ? "compatible" : "aftermarket" }[ch.grade] || "";
   const tail = [kind, grade].filter(Boolean).join(", ");
   return tail ? `${base} (${tail})` : base;
@@ -1245,9 +1262,11 @@ function renderPartPick(){
   box.innerHTML = withParts.map(issue => {
     const slug = partSlug(issue), st = stateFor(slug), ch = cleanChoice(dev, issue, st); Object.assign(st, ch);
     const qs = partQuestions(dev, issue, st);
-    return `<fieldset class="pp-card"><legend><b>${esc(issue)}</b><span>${esc(choiceWords(dev, issue, ch))}</span></legend>
+    return `<fieldset class="pp-card"><legend><b>${esc(issue)}</b><span>${esc(choiceWords(dev, issue, ch) || "New part")}</span></legend>
       ${qs.map(q => { const on = q.opts.find(o => o[0] === st[q.key]);
-        return `<div class="pp-q"><span class="pp-ql" id="pq-${slug}-${q.key}">${esc(q.label)}</span><div class="pp-chips" role="radiogroup" aria-labelledby="pq-${slug}-${q.key}">${q.opts.map(o => `<label class="pp-chip"><input type="radio" name="pp-${slug}-${q.key}" data-pslug="${slug}" data-pkey="${q.key}" value="${o[0]}" ${o[0] === st[q.key] ? "checked" : ""}><span>${esc(o[1])}</span></label>`).join("")}</div>${on && on[2] ? `<p class="pp-desc">${esc(on[2])}</p>` : ""}</div>`; }).join("")}
+        return `<div class="pp-q"><span class="pp-ql" id="pq-${slug}-${q.key}">${esc(q.label)}</span><div class="pp-chips" role="radiogroup" aria-labelledby="pq-${slug}-${q.key}">${q.opts.map(o => `<label class="pp-chip ${o.out ? "out" : ""}"><input type="radio" name="pp-${slug}-${q.key}" data-pslug="${slug}" data-pkey="${q.key}" value="${o[0]}" ${o[0] === st[q.key] ? "checked" : ""} ${o.out ? "disabled" : ""}><span>${esc(o[1])}${o.out ? `<small>Out of stock</small>` : ""}</span></label>`).join("")}</div>${on && on[2] ? `<p class="pp-desc">${esc(on[2])}</p>` : ""}</div>`; }).join("")}
+      ${(settings.outOfStock || []).includes(outKey(dev, PART[issue], "part", "all")) ? `<p class="note c-warn">We're out of these right now. You can still book; we'll order one, which can add a few days.</p>` : ""}
+      ${NO_GRADE.includes(PART[issue]) || (PART[issue] === "camera" && st.which === "lens") ? `<p class="note">We use a new part. For this one, a good aftermarket part works just like the original, so there's nothing to choose.</p>` : ""}
       ${brand === "iPhone" && dev === "phone" && ["screen", "battery"].includes(PART[issue]) && ["refurb", "aftermarket"].includes(st.grade) ? `<p class="note">Newer iPhones show a notice in Settings for a ${PART[issue]} that wasn't installed through Apple.${PART[issue] === "screen" ? " Touch and Face ID still work; True Tone may not." : " Battery Health may not show a percentage."}</p>` : ""}
     </fieldset>`; }).join("")
     + (checkOnly.length ? `<p class="note pp-check"><b>${esc(checkOnly.join(", "))}:</b> we'll check it first, then tell you what it needs in your price.</p>` : "")
@@ -1385,7 +1404,7 @@ function renderMyRepair(r){
 }
 function applySettings(s){
   if(s){
-    settings = { ...DEFAULTS, ...s, amazon:{ ...DEFAULTS.amazon, ...(s.amazon||{}) }, addonPrices:{ ...DEFAULTS.addonPrices, ...(s.addonPrices||{}) }, stock:{ ...(s.stock||{}) }, promos: Array.isArray(s.promos) ? s.promos : Object.values(s.promos || {}), partGaps: (Array.isArray(s.partGaps) ? s.partGaps : Object.values(s.partGaps || {})).filter(x => typeof x === "string"), fees:{ ...DEFAULTS.fees, ...(s.fees||{}) }, pay:{ ...DEFAULTS.pay, ...(s.pay||{}) }, repairPrices:{ ...(s.repairPrices||{}) }, tools:{ ...(s.tools||{}) } };
+    settings = { ...DEFAULTS, ...s, amazon:{ ...DEFAULTS.amazon, ...(s.amazon||{}) }, addonPrices:{ ...DEFAULTS.addonPrices, ...(s.addonPrices||{}) }, stock:{ ...(s.stock||{}) }, promos: Array.isArray(s.promos) ? s.promos : Object.values(s.promos || {}), partGaps: (Array.isArray(s.partGaps) ? s.partGaps : Object.values(s.partGaps || {})).filter(x => typeof x === "string"), outOfStock: (Array.isArray(s.outOfStock) ? s.outOfStock : Object.values(s.outOfStock || {})).filter(x => typeof x === "string"), fees:{ ...DEFAULTS.fees, ...(s.fees||{}) }, pay:{ ...DEFAULTS.pay, ...(s.pay||{}) }, repairPrices:{ ...(s.repairPrices||{}) }, tools:{ ...(s.tools||{}) } };
     if(!Array.isArray(settings.slots) || !settings.slots.length) settings.slots = DEFAULTS.slots.slice();
   }
   renderLineup(); renderMenu(); if(view==="cart") renderCart();
@@ -1449,7 +1468,7 @@ function fillSettingsForm(){
   $("#addonFields").innerHTML = ADDONS.map(a => `<div class="field"><label for="sa-${a.id}">${esc(a.name)}</label><input id="sa-${a.id}" type="number" step="0.01" min="0" value="${addonPrice(a.id).toFixed(2)}">${a.id==="case" ? `<span class="note">HP: <a href="${MODELS[0].case.url}" target="_blank" rel="noopener">listing ↗</a> · Dell: <a href="${MODELS[1].case.url}" target="_blank" rel="noopener">listing ↗</a></span>` : ""}</div>`).join("");
   $("#s-kit").value = Number(settings.kitSave)||0;
   promoDraft = (settings.promos || []).filter(p => p && p.code).map(p => ({ code:p.code, type:p.type === "pct" ? "pct" : "flat", amount:p.amount, on:promoScope(p), until:p.until || "", label:p.label || "", show:!!p.show, paused:!!p.paused }));
-  renderPromoList(); renderGapList();
+  renderPromoList(); renderGapList(); renderOutList();
   $("#s-fee-base").value = fee("base"); $("#s-fee-hard").value = fee("hard"); $("#s-fee-major").value = fee("major");
   $("#repairPriceFields").innerHTML = Object.entries(DEVICES).map(([k,d]) => `<details ${k==="phone"?"open":""}><summary>${esc(d.name)}</summary><div class="sgrid" style="margin-top:10px">${d.issues.filter(x=>x!=="Other").map(iss => `<div class="field"><label for="rp-${k}-${slug(iss)}">${esc(iss)}</label><input id="rp-${k}-${slug(iss)}" data-rp="${esc(k+":"+iss)}" value="${esc(settings.repairPrices[k+":"+iss]||"")}" placeholder="Free quote"></div>`).join("")}</div></details>`).join("");
   $("#s-cashapp").value = payHandle("cashapp"); $("#s-paypal").value = payHandle("paypal");
@@ -1470,9 +1489,29 @@ $("#settingsForm").addEventListener("submit", async e => {
   document.querySelectorAll("[data-rp]").forEach(i => { if(i.value.trim()) repairPrices[i.dataset.rp] = i.value.trim(); });
   const lo = Math.max(0, parseInt($("#s-min").value) || 0), hi = Math.max(lo+1, parseInt($("#s-max").value) || 7);
   const next = { amazon, addonPrices, stock, promos, fees, discount: Math.max(0, parseFloat($("#s-discount").value) || 0), kitSave: Math.max(0, parseFloat($("#s-kit").value) || 0), repairPrices, pay:{ cashapp:$("#s-cashapp").value.trim(), paypal:$("#s-paypal").value.trim() },
-    slots: $("#s-slots").value.split("\n").map(s=>s.trim()).filter(Boolean), contact: $("#s-contact").value.trim(), siteUrl: $("#s-site").value.trim() || DEFAULTS.siteUrl, tools: settings.tools || {}, partGaps: partGapList(), leadMin:lo, leadMax:hi };
+    slots: $("#s-slots").value.split("\n").map(s=>s.trim()).filter(Boolean), contact: $("#s-contact").value.trim(), siteUrl: $("#s-site").value.trim() || DEFAULTS.siteUrl, tools: settings.tools || {}, partGaps: partGapList(), outOfStock: (settings.outOfStock || []).slice(0, 300), leadMin:lo, leadMax:hi };
   try { await db.doc("settings").set(next); toast("Settings saved"); } catch(err){ toast("Couldn't save settings"); }
 });
+/* Settings: part options that are out of stock. Tap one to mark it out (saved right away); students see it greyed out. */
+function renderOutList(){
+  const box = $("#outList"); if(!box) return;
+  const DEV = [["phone", "Phones"], ["tablet", "Tablets"], ["laptop", "Laptops"]];
+  box.innerHTML = DEV.map(([dev, title]) => {
+    const seen = new Set(), rows = DEVICES[dev].issues.filter(i => PART[i] && !seen.has(PART[i]) && seen.add(PART[i])).map(issue => {
+      const qs = partQuestions(dev, issue, { grade:"aftermarket" }).map(q => ({ ...q, opts:q.opts.filter(o => !["recommend", "unsure"].includes(o[0])) })).filter(q => q.opts.length);
+      const allK = outKey(dev, PART[issue], "part", "all"), allOut = (settings.outOfStock || []).includes(allK);
+      return `<div class="os-row"><b>${esc(PART_NAME[PART[issue]] || issue)}</b><div class="os-chips"><button type="button" class="os-chip os-all" aria-pressed="${allOut}" data-out="${esc(allK)}" title="The whole part. Students can still book; they're told it has to be ordered.">Whole part</button>${qs.map(q => q.opts.map(o => `<button type="button" class="os-chip" aria-pressed="${!!o.out}" data-out="${esc(outKey(dev, PART[issue], q.key, o[0]))}" title="${o.out ? "Out of stock. Tap when it's back." : "In stock. Tap to mark out of stock."}">${esc(o[1])}</button>`).join("")).join("")}</div></div>`;
+    }).join("");
+    return rows ? `<div class="os-dev"><p class="meta">${title}</p>${rows}</div>` : "";
+  }).join("");
+  box.querySelectorAll("[data-out]").forEach(b => b.onclick = async () => {
+    const k = b.dataset.out, list = settings.outOfStock || [], on = !list.includes(k);
+    const outOfStock = on ? [...list, k].slice(0, 300) : list.filter(x => x !== k);
+    try { await db.doc("settings").set({ ...settings, outOfStock }); settings.outOfStock = outOfStock; renderOutList(); renderPartPick(); toast(on ? `${b.textContent === "Whole part" ? b.closest(".os-row").querySelector("b").textContent : b.textContent} marked out of stock` : `${b.textContent === "Whole part" ? b.closest(".os-row").querySelector("b").textContent : b.textContent} back in stock`); }
+    catch(e){ toast("Couldn't save. Try again."); }
+  });
+}
+
 /* Settings: parts staff marked that iFixit didn't have */
 function renderGapList(){
   const box = $("#gapList"); if(!box) return;
@@ -1680,7 +1719,7 @@ const partGapList = () => (settings.partGaps || []).filter(x => typeof x === "st
 function partSources(r){
   const part = PART[r.issue] || r.issue;
   const ch = r._ch || {};
-  const gradeQ = ch.grade === "genuine" ? " genuine" : ch.grade === "refurb" ? " refurbished original" : ch.grade === "aftermarket" ? ({ "soft-oled":" soft OLED", "hard-oled":" hard OLED", lcd:" LCD", high:" high capacity" }[ch.kind] || " aftermarket") : "";
+  const gradeQ = ch.grade === "genuine" ? " genuine" : ch.grade === "refurb" ? " refurbished original" : ch.grade === "aftermarket" ? ({ "soft-oled":" soft OLED", "hard-oled":" hard OLED", lcd:" LCD", high:" high capacity", logo:" with logo", nologo:" no logo" }[ch.kind] || " aftermarket") : "";
   const what = r._ch ? quoteLineName(r.device, r.issue, { which:ch.which }).toLowerCase() : part;
   const q = modelOf(r) + " " + what + gradeQ;
   const marked = partGapList().includes(gapKey(r));
@@ -1697,16 +1736,19 @@ function partSources(r){
 }
 function partsHTML(r){
   const list = partChoices(r);
-  return list.map(p => partHTML({ ...r, issue:p.issue, _ch:p.choice })).join("");
+  return list.map(p => partHTML({ ...r, issue:p.issue, _ch:p.choice || {}, _out:!!(r.partsOut && r.partsOut[p.slug]) })).join("");
 }
 function partHTML(r){
   if(!PART[r.issue]) return "";
   const ps = partSources(r);
   return `<div class="kit-parts kp-${ps.level}"><p class="meta">Where to buy the ${esc(ps.part)} <span class="slash">//</span> ${ps.links[0].id !== "ifixit" ? `start with ${esc(ps.links[0].name)}` : ps.level === "maybe" ? "check iFixit, then these" : "iFixit first"}</p>
+    ${r._out ? `<p class="note c-bad"><b>Out of stock for this order.</b> Message them with the options below, then change their pick when they answer.</p>` : ""}
     ${ps.choice ? `<p class="note">They chose <b>${esc(ps.choice)}</b>${/your recommendation/i.test(ps.choice) ? ". Pick the grade that fits and say why in the quote." : ". The searches look for that."}</p>` : ""}
     ${ps.why ? `<p class="note ${ps.level === "gap" ? "c-warn" : ""}">${esc(ps.why)}${ps.level === "gap" ? " Try these first." : ""}</p>` : ""}
     <ol class="kp-list">${ps.links.map((l, i) => `<li><a href="${esc(l.u)}" target="_blank" rel="noopener noreferrer"><b>${esc(l.name)}${l.id === "ifixit" && ps.level === "gap" ? " (often out)" : ""} ↗</b><small>${esc(l.why)}</small></a>${i === 0 ? `<span class="kp-best">Start here</span>` : ""}</li>`).join("")}</ol>
-    <button type="button" class="linkbtn" data-gapmark="${esc(r.id)}" data-gapissue="${esc(r.issue)}">${ps.marked ? "iFixit has it after all" : "iFixit didn't have it"}</button></div>`;
+    ${r._ch ? `<div class="kp-change"><span class="meta">Change their pick</span>${partQuestions(r.device, r.issue, r._ch).map(q => `<label class="kp-sel"><span>${esc(q.label)}</span><select data-pchg="${esc(r.id)}" data-pslug="${esc(partSlug(r.issue))}" data-pkey="${q.key}">${q.opts.map(o => `<option value="${o[0]}" ${o[0] === r._ch[q.key] ? "selected" : ""}>${esc(o[1])}${o.out ? " (out of stock)" : ""}</option>`).join("")}</select></label>`).join("")}</div>` : ""}
+    <div class="row" style="gap:12px;flex-wrap:wrap"><button type="button" class="btn btn-ghost btn-sm ${r._out ? "" : "kp-out"}" data-pout="${esc(r.id)}" data-pslug="${esc(partSlug(r.issue))}">${r._out ? "Back in stock" : "Out of stock for this order"}</button>
+    <button type="button" class="linkbtn" data-gapmark="${esc(r.id)}" data-gapissue="${esc(r.issue)}">${ps.marked ? "iFixit has it after all" : "iFixit didn't have it"}</button></div></div>`;
 }
 const PART = { "Cracked screen":"screen", "Screen":"screen", "Battery":"battery", "Charging port":"charging port", "Won't charge":"charging port", "Back glass":"back glass", "Camera":"camera", "Speaker or mic":"speaker", "Keyboard or trackpad":"keyboard", "Hinge":"hinges" };
 const KIT_INCLUDES = ["phillips","pentalobe","triwing","torx","spudger","suction","tweezers"];
@@ -1861,7 +1903,7 @@ function renderRepairs(snap){
   $("#repairsBody").innerHTML = !view.length ? `<tr><td colspan="8" class="empty">No repairs match those filters.</td></tr>` : view.map(r => { const id = esc(r.id); return `<tr class="st-${esc(r.status)}">
     <td class="tnum">${r.placedAt?fmtDate(new Date(r.placedAt)):""}<div class="sub">${esc(r.number)}</div>${ageTag(r)}</td>
     <td>${esc(r.name)}<div class="sub">${esc(r.contact)}</div></td>
-    <td>${esc(DEVICES[r.device]?.one || "")}: ${esc(r.model)}${r.brand ? `<div class="sub">${esc(r.brand)}</div>` : ""}<div class="sub">${esc(issuesOf(r).join(", "))}${r.details ? ": " + esc(r.details) : ""}</div>${r.ours?`<div class="sub c-good">Bought from Paradosis</div>`:""}${r.promo?`<div class="sub c-good">Promo ${esc(r.promo)}</div>`:""}${partChoices(r).filter(p => p.words).map(p => `<div class="sub">${esc(PART_LABEL[p.slug] || p.issue)}: <b>${esc(p.words)}</b></div>`).join("")}</td>
+    <td>${esc(DEVICES[r.device]?.one || "")}: ${esc(r.model)}${r.brand ? `<div class="sub">${esc(r.brand)}</div>` : ""}<div class="sub">${esc(issuesOf(r).join(", "))}${r.details ? ": " + esc(r.details) : ""}</div>${r.ours?`<div class="sub c-good">Bought from Paradosis</div>`:""}${r.promo?`<div class="sub c-good">Promo ${esc(r.promo)}</div>`:""}${partChoices(r).filter(p => p.words || (r.partsOut && r.partsOut[p.slug])).map(p => `<div class="sub">${esc(PART_LABEL[p.slug] || p.issue)}: <b>${esc(p.words || "New part")}</b>${r.partsOut && r.partsOut[p.slug] ? ` <span class="c-bad"><b>· out of stock</b></span>` : ""}</div>`).join("")}</td>
     <td>${r.drop==="mail"?"Mailing it in":r.drop==="locker"?"Locker "+esc(r.locker):"Commons, "+esc(r.slot)}</td>
     <td>${quoteCell(r)}</td>
     <td>${r.decision==="approved"?stamp("Approved","good","sm"):r.decision==="declined"?stamp("Declined","bad","sm"):`<span class="sub">Waiting</span>`}</td>
@@ -1869,6 +1911,25 @@ function renderRepairs(snap){
     <td class="acts-cell"><div class="acts"><button class="del kit-btn" type="button" data-notes="${id}" aria-expanded="${openNotes.has(r.id)}">Notes${asLog(r.log).length ? ` <span class="tnum">${asLog(r.log).length}</span>` : ""}</button><button class="del kit-btn" type="button" data-kit="${id}" aria-expanded="${openKits.has(r.id)}">Fix kit</button><button class="del" type="button" data-rmsg="${id}">Message</button>${repairDue(r) && r.tracked !== false && STRIPE_CFG().endpoint ? `<button class="del" type="button" data-binv="${id}">Card invoice</button>` : ""}<button class="del del-x" type="button" data-rdel="${id}" aria-label="Delete repair ${esc(r.number)}">Delete</button></div></td>
   </tr><tr class="kit-row quote-row" ${openQuotes.has(r.id) ? "" : "hidden"} id="qrow-${id}"><td colspan="8"><div class="qed" id="qed-${id}"></div></td></tr><tr class="kit-row" ${openNotes.has(r.id) ? "" : "hidden"} id="notes-${id}"><td colspan="8">${notesHTML(r)}</td></tr><tr class="kit-row" ${openKits.has(r.id) ? "" : "hidden"} id="kit-${id}"><td colspan="8">${kitHTML(r)}</td></tr>`; }).join("");
   labelRows($("#repairsBody"));
+  document.querySelectorAll("[data-pout]").forEach(b => b.onclick = () => {
+    const r = byId[b.dataset.pout]; if(!r) return;
+    const out = { ...(r.partsOut || {}) }, on = !out[b.dataset.pslug];
+    if(on) out[b.dataset.pslug] = true; else delete out[b.dataset.pslug];
+    const issue = partChoices(r).find(p => p.slug === b.dataset.pslug)?.issue || b.dataset.pslug;
+    const log = asLog(r.log).concat([{ at:nowIso(), text:`${issue}: ${on ? "out of stock for this order" : "back in stock"}` }]).slice(-50);
+    upd(r.id, { partsOut: Object.keys(out).length ? out : null, log }, on ? "Marked out of stock. Message them with the options." : "Back in stock");
+    if(on) setTimeout(() => openMsg("repair", { ...r, partsOut:out }), 150);
+  });
+  document.querySelectorAll("[data-pchg]").forEach(sel => sel.onchange = () => {
+    const r = byId[sel.dataset.pchg]; if(!r) return;
+    const slug = sel.dataset.pslug, issue = partChoices(r).find(p => p.slug === slug)?.issue;
+    if(!issue) return;
+    const cur = { ...((r.parts || {})[slug] || partChoices(r).find(p => p.slug === slug)?.choice || {}), [sel.dataset.pkey]: sel.value };
+    const next = cleanChoice(r.device, issue, cur), out = { ...(r.partsOut || {}) }; delete out[slug];
+    const log = asLog(r.log).concat([{ at:nowIso(), text:`${issue}: changed to ${choiceWords(r.device, issue, next) || "new part"}` }]).slice(-50);
+    if(quoteDrafts[r.id]) delete quoteDrafts[r.id];
+    upd(r.id, { parts:{ ...(r.parts || {}), [slug]:next }, partsOut: Object.keys(out).length ? out : null, log }, `${issue}: now ${choiceWords(r.device, issue, next) || "a new part"}`);
+  });
   document.querySelectorAll("[data-gapmark]").forEach(b => b.onclick = async () => {
     const r0 = byId[b.dataset.gapmark]; if(!r0) return;
     const r = { ...r0, issue: b.dataset.gapissue || r0.issue };
@@ -2048,7 +2109,7 @@ $("#syncStock").addEventListener("click", async () => {
 
 /* ================= messages (premade emails and texts) ================= */
 const ORDER_TPL = { received:"Order received", date:"Date or time changed", pay:"Payment reminder", today:"Delivery today", delivered:"Delivered, thank you", cancelled:"Order cancelled" };
-const REPAIR_TPL = { received:"Request received", quote:"Price ready", deposit:"Down payment due", started:"Repair started", ready:"Ready, balance due", returned:"Returned" };
+const REPAIR_TPL = { received:"Request received", stock:"Part out of stock", quote:"Price ready", deposit:"Down payment due", started:"Repair started", ready:"Ready, balance due", returned:"Returned" };
 const siteUrl = () => (settings.siteUrl || DEFAULTS.siteUrl).replace(/[#?].*$/, "");
 const trackUrl = code => siteUrl() + "?track=" + encodeURIComponent(code) + "#track";
 function composeMsg(kind, r, t){
@@ -2077,14 +2138,27 @@ function composeMsg(kind, r, t){
     deposit:[`Down payment for repair ${r.number}`, `Hi ${first},\n\nThanks for approving the price. Before we start, the fees are due as a down payment: ${money(repairMoney(r).fees)}.\nPay on the Track page (card, Apple Pay, Google Pay, and more), or in cash at the Commons.\n\nThe rest (${money(repairMoney(r).balance)}, the parts plus Indiana sales tax) is due when it's fixed.`],
     started:[`Repair ${r.number} started`, `Hi ${first},\n\nYou approved the price, so we've started on your ${r.model}. Most repairs take 1 to 5 school days.`],
     ready:[`Your ${r.model} is ready`, `Hi ${first},\n\nYour ${r.model} is fixed.${repairMoney(r).lines.length ? `\nBalance due: ${money(r.balancePaid ? 0 : repairMoney(r).balance)}` : quoteLabel(r) ? "\nTotal: " + quoteLabel(r) : ""}\nPickup: ${where}\n\nPay the balance on the Track page or in cash at pickup. Per the repair agreement, we hold the device until it's paid.`],
+    stock:[`A part for repair ${r.number} is out of stock`, `Hi ${first},\n\n${outOfStockText(r)}\n\nReply with the one you want, or tell us to wait for the one you picked. We'll update your price before any work starts.`],
     returned:[`Repair ${r.number} complete`, `Hi ${first},\n\nYour ${r.model} is back with you. If anything acts up in the next 30 days, tell us and we'll check it again.`]
   };
   const [subject, body] = M[t] || M.received;
   return { subject, body: body + (t === "returned" ? "" : track) + sign };
 }
+/* For the out-of-stock message: what they picked, and what we can get instead */
+function outOfStockText(r){
+  const outs = partChoices(r).filter(p => r.partsOut && r.partsOut[p.slug]);
+  if(!outs.length) return "One of the parts you picked is out of stock right now.";
+  return outs.map(p => {
+    const qs = partQuestions(r.device, p.issue, { ...(p.choice || {}), grade:"aftermarket" });
+    const picked = p.words ? `the ${p.words.toLowerCase().replace(/oled/g, "OLED").replace(/lcd/g, "LCD")} ${PART_NAME[PART[p.issue]].toLowerCase()}` : `the ${PART_NAME[PART[p.issue]].toLowerCase()}`;
+    const alts = qs.filter(q => q.key === "grade" || q.key === "kind").flatMap(q => q.opts.filter(o => !o.out && !["recommend", "unsure"].includes(o[0]) && o[0] !== (p.choice || {})[q.key]).map(o => `- ${o[1]}: ${o[2]}`));
+    return `For your ${p.issue.toLowerCase()}, ${picked} you picked is out of stock.${alts.length ? ` Here's what we can get instead:\n${alts.join("\n")}` : " We can order it, which can add a few days."}`;
+  }).join("\n\n");
+}
 let msgCtx = null;
 function suggestTpl(kind, r){
   if(kind === "order") return r.status === "cancelled" ? "cancelled" : r.status === "delivered" ? "delivered" : r.rescheduled ? "date" : (!r.paid && r.pay === "online" && r.status === "prep") ? "pay" : "received";
+  if(r.partsOut && Object.keys(r.partsOut).length) return "stock";
   if(r.status === "approved" && repairDue(r)) return "deposit";
   return { quoted:"quote", approved:"started", repairing:"started", ready:"ready", returned:"returned" }[r.status] || "received";
 }
@@ -2346,6 +2420,7 @@ function renderTrack(code, t, press){
       ${isHeld(t) ? `<p class="tr-hold"><b>Held for payment.</b> It's fixed and waiting. We'll hand it back once the balance is paid.</p>` : ""}
       ${quoteLabel(t) ? `<div class="tr-quote"><p class="meta">Price breakdown</p>${quoteViewHTML(t)}</div>` : ""}
       ${repairMoney(t).lines.length && t.status !== "declined" ? `<div class="tr-pay"><p class="meta">Payments</p>${paySteps(t)}${repairDue(t) ? `<div id="trPayBox"></div>` : ""}</div>` : ""}
+      ${trackOutHTML(t)}
       ${trackBillsHTML()}
       ${t.status === "quoted" ? `<div id="trDecide" class="tr-decide"></div>` : ""}
       ${!declined && t.status !== "returned" ? `<div id="trPlan"></div>` : ""}`;

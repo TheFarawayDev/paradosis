@@ -9,7 +9,7 @@
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='-60 -60 120 120'%3E%3Crect x='-60' y='-60' width='120' height='120' rx='18' fill='%23152a3f'/%3E%3Cg fill='none' stroke='%23ece7db' stroke-width='6' stroke-linecap='round'%3E%3Ccircle r='46'/%3E%3Cpath d='M0.00 -12.00L45.91 2.92 M7.05 -9.71L35.43 29.34 M11.41 -3.71L11.41 44.56 M11.41 3.71L-16.96 42.76 M7.05 9.71L-38.85 24.62 M0.00 12.00L-45.91 -2.92 M-7.05 9.71L-35.43 -29.34 M-11.41 3.71L-11.41 -44.56 M-11.41 -3.71L16.96 -42.76 M-7.05 -9.71L38.85 -24.62'/%3E%3C/g%3E%3C/svg%3E">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Archivo:wdth,wght@62..125,400..900&family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:wght@400;500;600&display=swap">
-<link rel="stylesheet" href="assets/css/paradosis.css?v=20261202u">
+<link rel="stylesheet" href="assets/css/paradosis.css?v=20261202v">
 </head>
 <body>
 <svg width="0" height="0" style="position:absolute" aria-hidden="true">
@@ -316,7 +316,7 @@
       <div class="faq">
         <details open data-noshop><summary>How much does a repair cost?</summary><p>What the part cost us, plus a flat <span data-fee="base">$50</span> base fee. Hard or major jobs, like board-level work or a full rebuild, are <span data-fee="range">$60–70</span> for labor, and you see that price before we start. No markup on parts, and no rush or service fees.</p></details>
         <details data-noshop><summary>Where do you fix it?</summary><p>On our own bench, not at school. We pick it up from your locker or the Commons and bring it back the same way. You can also mail it in.</p></details>
-        <details data-noshop><summary>Genuine, refurbished, or aftermarket?</summary><p>You choose when you book: pick everything that needs fixing, and each part gets its own choice, like which camera, just the glass or the whole screen, or a standard or high-capacity battery. <b>Genuine</b> parts come from the maker: the best match for color, brightness, and features, and they cost the most. <b>Refurbished</b> parts are originals restored to work like new, for less. <b>Aftermarket</b> parts are made by other companies and cost the least. For an aftermarket phone screen you also pick the kind: <b>soft OLED</b> is thin and flexible like most originals, <b>hard OLED</b> is rigid and a little thicker, and <b>LCD</b> is the budget pick with less vivid color. Not sure? Pick that, and we'll recommend one with your price. Whatever you pick, the part is still at cost.</p></details>
+        <details data-noshop><summary>Genuine, refurbished, or aftermarket?</summary><p>You choose when you book: pick everything that needs fixing, and each part gets its own choice, like which camera, just the glass or the whole screen, or a standard or high-capacity battery. Parts are new. <b>Genuine</b> parts come from the maker: the best match for color, brightness, and features, and they cost the most. <b>Refurbished</b> screens (phones only) are originals with new glass, for less. <b>Aftermarket</b> parts are made by other companies and cost the least. For an aftermarket phone screen you also pick the kind: <b>soft OLED</b> is thin and flexible like most originals, <b>hard OLED</b> is rigid and a little thicker, and <b>LCD</b> is the budget pick with less vivid color. Back glass comes genuine or aftermarket, with or without the logo. Speakers, charging ports, keyboards, and hinges are always a good new part, since aftermarket works just like the original there. If a part you pick turns out to be out of stock, we'll message you with what we can get instead before any work starts. Not sure? Pick that, and we'll recommend one with your price. Whatever you pick, the part is still at cost.</p></details>
         <details data-noshop><summary>How long does it take?</summary><p>Usually 1 to 5 school days, depending on the part. The Track page shows every step as it happens.</p></details>
         <details data-noshop><summary>When do I pay?</summary><p>Nothing until you approve the price. Then the <span data-fee="base">$50</span> base fee is due to start, and the part is due when it's fixed. Pay online with a card, Apple Pay, Google Pay, and more, or in cash.</p></details>
         <details data-noshop><summary>Can I pay over time?</summary><p>Yes. On the Track page for your code, choose <b>Pay over time</b> to split $50 or more into 2 to 4 payments about two weeks apart. No interest, no fees, no credit check, and you get your device back after the first payment. See the <a href="#plan-agreement">Payment Plan Agreement</a>.</p></details>
@@ -579,6 +579,7 @@
             </div>
             <div class="promo-list" id="promoList"></div>
             <button type="button" class="btn btn-ghost btn-sm" id="promoAdd" style="justify-self:start"><span aria-hidden="true">+</span> Add a promotion</button></div>
+          <div class="sblock"><h4>Part stock</h4><p class="note">Tap an option to mark it out of stock; tap again when it's back. Students see it greyed out when they book and can't pick it. Saved as soon as you tap.</p><div id="outList" class="out-list"></div></div>
           <div class="sblock"><h4>Parts iFixit didn't have</h4><p class="note">Built in already: back glass, and some Samsung, Motorola, Android tablet, and Chromebook parts. For those, the References panel lists trusted stores to try: Samsung Parts (genuine, through Encompass), MobileSentrix, Injured Gadgets, Parts-People for Dell, LaptopScreen.com, and Encompass.</p><div id="gapList"></div></div>
           <div class="sblock"><h4>Repair labor</h4><p class="note">What the quote buttons fill in. The site's prices update to match.</p><div class="sgrid">
             <div class="field"><label for="s-fee-base">Base fee (most repairs)</label><input id="s-fee-base" type="number" step="1" min="0" max="500"></div>
@@ -709,6 +710,6 @@
 <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-app-compat.js"></script>
 <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-auth-compat.js"></script>
 <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-database-compat.js"></script>
-<script src="assets/js/paradosis.js?v=20261202u"></script>
+<script src="assets/js/paradosis.js?v=20261202v"></script>
 </body>
 </html>
