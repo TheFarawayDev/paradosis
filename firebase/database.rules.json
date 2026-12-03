@@ -130,6 +130,19 @@
           "issue": {
             ".validate": "newData.isString() && newData.val().length <= 40"
           },
+          "issues": {
+            "$i": {
+              ".validate": "newData.isString() && newData.val().length <= 40"
+            }
+          },
+          "parts": {
+            "$part": {
+              ".validate": "$part.matches(/^[a-z-]{2,20}$/)",
+              "$k": {
+                ".validate": "($k === 'grade' || $k === 'kind' || $k === 'which') && newData.isString() && newData.val().matches(/^[a-z-]{2,20}$/)"
+              }
+            }
+          },
           "details": {
             ".validate": "newData.isString() && newData.val().length <= 1000"
           },
