@@ -179,3 +179,16 @@ The Tools tab is a bench shopping list of about 70 tools in 10 groups (heat and 
 - The repair form keeps what you typed on this device until it's sent, with a Start over link.
 - Back-to-top button on long pages, a notice when the device goes offline, and Copy link on the Track page.
 - Press **/** to jump to the search box on the staff Orders and Repairs tabs, or to the code box on Track.
+
+## Autopay for payment plans
+
+- After a plan is confirmed, the Track page offers **Turn on autopay**. The payer enters the cardholder's name, who they are (the student, a parent, a guardian, or someone else), and an email for receipts, reads and agrees to the autopay authorization (PD-06), then saves a card in Stripe's secure card form. Nothing is charged at that moment unless a payment is already past due.
+- Each unpaid payment then becomes a Stripe invoice that charges the saved card on its due date at about 8 a.m. Fort Wayne time. Payments paid another way (cash, a Pay link) cancel that charge automatically.
+- A declined charge shows **Card declined** on the Track page and on the plan in the back office. Stripe retries it on its own (Smart Retries), the payer can switch cards, and staff can tap **Try the card again** in the invoice history.
+- The payer or staff can **turn off autopay** at any time. That cancels the scheduled charges, removes the card from Stripe, and sends a Pay link for each payment instead.
+- Saved at `autopay/{code}` (card brand, last four, expiration, who authorized it, readable with the code) and `autopayx/{code}` (the Stripe customer and card ids, only the payment server reads it).
+- To switch it on: deploy the updated `server/stripe-worker.js`, publish the updated rules, and in the Stripe Dashboard add the **invoice.payment_failed** event to the webhook (it already sends checkout.session.completed and the other invoice events). Turn on Smart Retries under Billing → Revenue recovery → Retries, and customer emails for successful payments and failed payments.
+
+## Legal documents
+
+The Policies page now has 11 documents, each with numbered clauses: PD-01 Repair Agreement, PD-02 Terms of Sale, PD-03 Privacy Policy, PD-04 Payment Plan Agreement, PD-05 Payment and Non-Payment Policy (due dates, the day 1 / 7 / 14 / 30 missed-payment steps, holds, collection, small claims), PD-06 Autopay Authorization, PD-07 Limited Warranty, PD-08 Unclaimed Property and Repair Lien Policy (holding, final notice, Indiana Code 32-33-15 lien steps, abandoned devices), PD-09 Website Terms of Use, PD-10 Hand-off, Locker, and Shipping Policy, and PD-11 Electronic Records and Communications Consent. Short links: `#payment-policy`, `#autopay-authorization`, `#warranty`, `#unclaimed-property`, `#site-terms`, `#handoff-policy`, `#e-sign`. The repair form, checkout, and plan request now point to the documents that apply. Have an Indiana attorney review them before relying on them.

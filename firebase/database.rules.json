@@ -580,6 +580,18 @@
             ".validate": false
           }
         }
+      },
+      "autopay": {
+        ".read": "auth != null && root.child('PARADOSIS/admins').child(auth.uid).val() === true",
+        "$code": {
+          ".read": true,
+          ".write": false,
+          ".validate": "$code.matches(/^(RX|PD)-[A-Z0-9]{4}-[A-Z0-9]{4}$/)"
+        }
+      },
+      "autopayx": {
+        ".read": false,
+        ".write": false
       }
     }
   }

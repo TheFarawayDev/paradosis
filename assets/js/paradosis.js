@@ -201,7 +201,7 @@ function quoteViewHTML(r){
       <div class="qv-grand"><dt>Total</dt><dd class="tnum">${money(pt + ft + tax)}</dd></div>
     </dl></div>`;
 }
-const POLICY_VERSION = "2026-12-02";
+const POLICY_VERSION = "2026-12-03";
 function repairMoney(r){
   const ls = asLines(r && r.lines), fees = netFees(ls), items = linesTotal(ls.filter(l => l.kind === "part")), tax = taxOn(items);
   return { lines:ls, fees, items, tax, balance: Math.round((items + tax) * 100) / 100, total: Math.round((fees + items + tax) * 100) / 100 };
@@ -219,14 +219,14 @@ function repairDue(r){
 }
 /* Stripe invoices for a ticket, recorded by the payment server under PARADOSIS/billing/{code}/{invoice id}. */
 let bills = {}, trackBills = {}, billUnsub = null, trackBillKey = "";
-const BILL_LIVE = ["scheduled","draft","open","overdue"];
+const BILL_LIVE = ["scheduled","draft","open","overdue","failed"];
 const safeUrl = u => /^https:\/\/(invoice|pay)\.stripe\.com\//.test(String(u || "")) ? String(u) : "";
 const billList = m => Object.values(m || {}).filter(b => b && typeof b === "object" && /^in_/.test(String(b.id || ""))).sort((a, b) => String(b.at).localeCompare(String(a.at)));
 const billSlot = (list, stage, idx) => list.find(b => BILL_LIVE.includes(b.status) && (stage === "plan" ? b.stage === "plan" && Number(b.idx) === Number(idx) : b.stage === stage || (b.stage === "full" && ["deposit","balance"].includes(stage))));
-const BILL_TAG = { scheduled:["Scheduled","info"], draft:["Draft","dim"], open:["Sent","warn"], overdue:["Overdue","bad"], paid:["Paid","good"], void:["Voided","dim"], cancelled:["Cancelled","dim"], uncollectible:["Written off","bad"], failed:["Didn't send","bad"] };
+const BILL_TAG = { scheduled:["Scheduled","info"], draft:["Draft","dim"], open:["Sent","warn"], overdue:["Overdue","bad"], paid:["Paid","good"], void:["Voided","dim"], cancelled:["Cancelled","dim"], uncollectible:["Written off","bad"], failed:["Declined","bad"] };
 const billTag = (b, cls) => { const t = BILL_TAG[b.status] || [String(b.status || "Invoice"), "dim"]; return stamp(t[0], t[1], cls || "sm"); };
 const shortDay = d => d.toLocaleDateString("en-US", { month:"short", day:"numeric" });
-const billWhen = b => b.status === "scheduled" && b.sendAt ? `Emails ${shortDay(new Date(b.sendAt))}` : ["open","overdue"].includes(b.status) && b.due ? `${b.status === "overdue" ? "Was due" : "Due"} ${shortDay(parseYmd(b.due))}` : b.status === "paid" ? "Paid" : b.status === "failed" ? "Stripe couldn't send it" : "";
+const billWhen = b => b.status === "scheduled" && b.sendAt ? `${b.auto ? "Autopay charges" : "Emails"} ${shortDay(new Date(b.sendAt))}` : b.status === "failed" ? "Card declined" : ["open","overdue"].includes(b.status) && b.due ? `${b.status === "overdue" ? "Was due" : "Due"} ${shortDay(parseYmd(b.due))}` : b.status === "paid" ? "Paid" : b.status === "failed" ? "Stripe couldn't send it" : "";
 const billWhat = b => b.stage === "plan" ? `Payment ${Number(b.idx) + 1}` : b.stage === "deposit" ? "Down payment" : b.stage === "balance" ? "Balance" : b.stage === "order" ? "Laptop order" : b.stage === "full" ? "Repair" : "Invoice";
 const curBills = () => billList(trackBills);
 function invPayHTML(b){
@@ -255,7 +255,7 @@ function trackBillsHTML(){
 
 /* Payment plans: 2 to 4 payments two weeks apart, no interest or fees. A customer asks for one with the
    signed Payment Plan Agreement (PD-04); staff set it up, and each payment is made like any other. */
-const PLAN_VERSION = "2026-12-02", PLAN_EVERY = 14, PLAN_MIN = 50;
+const PLAN_VERSION = "2026-12-03", PLAN_EVERY = 14, PLAN_MIN = 50;
 function planRows(p){
   if(!p || typeof p !== "object" || !(Number(p.n) >= 2)) return null;
   return Array.from({ length: Math.min(4, Number(p.n)) }, (_, i) => ({ i, amount: Number(p["a" + i]) || 0, date: String(p["d" + i] || ""), paid: !!p["p" + i] }));
@@ -752,7 +752,7 @@ function renderCart(){
       <div class="field"><label for="f-notes">Notes (optional)</label><textarea id="f-notes" name="notes" placeholder="Anything we should know?"></textarea></div>
       ${myOrderData && !["delivered","cancelled"].includes(myOrderData.status) ? `<p class="note">You already have an open order. Placing this one replaces it.</p>` : ""}
       <div class="agree agree-sm">
-        <label class="check" for="f-agree"><input type="checkbox" id="f-agree" name="agree"> <span>I agree to the <a href="#terms" data-polclose>Terms of Sale</a> and <a href="#privacy" data-polclose>Privacy Policy</a>.</span></label>
+        <label class="check" for="f-agree"><input type="checkbox" id="f-agree" name="agree"> <span>I agree to the <a href="#terms" data-polclose>Terms of Sale</a> (with the <a href="#payment-policy" data-polclose>Payment and Non-Payment Policy</a> and <a href="#warranty" data-polclose>Limited Warranty</a>), the <a href="#e-sign" data-polclose>Electronic Records Consent</a>, and the <a href="#privacy" data-polclose>Privacy Policy</a>.</span></label>
         <label class="check" for="f-adult"><input type="checkbox" id="f-adult" name="adult"> <span>I'm 18 or older, or my parent or guardian agrees.</span></label>
       </div>
       <p class="err" id="formErr" hidden></p>
@@ -2211,12 +2211,13 @@ function renderBoard(rows){
   }).join("");
 }
 /* Staff: a plan request waiting on us, or the plan itself with Mark paid for cash payments. */
-let planReqs = {};
+let planReqs = {}, autopays = {};
 function staffPlanHTML(kind, r){
   const id = esc(r.id), rows = planRows(r.plan), req = planReqs[r.number];
   if(rows){
     const bl = billList(bills[r.number]), open = rows.filter(x => !x.paid && !billSlot(bl, "plan", x.i)).length, live = r.tracked !== false && !!STRIPE_CFG().endpoint;
-    return `<div class="splan"><span class="meta">Plan · ${rows.length} payments</span>${rows.map(x => { const b = !x.paid && billSlot(bl, "plan", x.i);
+    const ap = autopays[r.number] && autopays[r.number].on ? autopays[r.number] : null;
+    return `<div class="splan"><span class="meta">Plan · ${rows.length} payments${ap ? ` · <span class="${ap.failed ? "c-bad" : "c-good"}">Autopay ${esc(cardWord(ap.brand))} ${esc(ap.last4 || "")}${ap.failed ? ", declined" : ""}</span>` : ""}</span>${ap ? `<button type="button" class="linkbtn" data-apstaffoff="${esc(r.number)}">Turn off autopay</button>` : ""}${rows.map(x => { const b = !x.paid && billSlot(bl, "plan", x.i);
       return `<span class="splan-r ${x.paid ? "done" : ""}"><span class="tnum" title="${x.date ? esc(fmtDate(parseYmd(x.date))) : ""}"><i>${x.i + 1}</i>${x.date ? esc(parseYmd(x.date).toLocaleDateString("en-US", { month:"short", day:"numeric" })) : ""}</span><b class="tnum">${money(x.amount)}</b>${x.paid ? `<span class="qpaid">Paid</span>` : `<button type="button" class="qmark" data-plpay="${id}" data-kind="${kind}" data-i="${x.i}">Mark paid</button>`}${b ? `<span class="splan-inv">${billTag(b)}<span>${esc(billWhen(b))}</span></span>` : ""}</span>`; }).join("")}${live && rows.some(x => !x.paid) ? `<button type="button" class="btn btn-ghost btn-sm splan-sched" data-plsched="${id}" data-kind="${kind}">${open ? `Schedule ${open} invoice${open === 1 ? "" : "s"}` : "Plan invoices"}</button>` : ""}</div>`;
   }
   if(req && req.status === "asked") return `<div class="splan ask"><span class="meta c-info">Plan requested</span><b>${req.n} payments of about ${money(planRows(splitPlan(planBase(kind, r) || req.total || 0, req.n))[1].amount)}</b>
@@ -2225,6 +2226,10 @@ function staffPlanHTML(kind, r){
   return "";
 }
 function wireStaffPlans(kind, byId, upd){
+  document.querySelectorAll("[data-apstaffoff]").forEach(b => b.onclick = async () => {
+    if(b.dataset.c !== "1"){ b.dataset.c = "1"; b.textContent = "Tap again to turn off"; return; }
+    b.disabled = true; try { await staffPost("/autopay/off", { code:b.dataset.apstaffoff }); toast("Autopay off. Pay links go out instead."); } catch(e){ b.disabled = false; toast(e.message || "Couldn't turn it off"); }
+  });
   document.querySelectorAll(`[data-plok][data-kind="${kind}"]`).forEach(b => b.onclick = async () => {
     const r = byId[b.dataset.plok], req = r && planReqs[r.number]; if(!r || !req) return;
     const plan = { ...splitPlan(planBase(kind, r), req.n, new Date()), by: "staff" };
@@ -2777,7 +2782,7 @@ function renderInvHist(){
     ${list.length ? `<ol class="ih-list">${list.map(b => { const url = safeUrl(b.url), pdf = safeUrl(b.pdf), live = BILL_LIVE.includes(b.status), sent = ["open","overdue"].includes(b.status);
       return `<li class="ih-${esc(b.status)}"><div class="ih-top"><span class="ih-what"><b>${esc(billWhat(b))}</b><small>${[b.number, billWhen(b), b.remindedAt ? "reminded " + shortDay(new Date(b.remindedAt)) : ""].filter(Boolean).map(esc).join(" · ")}</small></span><b class="tnum">${money(b.amount)}</b>${billTag(b)}</div>
         ${b.error ? `<p class="err">${esc(b.error)}</p>` : ""}
-        <div class="ih-acts btn-row">${url ? `<a class="btn btn-ghost btn-sm" href="${esc(url)}" target="_blank" rel="noopener">${b.status === "paid" ? "Receipt" : "Open"} ↗</a>` : ""}${pdf ? `<a class="btn btn-ghost btn-sm" href="${esc(pdf)}" target="_blank" rel="noopener">PDF</a>` : ""}${url && live ? `<button class="btn btn-ghost btn-sm" type="button" data-ihcopy="${esc(url)}">Copy link</button>` : ""}${sent ? `<button class="btn btn-ghost btn-sm" type="button" data-ia="remind" data-id="${esc(b.id)}">Email again</button>` : ""}${b.status === "scheduled" || b.status === "draft" ? `<button class="btn btn-bone btn-sm" type="button" data-ia="send-now" data-id="${esc(b.id)}">Send now</button>` : ""}${live ? `<button class="btn btn-ghost btn-sm ih-x" type="button" data-ia="close" data-id="${esc(b.id)}">${sent ? "Void" : "Cancel"}</button>` : ""}</div></li>`; }).join("")}</ol>`
+        <div class="ih-acts btn-row">${b.status === "failed" && b.auto ? `<button class="btn btn-bone btn-sm" type="button" data-ia="retry" data-id="${esc(b.id)}">Try the card again</button>` : ""}${url ? `<a class="btn btn-ghost btn-sm" href="${esc(url)}" target="_blank" rel="noopener">${b.status === "paid" ? "Receipt" : "Open"} ↗</a>` : ""}${pdf ? `<a class="btn btn-ghost btn-sm" href="${esc(pdf)}" target="_blank" rel="noopener">PDF</a>` : ""}${url && live ? `<button class="btn btn-ghost btn-sm" type="button" data-ihcopy="${esc(url)}">Copy link</button>` : ""}${sent ? `<button class="btn btn-ghost btn-sm" type="button" data-ia="remind" data-id="${esc(b.id)}">Email again</button>` : ""}${b.status === "scheduled" || b.status === "draft" ? `<button class="btn btn-bone btn-sm" type="button" data-ia="send-now" data-id="${esc(b.id)}">Send now</button>` : ""}${live ? `<button class="btn btn-ghost btn-sm ih-x" type="button" data-ia="close" data-id="${esc(b.id)}">${sent ? "Void" : "Cancel"}</button>` : ""}</div></li>`; }).join("")}</ol>`
     : `<p class="note">No Stripe invoices for this yet.</p>`}`;
   box.querySelectorAll("[data-ihcopy]").forEach(b => b.onclick = async () => { try { await navigator.clipboard.writeText(b.dataset.ihcopy); toast("Link copied"); } catch(e){ toast("Couldn't copy. Open it and copy from there."); } });
   box.querySelectorAll("[data-ia]").forEach(b => b.onclick = async () => {
@@ -2785,7 +2790,7 @@ function renderInvHist(){
     if(act === "close" && b.dataset.c !== "1"){ b.dataset.c = "1"; b.textContent = "Tap again"; return; }
     b.disabled = true; const was = b.textContent; b.textContent = "…";
     try { const j = await staffPost("/invoice/action", { id:b.dataset.id, action:act }); keepBill(code, j); renderInvHist(); renderInvPlan();
-      toast(act === "remind" ? "Invoice emailed again" : act === "send-now" ? "Invoice sent" : j.status === "void" ? "Invoice voided" : "Invoice cancelled"); }
+      toast(act === "retry" ? (j.status === "paid" ? "Charged" : "Still declined") : act === "remind" ? "Invoice emailed again" : act === "send-now" ? "Invoice sent" : j.status === "void" ? "Invoice voided" : "Invoice cancelled"); }
     catch(e){ b.disabled = false; b.textContent = was; toast(e.message || "Stripe didn't take that"); }
   });
   const sy = box.querySelector("[data-ihsync]");
@@ -2927,7 +2932,7 @@ function renderTrack(code, t, press){
       ${trackOutHTML(t)}
       ${trackBillsHTML()}
       ${t.status === "quoted" ? `<div id="trDecide" class="tr-decide"></div>` : ""}
-      ${!declined && t.status !== "returned" ? `<div id="trPlan"></div>` : ""}
+      ${!declined && (t.status !== "returned" || (planRows(t.plan) || []).some(x => !x.paid)) ? `<div id="trPlan"></div>` : ""}
       ${["returned","declined"].includes(t.status) ? `<div id="trRate"></div>` : ""}`;
   }
   renderPlanAsk(code, t);
@@ -3020,12 +3025,117 @@ async function renderRate(code, t){
     catch(er){ btn.disabled = false; err.textContent = "Couldn't send that. Try again in a moment."; err.hidden = false; }
   };
 }
+/* ---------- Autopay for a confirmed plan ----------
+   The payer saves a card through Stripe (a Checkout Session in setup mode) and signs the Autopay Authorization (PD-06).
+   Each unpaid payment is then charged on its due date. The card number goes to Stripe only; this page shows its brand and
+   last four from autopay/{code}. */
+let trackAutopay = null, apUnsub = null, apOpen = false;
+const AP_VERSION = "PD-06 2026-12-03";
+const cardWord = b => ({ visa:"Visa", mastercard:"Mastercard", amex:"American Express", discover:"Discover", jcb:"JCB", diners:"Diners Club", unionpay:"UnionPay", link:"Link" }[String(b || "").toLowerCase()] || "Card");
+function renderAutopay(code, t){
+  const box = $("#trPlan"); if(!box) return;
+  const rows = planRows(t.plan), left = rows ? rows.filter(x => !x.paid) : [];
+  if(!left.length || !stripeReady() || ["declined","cancelled"].includes(t.status)){ if(!box.querySelector(".sx")) box.innerHTML = ""; return; }
+  if(box.querySelector("[data-apform] .sx")) return;   // card form open: don't redraw under the payer
+  const ap = trackAutopay, next = left[0], nextDay = next.date ? fmtDate(parseYmd(next.date)) : "when we confirm";
+  if(ap && ap.on){
+    const fail = ap.failed && ap.failed.at;
+    box.innerHTML = `<div class="autopay on ${fail ? "fail" : ""}"><div class="ap-head">${stamp(fail ? "Card declined" : "Autopay on", fail ? "bad" : "good", "sm")}<b>${esc(cardWord(ap.brand))}${ap.last4 ? ` ending ${esc(ap.last4)}` : ""}</b>${ap.exp ? `<span class="sub">exp ${esc(ap.exp)}</span>` : ""}</div>
+      ${fail ? `<p class="note c-bad">Payment ${Number(ap.failed.idx) + 1} didn't go through on ${esc(fmtStamp(ap.failed.at))}: ${esc(String(ap.failed.msg || "the card was declined").replace(/\.+$/, ""))}. ${ap.failed.next ? `Stripe tries again ${esc(fmtStamp(ap.failed.next))}. ` : ""}Update the card or pay it below.</p>`
+        : `<p class="note">Next charge: <b>${money(next.amount)}</b> on ${esc(nextDay)}${left.length > 1 ? `, then ${left.length - 1} more` : ""}. Authorized by ${esc(ap.payer || "the payer")}${ap.rel && ap.rel !== "self" ? ` (${esc(ap.rel)})` : ""}.</p>`}
+      <div class="btn-row"><button type="button" class="btn ${fail ? "btn-bone" : "btn-ghost"} btn-sm" data-apchange>Use a different card</button><button type="button" class="btn btn-ghost btn-sm" data-apoff>Turn off autopay</button></div>
+      <p class="note sm">Turning it off cancels the scheduled charges; you'll get a Pay link for each payment instead. <a href="#autopay-authorization">Autopay Authorization (PD-06)</a></p></div>`;
+    box.querySelector("[data-apchange]").onclick = () => { apOpen = true; renderAutopayForm(code, t, true); };
+    box.querySelector("[data-apoff]").onclick = async e => {
+      const b = e.currentTarget; if(b.dataset.c !== "1"){ b.dataset.c = "1"; b.textContent = "Tap again to turn off"; return; }
+      b.disabled = true; b.textContent = "Turning off…";
+      try { await stripeApi("/autopay/off", { method:"POST", headers:{ "Content-Type":"application/json" }, body:JSON.stringify({ code }) }); toast("Autopay is off. You'll get a Pay link for each payment."); }
+      catch(er){ b.disabled = false; b.textContent = "Turn off autopay"; toast(er.message || "Couldn't turn it off. Message us."); }
+    };
+    return;
+  }
+  box.innerHTML = `<details class="autopay" ${apOpen ? "open" : ""}><summary><span class="pa-ico" aria-hidden="true"><svg><use href="#i-card"/></svg></span><span><b>Turn on autopay</b><small>Charge a saved card on each due date. Next: ${money(next.amount)} on ${esc(nextDay)}.</small></span></summary><div data-apform></div></details>`;
+  const d = box.querySelector("details");
+  d.addEventListener("toggle", () => { apOpen = d.open; if(d.open) renderAutopayForm(code, t, false); });
+  if(apOpen) renderAutopayForm(code, t, false);
+}
+function renderAutopayForm(code, t, change){
+  const box = $("#trPlan"); if(!box) return;
+  let el = box.querySelector("[data-apform]");
+  if(!el){ box.innerHTML = `<div class="autopay"><div data-apform></div></div>`; el = box.querySelector("[data-apform]"); }
+  const rows = planRows(t.plan).filter(x => !x.paid), total = rows.reduce((a, x) => a + x.amount, 0);
+  el.innerHTML = `<form class="ap-body" novalidate>
+    <p class="note">${change ? "Save a new card. It replaces the old one for every payment left." : "We'll charge this card for each payment left on its due date, at about 8 a.m. Any payment already due is charged right away."}</p>
+    <ol class="pa-sched">${rows.map(x => `<li><span class="tnum">${x.i + 1}</span><span>${x.date ? esc(fmtDate(parseYmd(x.date))) : "Now"}</span><b class="tnum">${money(x.amount)}</b></li>`).join("")}</ol>
+    <div class="row2"><div class="field"><label for="ap-name">Cardholder's full name</label><input id="ap-name" autocomplete="cc-name" maxlength="80"></div>
+      <div class="field"><label for="ap-rel">The cardholder is</label><select id="ap-rel"><option value="self">The student</option><option value="parent">A parent</option><option value="guardian">A legal guardian</option><option value="other">Someone else paying for them</option></select></div></div>
+    <div class="field"><label for="ap-mail">Cardholder's email, for receipts</label><input id="ap-mail" type="email" autocomplete="email" maxlength="120"></div>
+    <div class="ap-mandate"><p><b>Autopay authorization.</b> I authorize Paradosis, a Faros Technologies Inc. company, to charge the card I save below for each remaining payment on plan <b>${esc(code)}</b>: <b>${rows.length} payment${rows.length === 1 ? "" : "s"} totaling ${money(total)}</b>, in the amounts and on the dates shown above (about two weeks apart), plus any payment already past due. The amounts never include interest or fees. If a charge is declined, Stripe may try again over the next few days. This authorization lasts until the plan is paid in full or I turn autopay off on this page or by contacting Paradosis at least one day before a charge. I'm the cardholder or have the cardholder's permission, and I've read the <a href="#autopay-authorization">Autopay Authorization (PD-06)</a> and the <a href="#payment-policy">Payment and Non-Payment Policy (PD-05)</a>.</p></div>
+    <label class="check"><input type="checkbox" id="ap-ok"> <span>I agree. Typing the cardholder's name above is my signature.</span></label>
+    <p class="err" data-aperr hidden></p>
+    <div class="btn-row"><button type="submit" class="btn btn-bone">Continue to card details</button>${change ? `<button type="button" class="btn btn-ghost" data-apcancel>Keep my card</button>` : ""}</div>
+  </form>`;
+  const f = el.querySelector("form"), err = el.querySelector("[data-aperr]"), showErr = m => { err.textContent = m; err.hidden = !m; };
+  const cx = el.querySelector("[data-apcancel]"); if(cx) cx.onclick = () => { apOpen = false; renderAutopay(code, t); };
+  f.onsubmit = async e => {
+    e.preventDefault(); showErr("");
+    const payer = $("#ap-name").value.trim(), mail = $("#ap-mail").value.trim(), rel = $("#ap-rel").value;
+    if(payer.length < 3) return showErr("Type the cardholder's full name.");
+    if(!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(mail)) return showErr("Add the cardholder's email so Stripe can send receipts.");
+    if(!$("#ap-ok").checked) return showErr("Check the box to agree to the autopay authorization.");
+    await mountAutopayCard(el, { code, payer, mail, rel });
+  };
+}
+async function mountAutopayCard(el, o){
+  dropStripeCheckout();
+  el.innerHTML = `<form class="cf sx" novalidate><div class="cf-head"><span class="meta">Card for autopay</span><span class="cf-amt">Nothing charged today${""}</span></div>
+    <div class="sx-slot sx-pe" data-sxpay><div class="sx-skel" aria-hidden="true"><i></i><i></i><i></i></div><p class="note">Loading secure card form…</p></div>
+    <button class="btn btn-bone sq-pay" type="submit" data-sxbtn disabled>Save card and turn on autopay</button>
+    <p class="err" data-sxerr hidden></p>
+    <p class="cf-note"><svg aria-hidden="true"><use href="#i-lock"/></svg>Saved by Stripe. Your card number goes to Stripe, never to Paradosis. Any payment already due is charged once the card is saved.</p></form>`;
+  const q = s2 => el.querySelector(s2), btn = q("[data-sxbtn]"), err = q("[data-sxerr]"), showErr = m => { err.textContent = m; err.hidden = !m; };
+  try {
+    const S = await loadStripeJs();
+    stripeObj = stripeObj || S(STRIPE_CFG().publishableKey);
+    const sec = stripeApi("/autopay/setup", { method:"POST", headers:{ "Content-Type":"application/json" }, body:JSON.stringify({ code:o.code, payer:o.payer, email:o.mail, rel:o.rel, agree:true, version:AP_VERSION }) }).then(j => j.clientSecret);
+    sec.catch(() => {});
+    const checkout = stripeCheckout = stripeObj.initCheckoutElementsSdk({ clientSecret: sec, elementsOptions: { appearance: STRIPE_LOOK, fonts: STRIPE_FONTS } });
+    await sec;
+    if(!el.isConnected) return dropStripeCheckout();
+    q("[data-sxpay]").innerHTML = "";
+    checkout.createPaymentElement({ layout: { type: "tabs" } }).mount(q("[data-sxpay]"));
+    let actions = null;
+    const getActions = async () => { if(actions) return actions; const la = await checkout.loadActions(); if(la.type === "error") throw new Error((la.error && la.error.message) || "The card form isn't ready yet."); return (actions = la.actions); };
+    checkout.on("change", ss => { btn.disabled = !ss.canConfirm; });
+    el.querySelector("form").onsubmit = async e => {
+      e.preventDefault(); showErr(""); btn.disabled = true; btn.textContent = "Saving…";
+      try {
+        const res = await (await getActions()).confirm();
+        if(res && res.type === "error") throw new Error(res.error && res.error.message);
+        dropStripeCheckout(); apOpen = false;
+        el.innerHTML = `<div class="sq-done">${slot(stamp("Autopay on", "good", "lg press"), "Autopay", "paper")}<p>Card saved. Your schedule updates here in a moment, and Stripe emails a receipt for each payment.</p></div>`;
+        toast("Autopay is on");
+      } catch(er){ showErr(er.message || "The card wasn't saved."); btn.disabled = false; btn.textContent = "Save card and turn on autopay"; }
+    };
+  } catch(e){
+    dropStripeCheckout();
+    el.innerHTML = `<p class="err">${esc(e.message || "Autopay couldn't start.")}</p><p class="note">You can still pay each payment from this page, or in cash.</p>`;
+  }
+}
+/* Back from a bank check during card saving */
+(function autopayReturn(){
+  let id = ""; try { id = new URLSearchParams(location.search).get("autopay") || ""; } catch(e){}
+  if(!id) return;
+  try { const u = new URL(location.href); u.searchParams.delete("autopay"); history.replaceState(null, "", u.pathname + u.search + u.hash); } catch(e){}
+  if(!stripeReady()) return;
+  stripeApi("/autopay/status?session_id=" + encodeURIComponent(id)).then(j => toast(j.status === "complete" ? "Card saved. Autopay is on." : "The card wasn't saved. You can try again from your plan.")).catch(() => {});
+})();
 /* ---------- Pay over time: ask for a plan from the Track page ---------- */
 let planReq = null, planUnsub = null, planPick = 3, planOpen = false;
 function renderPlanAsk(code, t){
   const box = $("#trPlan"); if(!box || !t) return;
   const kind = t.kind === "order" ? "order" : "repair";
-  if(planRows(t.plan)){ box.innerHTML = ""; return; }
+  if(planRows(t.plan)){ renderAutopay(code, t); return; }
   const req = planReq;
   if(req && req.status === "asked"){
     box.innerHTML = `<div class="planask sent"><div class="pa-head">${stamp("Plan requested", "info", "sm")}<b>${req.n} payments, 0% interest</b></div>
@@ -3046,7 +3156,8 @@ function renderPlanAsk(code, t){
         <li><b>Same price.</b> Your payments add up to ${money(base)}, exactly what you'd pay at once.</li>
         <li><b>No interest, fees, or late fees.</b> Pay early any time.</li>
         <li><b>${kind === "repair" ? "You get your device back" : "We deliver your laptop"}</b> after the first payment${kind === "repair" ? " and the repair is done" : ""}.</li>
-        <li><b>You pay each one yourself</b> on this page or in cash. Nothing is charged automatically.</li>
+        <li><b>Pay each one yourself</b> on this page or in cash, or <b>turn on autopay</b> after we confirm the plan and we'll charge a saved card on each due date.</li>
+        <li><b>If a payment is missed,</b> we remind you, then the payer and any parent or guardian. Two weeks late, the plan is in default and the rest is due (see <a href="#payment-policy">PD-05</a>).</li>
       </ul>
       <div class="field"><label for="pa-name">Your full name (signature)</label><input id="pa-name" autocomplete="name" maxlength="80" required></div>
       <div class="pa-age" role="radiogroup" aria-label="Age">
@@ -3058,7 +3169,7 @@ function renderPlanAsk(code, t){
         <div class="field"><label for="pa-rel">Relationship</label><select id="pa-rel"><option>Parent</option><option>Guardian</option><option>Other legal guardian</option></select></div></div>
         <div class="field"><label for="pa-gc">Their email or phone</label><input id="pa-gc" autocomplete="off" maxlength="120"></div>
       </div>
-      <label class="check pa-agree"><input type="checkbox" id="pa-ok"> <span>I've read and agree to the <a href="#plan-agreement">Payment Plan Agreement (PD-04)</a>. Typing my name above is my signature.</span></label>
+      <label class="check pa-agree"><input type="checkbox" id="pa-ok"> <span>I've read and agree to the <a href="#plan-agreement">Payment Plan Agreement (PD-04)</a> and the <a href="#payment-policy">Payment and Non-Payment Policy (PD-05)</a>, including what happens if a payment is missed. Typing my name above is my signature (<a href="#e-sign">PD-11</a>).</span></label>
       <label class="check pa-agree pa-gagree" hidden><input type="checkbox" id="pa-gok"> <span>As the parent or guardian, I agree to it too and I'm responsible for the payments.</span></label>
       <p class="err" data-paerr hidden></p>
       <button class="btn btn-bone" type="submit">Request ${planPick} payments of about ${money(rows[1].amount)}</button>
@@ -3103,6 +3214,9 @@ async function lookupTrack(raw){
     if(k !== trackBillKey){ trackBillKey = k; if(trackData) renderTrack(code, trackData, false); }
   }, () => {}); } catch(e){}
   try { planUnsub = db.doc("planreq/" + code).onSnapshot(s => { if(trackShown !== code) return; planReq = s.exists ? s.data() : null; if(trackData) renderPlanAsk(code, trackData); }, () => {}); } catch(e){}
+  if(apUnsub){ try { apUnsub(); } catch(e){} apUnsub = null; }
+  trackAutopay = null;
+  try { apUnsub = db.doc("autopay/" + code).onSnapshot(s => { if(trackShown !== code) return; trackAutopay = s.exists ? s.data() : null; if(trackData && planRows(trackData.plan)) renderAutopay(code, trackData); }, () => {}); } catch(e){}
   $("#trackResult").innerHTML = `<p class="note">Looking up ${esc(code)}…</p>`;
   let got = false; const timer = setTimeout(() => { if(!got && trackShown === code) renderTrack(code, null); }, 10000);
   try {
@@ -3157,7 +3271,8 @@ function renderMyCodes(){
 }
 /* ================= pages ================= */
 const PAGES = { home:"Paradosis", laptops:"Laptops", repairs:"Repairs", track:"Track", delivery:"Delivery and payment", faq:"FAQ", policies:"Policies", staff:"Staff" };
-const POL_ALIAS = { "repair-agreement":"pol-repair", terms:"pol-sale", privacy:"pol-privacy", "plan-agreement":"pol-plan" };
+const POL_ALIAS = { "repair-agreement":"pol-repair", terms:"pol-sale", privacy:"pol-privacy", "plan-agreement":"pol-plan", "payment-policy":"pol-pay", "autopay-authorization":"pol-autopay",
+  warranty:"pol-warranty", "unclaimed-property":"pol-unclaimed", "site-terms":"pol-site", "handoff-policy":"pol-handoff", "e-sign":"pol-esign" };
 /* The laptop shop is hidden unless the address carries ?shop=true. Nothing is remembered:
    every visit to the laptops needs the parameter in the link. */
 let SHOP = (() => {
@@ -3278,6 +3393,7 @@ function openOffice(){
   officeUnsubs.push(db.collection("billing").onSnapshot(snap => { bills = {}; snap.docs.forEach(d => bills[d.id] = d.data() || {}); if(lastOrdersSnap) renderOrders(lastOrdersSnap); if(lastRepairsSnap) renderRepairs(lastRepairsSnap); if(invCtx && $("#invDrawer").classList.contains("on")){ renderInvHist(); renderInvPlan(); } }, () => {}));
   officeUnsubs.push(db.collection("planreq").onSnapshot(snap => { planReqs = {}; snap.docs.forEach(d => planReqs[d.id] = d.data()); if(lastOrdersSnap) renderOrders(lastOrdersSnap); if(lastRepairsSnap) renderRepairs(lastRepairsSnap); }, () => {}));
   officeUnsubs.push(db.collection("inventory").onSnapshot(renderStock, () => {}));
+  officeUnsubs.push(db.collection("autopay").onSnapshot(snap => { autopays = {}; snap.docs.forEach(d => { const v = d.data(); if(v && typeof v === "object") autopays[d.id] = v; }); if(lastRepairsSnap) renderRepairs(lastRepairsSnap); if(lastOrdersSnap) renderOrders(lastOrdersSnap); }, () => {}));
   officeUnsubs.push(db.collection("feedback").onSnapshot(snap => { fbAll = {}; snap.docs.forEach(d => { const v = d.data(); if(v && typeof v === "object") fbAll[d.id] = v; }); renderFeedback(); renderKpis(); }, () => {}));
   officeUnsubs.push(db.collection("payments").onSnapshot(snap => { allPayments = {}; snap.docs.forEach(d => { allPayments[d.id] = d.data() || {}; }); if(lastOrdersSnap) renderOrders(lastOrdersSnap); }, () => {}));
 }

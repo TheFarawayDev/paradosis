@@ -349,10 +349,10 @@ function etTime(ymd, hour) {
 }
 const etYmd = ts => new Intl.DateTimeFormat("en-CA", { timeZone: TZ, year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date(ts * 1000));
 const addYmd = (ymd, days) => { const [y, m, d] = ymd.split("-").map(Number); return new Date(Date.UTC(y, m - 1, d + days)).toISOString().slice(0, 10); };
-const LIVE = ["scheduled", "draft", "open", "overdue"];
+const LIVE = ["scheduled", "draft", "open", "overdue", "failed"];
 
 /* What the hosted invoice page and PDF show beside the lines */
-function dress(env, code, tr, payLabel, memo, plan) {
+function dress(env, code, tr, payLabel, memo, plan, auto) {
   const isOrder = tr && tr.kind === "order";
   const what = isOrder ? (Array.isArray(tr.items) ? tr.items : Object.values(tr.items || {})).map(i => (i && i.model) || i).filter(x => typeof x === "string").join(", ")
     : [tr && tr.model, tr && tr.issue].filter(Boolean).join(" · ");
@@ -364,7 +364,8 @@ function dress(env, code, tr, payLabel, memo, plan) {
   const note = String(memo || "").trim().slice(0, 500);
   return {
     custom_fields: fields,
-    description: `${note ? note + "\n\n" : ""}Thanks for choosing Paradosis. Pay securely online from this page. You can also pay in cash at the Commons at lunch; tell us and we'll cancel this invoice.`,
+    description: auto ? `${note ? note + "\n\n" : ""}Autopay: this payment is charged to the card saved under the Autopay Authorization (PD-06) on its due date. Turn autopay off any time on the Track page.`
+      : `${note ? note + "\n\n" : ""}Thanks for choosing Paradosis. Pay securely online from this page. You can also pay in cash at the Commons at lunch; tell us and we'll cancel this invoice.`,
     footer: `Paradosis is a Faros Technologies Inc. company. Parts are charged at exactly what we paid, plus our base fee, never anything more. Every repair is guaranteed for 30 days.${plan ? " Payment plans have no interest and no fees (Payment Plan Agreement, PD-04)." : ""} Questions: developer@farostechnologiesinc.com · 260-494-9344`,
     rendering: { pdf: { page_size: "letter" } }
   };
@@ -385,22 +386,24 @@ async function finalizeAndSend(env, id, mail, send) {
   }
   return { fin, emailed };
 }
-/* One invoice. o: { code, tr, stage, idx, lines, label, email, name, memo, send, sendAt (unix), due (unix), dueDays, shipOpt, taxed, plan } */
+/* One invoice. o: { code, tr, stage, idx, lines, label, email, name, memo, send, sendAt (unix), due (unix), dueDays, shipOpt, taxed, plan,
+   auto: { cust, pm } to charge the saved autopay card instead of emailing a Pay link } */
 async function createInvoice(env, o) {
-  const { cust, mail } = await customerFor(env, o.email, o.name);
+  const { cust, mail } = o.auto ? { cust: { id: o.auto.cust }, mail: "" } : await customerFor(env, o.email, o.name);
   const now = Math.floor(Date.now() / 1000);
   const sched = !!o.sendAt && o.sendAt > now + 600;
   const start = sched ? o.sendAt : now;
   const days = Math.max(1, Math.min(30, Number(o.dueDays) || 3));
   const due = o.due && o.due > start + 3600 ? o.due : (sched ? start + days * 86400 : 0);
   const inv = await stripe(env, "POST", "/v1/invoices", {
-    customer: cust.id, collection_method: "send_invoice", pending_invoice_items_behavior: "exclude",
-    ...(due ? { due_date: due } : { days_until_due: days }),
+    customer: cust.id, pending_invoice_items_behavior: "exclude",
+    ...(o.auto ? { collection_method: "charge_automatically", default_payment_method: o.auto.pm }
+      : { collection_method: "send_invoice", ...(due ? { due_date: due } : { days_until_due: days }) }),
     automatic_tax: o.taxed && autoTax(env) ? { enabled: "true" } : undefined,
     shipping_cost: o.shipOpt || undefined,
-    metadata: { code: o.code, stage: o.stage, idx: o.idx >= 0 ? String(o.idx) : undefined, src: "paradosis" },
-    ...dress(env, o.code, o.tr, o.label, o.memo, o.plan),
-    ...(sched ? { auto_advance: "true", automatically_finalizes_at: o.sendAt } : { auto_advance: "false" })
+    metadata: { code: o.code, stage: o.stage, idx: o.idx >= 0 ? String(o.idx) : undefined, src: "paradosis", autopay: o.auto ? "1" : undefined },
+    ...dress(env, o.code, o.tr, o.label, o.memo, o.plan, !!o.auto),
+    ...(sched ? { auto_advance: "true", automatically_finalizes_at: o.sendAt } : { auto_advance: o.auto ? "true" : "false" })
   });
   try {
     for (const l of o.lines) await stripe(env, "POST", "/v1/invoiceitems", { customer: cust.id, invoice: inv.id, currency: "usd", amount: l.amount, description: l.name,
@@ -408,18 +411,26 @@ async function createInvoice(env, o) {
   } catch (e) { await stripe(env, "DELETE", `/v1/invoices/${inv.id}`).catch(() => {}); throw e; }
   let fin, emailed = false;
   if (sched) fin = await stripe(env, "GET", `/v1/invoices/${inv.id}`);
+  else if (o.auto) {
+    // Due now: finalize and charge the saved card right away. A decline comes back as invoice.payment_failed.
+    fin = await stripe(env, "POST", `/v1/invoices/${inv.id}/finalize`, { auto_advance: "true" });
+    try { fin = await stripe(env, "POST", `/v1/invoices/${inv.id}/pay`, { off_session: "true" }); }
+    catch (e) { fin = await stripe(env, "GET", `/v1/invoices/${inv.id}`); fin._fail = e.message; }
+  }
   else ({ fin, emailed } = await finalizeAndSend(env, inv.id, mail, o.send));
-  const rec = await saveBill(env, fin, { emailed, emailTo: !!mail });
+  const rec = await saveBill(env, fin, { emailed, emailTo: !!mail, ...(fin._fail ? { status: "failed", error: String(fin._fail).slice(0, 200) } : {}) });
   return { ...rec, url: fin.hosted_invoice_url || "", emailed, amount: (fin.amount_due || 0) / 100 };
 }
 /* The public record of an invoice for the Track page and the back office. No email or name in it. */
 function billOf(inv) {
   const md = inv.metadata || {};
   const late = inv.status === "open" && inv.due_date && inv.due_date * 1000 < Date.now();
-  const status = inv.status === "draft" ? (inv.automatically_finalizes_at ? "scheduled" : "draft") : late ? "overdue" : inv.status;
+  const auto = inv.collection_method === "charge_automatically";
+  const failed = auto && inv.status === "open" && (inv.attempt_count || 0) > 0;
+  const status = inv.status === "draft" ? (inv.automatically_finalizes_at ? "scheduled" : "draft") : failed ? "failed" : late ? "overdue" : inv.status;
   return { id: inv.id, stage: String(md.stage || ""), idx: md.idx !== undefined && md.idx !== "" ? Number(md.idx) : -1, status,
     amount: (inv.status === "paid" ? inv.amount_paid : inv.amount_due || inv.total || 0) / 100,
-    due: inv.due_date ? etYmd(inv.due_date) : "", sendAt: inv.automatically_finalizes_at ? new Date(inv.automatically_finalizes_at * 1000).toISOString() : "",
+    auto, due: inv.due_date ? etYmd(inv.due_date) : auto && inv.automatically_finalizes_at ? etYmd(inv.automatically_finalizes_at) : "", sendAt: inv.automatically_finalizes_at ? new Date(inv.automatically_finalizes_at * 1000).toISOString() : "",
     url: inv.hosted_invoice_url || "", pdf: inv.invoice_pdf || "", number: inv.number || "",
     at: new Date((inv.created || 0) * 1000).toISOString(), updatedAt: new Date().toISOString() };
 }
@@ -454,9 +465,79 @@ async function closeOthers(env, code, stage, idx, keepId) {
 /* An open invoice for what the customer is about to pay on the site, so they aren't charged twice */
 async function openBill(env, code, stage, idx) {
   if (!env.FIREBASE_DB_SECRET) return null;
-  return (await billsFor(env, code)).find(b => ["open", "overdue"].includes(b.status) && b.url && sameSlot(b, stage, idx)) || null;
+  return (await billsFor(env, code)).find(b => ["open", "overdue", "failed"].includes(b.status) && b.url && sameSlot(b, stage, idx)) || null;
 }
 const ownInvoice = inv => { const md = inv.metadata || {}; return md.src === "paradosis" || CODE.test(md.code || "") || ORDER.test(md.code || ""); };
+
+/* ---------- Autopay for payment plans ----------
+   The payer saves a card with a Checkout Session in setup mode under the Autopay Authorization (PD-06). Each unpaid plan
+   payment then becomes an invoice that charges that card on its due date at 8 a.m. Fort Wayne time. What the Track page
+   shows (card brand, last four, who authorized it) is saved at autopay/{code}; the Stripe customer and card ids, which
+   only this server uses, at autopayx/{code}. */
+const AUTOPAY_VERSION = "PD-06 2026-12-03";
+async function autopayOf(env, code) { const [pub, x] = await Promise.all([db(env, `autopay/${code}`), db(env, `autopayx/${code}`)]); return pub && pub.on && x && x.cust && x.pm ? { ...pub, ...x } : null; }
+function activePlan(tr, code) {
+  const pl = planOf(tr);
+  if (!pl) throw new Error("There's no payment plan on this yet.");
+  if (!pl.next) throw new Error("This plan is paid in full.");
+  const ok = ORDER.test(code) ? ["new", "prep", "delivered"].includes(tr.status) : ["approved", "repairing", "ready", "returned"].includes(tr.status);
+  if (!ok) throw new Error("This plan isn't active right now.");
+  return pl;
+}
+/* Every unpaid plan payment as an invoice. With autopay it charges the card on the due date (now, if that's passed);
+   without, it emails a Pay link `lead` days before. Anything already out for a payment is replaced. */
+async function schedulePlan(env, code, opt) {
+  const tr = await db(env, `track/${code}`), pl = activePlan(tr, code), isOrder = ORDER.test(code);
+  const ap = opt.auto === false ? null : await autopayOf(env, code);
+  const have = await billsFor(env, code), made = [], skipped = [];
+  const today = etYmd(Math.floor(Date.now() / 1000));
+  for (const row of pl.rows) {
+    if (row.paid || !(row.amount > 0)) continue;
+    const live = have.filter(x => LIVE.includes(x.status) && sameSlot(x, "plan", row.i));
+    if (live.length && !opt.replace) { skipped.push(row.i + 1); continue; }
+    for (const b of live) await closeInvoice(env, b.id).catch(() => {});
+    const dated = YMD.test(row.date);
+    const label = `Payment ${row.i + 1} of ${pl.n}${dated ? `, due ${row.date}` : ""} (payment plan${ap ? ", autopay" : ""})`;
+    const lines = [{ kind: "plan", name: `${isOrder ? "Laptop order" : "Repair"} ${code}: payment ${row.i + 1} of ${pl.n} (sales tax included)`, amount: row.amount }];
+    if (ap) {
+      const sendAt = dated && row.date > today ? etTime(row.date, 8) : 0;
+      made.push(await createInvoice(env, { code, tr, stage: "plan", idx: row.i, lines, label, plan: true, sendAt, auto: { cust: ap.cust, pm: ap.pm }, memo: opt.memo }));
+    } else {
+      const lead = Math.max(0, Math.min(7, Number(opt.lead ?? 3)));
+      const due = dated ? etTime(row.date, 23) : 0, sendAt = dated ? etTime(addYmd(row.date, -lead), 8) : 0;
+      made.push(await createInvoice(env, { code, tr, stage: "plan", idx: row.i, email: opt.email, name: opt.name, memo: opt.memo, send: true, sendAt, due, plan: true, lines, label }));
+    }
+  }
+  return { made, skipped, autopay: !!ap };
+}
+/* A saved card came back from Stripe: make it the plan's autopay card and schedule the charges. */
+async function autopayReady(env, session) {
+  const md = session.metadata || {}, code = md.code;
+  if (!(CODE.test(code || "") || ORDER.test(code || "")) || !env.FIREBASE_DB_SECRET) return;
+  const si = await stripe(env, "GET", `/v1/setup_intents/${session.setup_intent}?expand[]=payment_method`);
+  const pm = si.payment_method || {}, card = pm.card || {}, cust = session.customer || si.customer;
+  if (!pm.id || !cust) return;
+  const old = await db(env, `autopayx/${code}`);
+  await stripe(env, "POST", `/v1/customers/${cust}`, { invoice_settings: { default_payment_method: pm.id } });
+  if (old && old.pm && old.pm !== pm.id) await stripe(env, "POST", `/v1/payment_methods/${old.pm}/detach`, {}).catch(() => {});
+  const now = new Date().toISOString();
+  await db(env, `autopayx/${code}`, json("PUT", { cust, pm: pm.id, at: now }));
+  await db(env, `autopay/${code}`, json("PUT", { on: true, brand: String(card.brand || pm.type || "card").slice(0, 20), last4: String(card.last4 || "").slice(0, 4),
+    exp: card.exp_month ? `${String(card.exp_month).padStart(2, "0")}/${String(card.exp_year).slice(-2)}` : "",
+    payer: String(md.payer || "").slice(0, 80), rel: String(md.rel || "").slice(0, 40), version: String(md.version || AUTOPAY_VERSION).slice(0, 40), at: now }));
+  try { await schedulePlan(env, code, { replace: true }); }
+  catch (e) { await db(env, `autopay/${code}`, json("PATCH", { note: String(e.message || "").slice(0, 200) })); }
+}
+/* Turn autopay off: forget the card, cancel the scheduled charges, and go back to emailed Pay links. */
+async function autopayOff(env, code, by) {
+  const x = await db(env, `autopayx/${code}`);
+  for (const b of await billsFor(env, code)) if (b.auto && LIVE.includes(b.status) && b.stage === "plan") await closeInvoice(env, b.id).catch(() => {});
+  if (x && x.pm) await stripe(env, "POST", `/v1/payment_methods/${x.pm}/detach`, {}).catch(() => {});
+  await db(env, `autopayx/${code}`, { method: "DELETE" });
+  await db(env, `autopay/${code}`, json("PUT", { on: false, offAt: new Date().toISOString(), offBy: String(by || "you").slice(0, 20) }));
+  const cust = x && x.cust ? await stripe(env, "GET", `/v1/customers/${x.cust}`).catch(() => null) : null;
+  try { return await schedulePlan(env, code, { auto: false, replace: false, email: cust && cust.email, name: cust && cust.name }); } catch (e) { return { made: [], skipped: [] }; }
+}
 
 /* Stripe-Signature check (HMAC-SHA256, 5-minute tolerance) */
 async function verify(env, raw, header) {
@@ -515,15 +596,24 @@ async function handle(req, env) {
       const raw = await req.text();
       if (!env.STRIPE_WEBHOOK_SECRET || !(await verify(env, raw, req.headers.get("Stripe-Signature")))) return new Response("bad signature", { status: 400 });
       const ev = JSON.parse(raw), o = (ev.data && ev.data.object) || {}, md = o.metadata || {};
-      if ((ev.type === "checkout.session.completed" || ev.type === "checkout.session.async_payment_succeeded") && o.payment_status !== "unpaid") {
+      if (ev.type === "checkout.session.completed" && o.mode === "setup") {
+        if (md.src === "paradosis-autopay") await autopayReady(env, o);
+      } else if ((ev.type === "checkout.session.completed" || ev.type === "checkout.session.async_payment_succeeded") && o.payment_status !== "unpaid") {
         await markPaid(env, md.code, md.stage, (o.amount_total || 0) / 100, o.id, md.idx);
         const sd = (o.collected_information && o.collected_information.shipping_details) || o.shipping_details;
         if (sd && sd.address) await noteAddress(env, md.code, sd, (o.shipping_cost && o.shipping_cost.amount_total) || 0);
       } else if (ev.type && ev.type.startsWith("invoice.") && o.object === "invoice") {
         if (ev.type === "invoice.paid") await markPaid(env, md.code, md.stage, (o.amount_paid || 0) / 100, o.id, md.idx);
+        if (ev.type === "invoice.paid" && md.autopay === "1" && env.FIREBASE_DB_SECRET && (CODE.test(md.code || "") || ORDER.test(md.code || ""))) await db(env, `autopay/${md.code}/failed`, { method: "DELETE" });
+        if (ev.type === "invoice.payment_failed" && md.autopay === "1" && env.FIREBASE_DB_SECRET && (CODE.test(md.code || "") || ORDER.test(md.code || ""))) {
+          const pe = (o.last_finalization_error && o.last_finalization_error.message) || "The card was declined.";
+          await db(env, `autopay/${md.code}`, json("PATCH", { failed: { at: new Date().toISOString(), idx: Number(md.idx), msg: String(pe).slice(0, 160),
+            next: o.next_payment_attempt ? new Date(o.next_payment_attempt * 1000).toISOString() : "" } }));
+        }
         const extra = ev.type === "invoice.deleted" ? { status: "cancelled" }
           : ev.type === "invoice.overdue" ? { status: "overdue" }
           : ev.type === "invoice.sent" ? { emailed: true }
+          : ev.type === "invoice.payment_failed" ? { status: "failed", error: "The saved card was declined. Stripe will try again, or the payer can update the card on the Track page." }
           : ev.type === "invoice.finalization_failed" ? { status: "failed", error: String((o.last_finalization_error && o.last_finalization_error.message) || "Stripe couldn't finalize it.").slice(0, 200) }
           : {};
         if (ownInvoice(o)) await saveBill(env, o, extra);
@@ -534,7 +624,7 @@ async function handle(req, env) {
     if (req.method === "OPTIONS") return new Response(null, { status: 204, headers: cors });
 
     // Opening the server in a browser shows a branded page with a setup check (yes/no only, never the values).
-    if (req.method === "GET" && ["/", "/health", "/checkout", "/invoice", "/webhook"].includes(url.pathname)) {
+    if (req.method === "GET" && ["/", "/health", "/checkout", "/invoice", "/webhook", "/autopay/setup", "/autopay/off"].includes(url.pathname)) {
       const st = setupStatus(env);
       const wantsJson = url.searchParams.get("format") === "json" || !(req.headers.get("Accept") || "").includes("text/html");
       if (wantsJson) return reply(200, { service: "Paradosis payments", path: url.pathname, ready: st.ready, checks: Object.fromEntries(st.rows.map(r => [r[0], r[2]])) });
@@ -603,6 +693,44 @@ async function handle(req, env) {
         const s = await stripe(env, "GET", `/v1/checkout/sessions/${id}`);
         return reply(200, { status: s.status, paymentStatus: s.payment_status, amount: (s.amount_total || 0) / 100, code: (s.metadata && s.metadata.code) || "" });
       }
+      // Autopay: save a card for a confirmed plan (anyone with the code; the payer signs the authorization on the page)
+      if (url.pathname === "/autopay/setup" && req.method === "POST") {
+        const b = await req.json(), code = String(b.code || "");
+        if (!(CODE.test(code) || ORDER.test(code))) throw new Error("That code isn't valid.");
+        if (!env.FIREBASE_DB_SECRET) throw new Error("Autopay isn't switched on yet. Pay each payment from this page for now.");
+        if (b.agree !== true) throw new Error("Check the box to authorize autopay first.");
+        const payer = String(b.payer || "").trim().slice(0, 80), mail = String(b.email || "").trim();
+        if (payer.length < 3) throw new Error("Type the cardholder's full name.");
+        if (!isMail(mail)) throw new Error("Add the cardholder's email so Stripe can send receipts.");
+        const tr = await db(env, `track/${code}`); if (!tr) throw new Error("We couldn't find that.");
+        activePlan(tr, code);
+        const x = await db(env, `autopayx/${code}`);
+        let cust = x && x.cust ? await stripe(env, "GET", `/v1/customers/${x.cust}`).catch(() => null) : null;
+        if (!cust || cust.deleted) cust = await stripe(env, "POST", "/v1/customers", { email: mail, name: payer, metadata: { source: "paradosis", code } });
+        else cust = await stripe(env, "POST", `/v1/customers/${cust.id}`, { email: mail, name: payer });
+        const rel = ["self", "parent", "guardian", "other"].includes(b.rel) ? b.rel : "self";
+        const meta = { code, src: "paradosis-autopay", payer, rel, version: AUTOPAY_VERSION };
+        const sess = await stripe(env, "POST", "/v1/checkout/sessions", {
+          mode: "setup", ui_mode: "elements", currency: "usd", customer: cust.id,
+          return_url: `${SITE_URL(env)}/?autopay={CHECKOUT_SESSION_ID}#track`, client_reference_id: code, integration_identifier: INTEGRATION_ID,
+          metadata: meta, setup_intent_data: { metadata: meta, description: `Paradosis ${code} payment plan autopay` }
+        });
+        return reply(200, { clientSecret: sess.client_secret });
+      }
+      if (url.pathname === "/autopay/status" && req.method === "GET") {
+        const id = url.searchParams.get("session_id") || "";
+        if (!/^cs_[A-Za-z0-9_]+$/.test(id)) throw new Error("Unknown checkout.");
+        const sess = await stripe(env, "GET", `/v1/checkout/sessions/${id}`);
+        return reply(200, { status: sess.status, code: (sess.metadata && sess.metadata.code) || "" });
+      }
+      if (url.pathname === "/autopay/off" && req.method === "POST") {
+        const b = await req.json(), code = String(b.code || "");
+        if (!(CODE.test(code) || ORDER.test(code))) throw new Error("That code isn't valid.");
+        if (!env.FIREBASE_DB_SECRET) throw new Error("Autopay isn't switched on yet.");
+        const staff = await isStaff(env, req);
+        const r = await autopayOff(env, code, staff ? "staff" : "payer");
+        return reply(200, { off: true, ...r });
+      }
       if (url.pathname.startsWith("/invoice") && !(await isStaff(env, req))) return reply(401, { error: "Staff sign-in required." });
       if (url.pathname === "/invoice" && req.method === "POST") {
         const b = await req.json();
@@ -626,26 +754,13 @@ async function handle(req, env) {
         return reply(200, await createInvoice(env, { ...common, tr: d.tr, stage, idx: -1, lines: withTax(env, d.lines), taxed: true, shipOpt,
           label: stage === "deposit" ? "Down payment (the fees, due when you approve)" : stage === "balance" ? "Balance (the parts plus sales tax)" : "Repair, paid in full" }));
       }
-      // Schedule every unpaid plan payment: each invoice emails itself `lead` days before its due date.
+      // Schedule every unpaid plan payment: with autopay, charges on each due date; otherwise each invoice emails itself
+      // `lead` days before its due date.
       if (url.pathname === "/invoice/plan" && req.method === "POST") {
         const b = await req.json();
-        const code = b.code, lead = Math.max(0, Math.min(7, Number(b.lead ?? 3)));
+        const code = b.code;
         if (typeof code !== "string" || !(ORDER.test(code) || CODE.test(code))) throw new Error("That code isn't valid.");
-        const tr = await db(env, `track/${code}`), pl = planOf(tr);
-        if (!pl) throw new Error("There's no payment plan on this yet.");
-        const isOrder = ORDER.test(code);
-        if (isOrder ? !["new", "prep", "delivered"].includes(tr.status) : !["approved", "repairing", "ready", "returned"].includes(tr.status)) throw new Error("This plan isn't active right now.");
-        const have = await billsFor(env, code), made = [], skipped = [];
-        for (const row of pl.rows) {
-          if (row.paid || !(row.amount > 0)) continue;
-          if (have.some(x => LIVE.includes(x.status) && sameSlot(x, "plan", row.i))) { skipped.push(row.i + 1); continue; }
-          const dated = YMD.test(row.date);
-          const due = dated ? etTime(row.date, 23) : 0, sendAt = dated ? etTime(addYmd(row.date, -lead), 8) : 0;
-          made.push(await createInvoice(env, { code, tr, stage: "plan", idx: row.i, email: b.email, name: b.name, memo: b.memo, send: true, sendAt, due, plan: true,
-            lines: [{ kind: "plan", name: `${isOrder ? "Laptop order" : "Repair"} ${code}: payment ${row.i + 1} of ${pl.n} (sales tax included)`, amount: row.amount }],
-            label: `Payment ${row.i + 1} of ${pl.n}${dated ? `, due ${row.date}` : ""} (payment plan)` }));
-        }
-        return reply(200, { made, skipped });
+        return reply(200, await schedulePlan(env, code, { lead: b.lead, email: b.email, name: b.name, memo: b.memo }));
       }
       // One invoice: resend the email, send a scheduled one now, or cancel (draft) / void (open) it.
       if (url.pathname === "/invoice/action" && req.method === "POST") {
@@ -654,6 +769,13 @@ async function handle(req, env) {
         const inv = await stripe(env, "GET", `/v1/invoices/${id}`);
         if (!ownInvoice(inv)) throw new Error("That invoice isn't from Paradosis.");
         if (action === "close") return reply(200, await closeInvoice(env, id));
+        if (action === "retry") {
+          if (inv.collection_method !== "charge_automatically" || inv.status !== "open") throw new Error("Only an unpaid autopay charge can be retried.");
+          let again;
+          try { again = await stripe(env, "POST", `/v1/invoices/${id}/pay`, { off_session: "true" }); }
+          catch (e) { return reply(200, await saveBill(env, await stripe(env, "GET", `/v1/invoices/${id}`), { status: "failed", error: String(e.message).slice(0, 200) })); }
+          return reply(200, await saveBill(env, again));
+        }
         if (action === "remind") {
           if (inv.status !== "open") throw new Error("Only a sent, unpaid invoice can be emailed again.");
           if (!inv.customer_email) throw new Error("This customer has no email in Stripe. Copy the link and text it instead.");
