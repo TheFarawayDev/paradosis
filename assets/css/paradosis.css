@@ -2601,3 +2601,15 @@ b span[data-fee],h3 span[data-fee],h2 span[data-fee]{font:inherit!important;colo
 .btn-row>.note,.btn-row>p,.btn-row>span:not(.btn){grid-column:1/-1}
 .hero-btns{max-width:460px}
 .lu-btns.btn-row,.inv-acts.btn-row{grid-template-columns:repeat(auto-fit,minmax(min(100%,120px),1fr))}
+/* Work board lane color: a strip across the top of each lane instead of a sliver on the left */
+.lane .lane-h{box-shadow:none!important}
+.board .lane{border-top-width:3px!important;border-top-style:solid!important}
+.board .ln-price,.board .ln-down{border-top-color:var(--warn)!important}
+.board .ln-wait,.board .ln-start{border-top-color:var(--info)!important}
+.board .ln-bench{border-top-color:var(--royal-hi,var(--bone))!important}
+.board .ln-back{border-top-color:var(--good)!important}
+/* Chip groups: every chip the same width, filling the row */
+.rate-chips,.promo-ideas,.lockbox .tagset{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,160px),1fr));gap:8px}
+.rate-chips .chipbtn,.promo-ideas .chipbtn{width:100%;min-height:38px;padding:8px 10px;border-radius:10px;text-align:center;line-height:1.25}
+.promo-ideas .meta{grid-column:1/-1;margin:0}
+.lockbox .tagset .tg{flex:none}
