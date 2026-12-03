@@ -75,6 +75,8 @@ const DEVICES = {
     prep:["Back it up","Charge it if it still turns on","Take off the case or keyboard cover"], issues:["Cracked screen","Battery","Charging port","Won't turn on","Software","Other"] },
   laptop:{ name:"Laptops", one:"Laptop or Chromebook", icon:"i-laptop", brands:["Chromebook","Windows","Mac","Other"], ph:"e.g. Dell 3100, HP 11 G9",
     prep:["Save your files to the cloud or a USB drive","Include the charger","Write down any error message you see"], issues:["Screen","Keyboard or trackpad","Battery","Won't charge","Hinge","Won't turn on","Software or reset","Other"] },
+  console:{ name:"Game consoles", one:"Game console or controller", icon:"i-console", brands:["Nintendo Switch","PlayStation","Xbox","Steam Deck","Controller","Retro handheld","Other"], ph:"e.g. Switch OLED, PS5, DualSense, Game Boy Color",
+    prep:["Take out game cards and discs","Sync your saves to the cloud if you can","Bring the dock or charger only if it won't charge","Write down any error code or blinking light"], issues:["Stick drift","Cracked screen","Battery","Charging port","HDMI port","Overheating or loud fan","Buttons","Disc drive","Cartridge slot","Won't turn on","Other"] },
 };
 const DEFAULTS = {
   amazon:{ "hp-g9":127.00, "dell-3100":114.99, "yoga-500w":447.95 },
@@ -154,10 +156,10 @@ const nowIso = () => new Date().toISOString();
 function trackOf(kind, r, uid){
   return kind === "order"
     ? { kind:"order", uid, status:r.status, date:r.date || "", slot:r.slot || "", method:r.method || "", pay:r.pay || "", paid:!!r.paid, rescheduled:!!r.rescheduled, items:(r.items||[]).map(i => i.model), total:Number(r.total)||0, ...(planRows(r.plan) ? { plan:r.plan } : {}), updatedAt:nowIso() }
-    : { kind:"repair", uid, status:r.status, model:r.model || "", issue:issueLabel(issuesOf(r), 80), quote:r.quote || "", lines:asLines(r.lines), decision:r.decision || "", depositPaid:!!r.depositPaid, balancePaid:!!r.balancePaid, ...(planRows(r.plan) ? { plan:r.plan } : {}), ...(outWords(r) ? { partsOut:outWords(r) } : {}), ...(r.drop ? { handoff:handoffText(r, true).slice(0, 80), backTo: r.drop === "locker" ? (r.returnTo === "commons" ? "commons" : "locker") : r.drop === "mail" ? "mail" : "commons" } : {}), ...(r.gotAt ? { gotAt:r.gotAt } : {}), ...(r.backAt ? { backAt:r.backAt } : {}), updatedAt:nowIso() };
+    : { kind:"repair", uid, status:r.status, model:r.model || "", issue:issueLabel(issuesOf(r), 80), quote:r.quote || "", lines:asLines(r.lines), decision:r.decision || "", depositPaid:!!r.depositPaid, balancePaid:!!r.balancePaid, ...(planRows(r.plan) ? { plan:r.plan } : {}), ...(outWords(r) ? { partsOut:outWords(r) } : {}), ...(r.drop ? { handoff:handoffText(r, true).slice(0, 80), backTo: r.drop === "locker" ? (r.returnTo === "commons" ? "commons" : "locker") : r.drop === "mail" ? "mail" : "commons" } : {}), ...(r.gotAt ? { gotAt:r.gotAt } : {}), ...(r.backAt ? { backAt:r.backAt } : {}), ...(r.partOrder && r.partOrder.eta ? { partEta:r.partOrder.eta } : {}), ...(r.partIn ? { partIn:true } : {}), updatedAt:nowIso() };
 }
 /* Fields added after the first tracking rules. If the published rules don't know them yet, a write retries without them. */
-const TRACK_NEW = ["partsOut", "handoff", "backTo", "gotAt", "backAt"];
+const TRACK_NEW = ["partsOut", "handoff", "backTo", "gotAt", "backAt", "partEta", "partIn"];
 const trackLite = t => { const o = { ...t }; TRACK_NEW.forEach(k => delete o[k]); return o; };
 const setTrack = (code, t) => db.doc("track/" + code).set(t).catch(() => db.doc("track/" + code).set(trackLite(t)));
 /* Parts out of stock on a repair, in words for the Track page: { screen: "Screen: soft OLED, aftermarket" } */
@@ -345,7 +347,7 @@ function adoptDecision(r, t, write){
   write({ status:t.status, decision:t.decision });
 }
 /* The public tracking record only ever gets these fields. Staff notes, intake, logs, and contact info stay private. */
-const TRACK_FIELDS = { repair:["status","model","issue","quote","lines","decision","depositPaid","balancePaid","plan","gotAt","backAt"], order:["status","date","slot","method","pay","paid","rescheduled","items","total","plan"] };
+const TRACK_FIELDS = { repair:["status","model","issue","quote","lines","decision","depositPaid","balancePaid","plan","gotAt","backAt","partEta","partIn"], order:["status","date","slot","method","pay","paid","rescheduled","items","total","plan"] };
 function syncTrack(code, patch, full){
   if(!db || !code) return Promise.resolve();
   const ref = db.doc("track/" + code);
@@ -1136,6 +1138,19 @@ const STEPS = {
     "Software":["Restart and install updates.","Free up storage if it's nearly full.","Delete and reinstall the app that's crashing.","Back it up before any reset."],
     "Other":["Restart and update it.","Write down when it happens and any error message."]
   },
+  console:{
+    "Stick drift":["Recalibrate it. Switch: System Settings, Controllers and Sensors, Calibrate Control Sticks.","Update the console and the controller.","Note which stick drifts, and which way."],
+    "Cracked screen":["Cover cracks with clear tape so glass doesn't flake off.","Stop using it if the screen lifts or the console gets hot."],
+    "Battery":["Charge it for an hour with the official dock or charger.","Note how long it lasts, and whether it shuts off with charge left.","If the back bulges or it gets hot, stop charging it and book a repair."],
+    "Charging port":["Try the official charger and a cable you know works.","Shine a light in the port and lift out lint with a wooden toothpick. Never use metal.","If it only charges at an angle, or the dock doesn't see it, the port needs work."],
+    "HDMI port":["Try a different HDMI cable and a different TV input.","Shine a light in the port and look for bent or missing pins.","Note whether there's sound but no picture."],
+    "Overheating or loud fan":["Give it room on every side. Not in a cabinet or on carpet.","With it off, blow dust out of the vents with short bursts of compressed air.","Note any error message, and whether it shuts off during games."],
+    "Buttons":["With it off, clean around the button with a cotton swab and a little isopropyl alcohol.","Note which buttons stick, double-press, or don't register."],
+    "Disc drive":["Try a few discs, wiped clean with a soft cloth.","Restart and update the console.","Note any grinding or clicking."],
+    "Cartridge slot":["Clean the game's contacts with a cotton swab and a little isopropyl alcohol.","Try a different game to tell whether it's the slot or the game."],
+    "Won't turn on":["Charge it for an hour with the official charger.","Hold the power button for 15 seconds, let go, then press it again.","Try a different outlet and power cable.","Note any lights or beeps."],
+    "Other":["Restart and update it.","Write down any error code."]
+  },
   laptop:{
     "Screen":["Connect a TV or monitor (HDMI or USB-C) to see if the problem is only the screen.","Shine a flashlight at the screen. A faint picture means the backlight failed.","Note cracks, lines, or flicker and whether they change when you move the lid."],
     "Keyboard or trackpad":["Restart.","Turn it upside down and gently tap out crumbs.","Try a USB keyboard or mouse to rule out software.","Chromebook: check Settings, Device, Keyboard and Touchpad."],
@@ -1172,13 +1187,32 @@ const issueLabel = (list, max) => { const all = list.join(", "); if(all.length <
 const G = {
   genuine:["Genuine", "New, from the maker. Best match for color, brightness, and features. Costs the most."],
   refurb:["Refurbished original", "An original screen with new glass, restored to work like new. Costs less."],
-  used:["Refurbished original", "A genuine port from another device, cleaned and tested to work like new. Costs less than new genuine."],
+  used:["Refurbished original", "A genuine part from another device, cleaned and tested to work like new. Costs less than new genuine."],
+  hall:["Hall-effect", "Magnetic sticks that don't wear out, so they don't drift again. Costs a little more."],
+  standard:["Standard", "The same kind of stick as the original."],
   aftermarket:["Aftermarket", "New, made by another company. Costs the least."],
   recommend:["Not sure", "We'll recommend one with your price."] };
 const grades = (...k) => ({ key:"grade", label:"Which grade?", opts:k.map(x => [x, ...G[x]]) });
+const isRetro = b => /retro|game ?boy|gba|\bds\b|3ds|n64|gamecube|snes|nes\b|psp|vita/i.test(b || "");
 /* The questions for one part, given the device and what's been picked so far */
-function partQuestions(dev, issue, st){
+function partQuestions(dev, issue, st, brand){
   const part = PART[issue], q = [];
+  brand = brand !== undefined ? brand : (document.querySelector('#brandTags input:checked')?.value || "");
+  if(dev === "console"){
+    if(part === "screen") q.push(isRetro(brand) ? { key:"kind", label:"Which screen?", opts:[["stock", "Like the original", "Same look as the day it was made."], ["ips", "Backlit IPS upgrade", "Much brighter and sharper, with a backlight. Some shells need a small trim."], ["unsure", "Not sure", "We'll recommend one with your price."]] } : grades("genuine", "aftermarket", "recommend"));
+    if(part === "battery") q.push(grades("genuine", "aftermarket", "recommend"));
+    if(part === "charging port") q.push(grades("genuine", "used", "aftermarket", "recommend"));
+    if(part === "joystick"){
+      q.push({ key:"which", label:"Which controller?", opts:[["joycon", "Joy-Con", "Switch left or right Joy-Con."], ["lite", "Switch Lite", "The sticks built into a Switch Lite."], ["pad", "PlayStation or Xbox controller", "DualSense, DualShock, or an Xbox controller."], ["deck", "Steam Deck or handheld PC", "Steam Deck, ROG Ally, Legion Go."], ["unsure", "Not sure", "We'll check."]] });
+      q.push(grades("hall", "standard", "recommend"));
+    }
+    if(part === "fan") q.push({ key:"which", label:"What's happening?", opts:[["fan", "Loud or grinding fan", "The fan rattles, grinds, or doesn't spin."], ["paste", "Runs hot or shuts off", "A deep clean and new thermal paste. The fan sounds fine."], ["unsure", "Not sure", "We'll open it up and check."]] });
+    if(part === "buttons") q.push({ key:"which", label:"Which buttons?", opts:[["face", "Face buttons", "A, B, X, Y, or the shape buttons."], ["shoulder", "Shoulder or trigger", "L, R, ZL, ZR, bumpers, or triggers."], ["dpad", "D-pad", "The arrow pad."], ["unsure", "Not sure or several", "We'll test them all."]] });
+    if(part === "disc drive"){ q.push({ key:"which", label:"What's happening?", opts:[["laser", "Won't read discs", "Discs spin but won't load."], ["eject", "Won't take or eject discs", "Stuck disc, or it won't pull one in."], ["unsure", "Not sure", "We'll check."]] }); q.push(grades("genuine", "used", "recommend")); }
+    if(part === "cart slot") q.push({ key:"which", label:"What's happening?", opts:[["clean", "Games don't load", "Needs a deep clean, or the game has to be pushed in just right."], ["replace", "Slot is broken", "Bent pins, or the slot is loose."], ["unsure", "Not sure", "We'll check."]] });
+    q.forEach(x => x.opts.forEach(o => { if(isOut(dev, part, x.key, o[0])) o.out = true; }));
+    return q;
+  }
   if(part === "screen"){
     if(dev === "tablet") q.push({ key:"which", label:"What's broken?", opts:[["glass", "Just the glass", "Cracked, but the picture looks fine and touch works. Often costs less."], ["display", "Glass and display", "Lines, spots, flicker, or no picture."], ["unsure", "Not sure", "We'll check when we have it."]] });
     if(dev === "laptop") q.push({ key:"which", label:"Is it a touchscreen?", opts:[["touch", "Touchscreen", "You can tap the screen, like on a 2-in-1."], ["plain", "Not touch", "A regular laptop screen."], ["unsure", "Not sure", "We'll look it up from the model."]] });
@@ -1213,21 +1247,22 @@ function partQuestions(dev, issue, st){
   return q;
 }
 /* Parts where the grade makes no real difference, so we just buy a good new one */
-const NO_GRADE = ["speaker", "keyboard", "hinges"];
+const NO_GRADE = ["speaker", "keyboard", "hinges", "hdmi port", "fan", "buttons", "cart slot"];
 const outKey = (dev, part, key, val) => `${dev}.${String(part || "").replace(/\s+/g, "-")}.${key}.${val}`;
 const isOut = (dev, part, key, val) => !["recommend", "unsure"].includes(val) && (settings.outOfStock || []).includes(outKey(dev, part, key, val));
 let partState = {};   // slug -> { grade, kind, which }
 const stateFor = slug => partState[slug] || (partState[slug] = { grade:"recommend" });
 /* Keep only the answers that apply: a stale "kind" after switching away from aftermarket is dropped. */
-function cleanChoice(dev, issue, st){
+function cleanChoice(dev, issue, st, brand){
   const out = {};
-  partQuestions(dev, issue, st).forEach(q => { const v = st[q.key], ok = q.opts.filter(o => !o.out); out[q.key] = ok.some(o => o[0] === v) ? v : ok.find(o => o[0] === "unsure") ? "unsure" : q.key === "grade" && ok.some(o => o[0] === "recommend") ? "recommend" : (ok[0] || q.opts[0])[0]; });
+  partQuestions(dev, issue, st, brand).forEach(q => { const v = st[q.key], ok = q.opts.filter(o => !o.out); out[q.key] = ok.some(o => o[0] === v) ? v : ok.find(o => o[0] === "unsure") ? "unsure" : q.key === "grade" && ok.some(o => o[0] === "recommend") ? "recommend" : (ok[0] || q.opts[0])[0]; });
   return out;
 }
 /* Words for one part's choice, like "Back camera, genuine" or "Soft OLED, aftermarket" */
-function choiceWords(dev, issue, ch){
+let choiceBrand;   // set while reading a saved repair, so retro screen questions match its brand
+function choiceWords(dev, issue, ch, brand){
   if(!ch) return "";
-  const qs = partQuestions(dev, issue, ch), name = k => { const q = qs.find(x => x.key === k); const o = q && q.opts.find(x => x[0] === ch[k]); return o ? o[1] : ""; };
+  const qs = partQuestions(dev, issue, ch, brand !== undefined ? brand : choiceBrand), name = k => { const q = qs.find(x => x.key === k); const o = q && q.opts.find(x => x[0] === ch[k]); return o ? o[1] : ""; };
   const which = ch.which && ch.which !== "unsure" ? name("which") : "", kind = ch.kind ? name("kind") : "";
   const grade = ch.grade === "recommend" ? "your recommendation" : ch.grade ? name("grade").toLowerCase() : "";
   return [which, kind, grade].filter(Boolean).map((x, i) => i ? x.toLowerCase() : x).join(", ").replace(/^./, c => c.toUpperCase()).replace(/oled/gi, "OLED").replace(/lcd/gi, "LCD");
@@ -1238,11 +1273,12 @@ function partChoices(r){
   return issuesOf(r).filter(i => PART[i]).map(i => {
     let ch = parts[partSlug(i)];
     if(!ch && r.partGrade && i === r.issue) ch = { grade:r.partGrade, ...(r.screenType ? { kind:r.screenType } : {}) };
-    return { issue:i, slug:partSlug(i), choice:ch || null, words:ch ? choiceWords(r.device, i, ch) : "" };
+    choiceBrand = r.brand || ""; const words = ch ? choiceWords(r.device, i, ch) : ""; choiceBrand = undefined;
+    return { issue:i, slug:partSlug(i), choice:ch || null, words };
   });
 }
 const partChoiceText = r => partChoices(r).filter(p => p.words).map(p => `${PART_LABEL[p.slug] || p.issue}: ${p.words}`).join(" · ");
-const PART_LABEL = { screen:"Screen", battery:"Battery", "charging-port":"Charging", "back-glass":"Back", camera:"Camera", speaker:"Audio", keyboard:"Keyboard", hinges:"Hinge" };
+const PART_LABEL = { screen:"Screen", battery:"Battery", "charging-port":"Charging", "back-glass":"Back", camera:"Camera", speaker:"Audio", keyboard:"Keyboard", hinges:"Hinge", joystick:"Sticks", "hdmi-port":"HDMI", fan:"Cooling", buttons:"Buttons", "disc-drive":"Disc drive", "cart-slot":"Game slot" };
 /* The quote line a part starts as, like "Screen assembly (soft OLED, aftermarket)" or "Rear camera (genuine)" */
 function quoteLineName(dev, issue, ch){
   const part = PART[issue]; if(!part || !ch) return "";
@@ -1252,13 +1288,19 @@ function quoteLineName(dev, issue, ch){
     : part === "back glass" ? (ch.which === "housing" ? "Back housing" : "Back glass")
     : part === "charging port" ? (ch.which === "charger" ? "Charger" : "Charging port")
     : part === "keyboard" ? (ch.which === "trackpad" ? "Trackpad" : ch.which === "both" ? "Keyboard and trackpad" : "Keyboard")
+    : part === "joystick" ? ({ joycon:"Joy-Con analog stick", lite:"Switch Lite analog stick", pad:"Controller analog stick", deck:"Handheld analog stick" }[ch.which] || "Analog stick")
+    : part === "fan" ? (ch.which === "paste" ? "Deep clean and thermal paste" : "Cooling fan")
+    : part === "buttons" ? ({ face:"Face button membranes", shoulder:"Shoulder button", dpad:"D-pad membrane" }[ch.which] || "Button repair")
+    : part === "disc drive" ? (ch.which === "laser" ? "Disc drive laser" : "Disc drive")
+    : part === "cart slot" ? (ch.which === "clean" ? "Game slot cleaning" : "Game card slot")
+    : part === "screen" && dev === "console" ? "Screen"
     : PART_NAME[part] || part;
-  const kind = ch.kind ? { "soft-oled":"soft OLED", "hard-oled":"hard OLED", lcd:"LCD", standard:"standard", high:"high capacity", logo:"with logo", nologo:"no logo" }[ch.kind] : "";
-  const grade = { genuine:"genuine", refurb:"refurbished original", used:"refurbished original", aftermarket: dev === "laptop" && part === "screen" ? "compatible" : "aftermarket" }[ch.grade] || "";
+  const kind = ch.kind ? { "soft-oled":"soft OLED", "hard-oled":"hard OLED", lcd:"LCD", standard:"standard", high:"high capacity", logo:"with logo", nologo:"no logo", stock:"original style", ips:"backlit IPS" }[ch.kind] : "";
+  const grade = { genuine:"genuine", refurb:"refurbished original", used:"refurbished original", hall:"hall-effect", standard:"standard", aftermarket: dev === "laptop" && part === "screen" ? "compatible" : "aftermarket" }[ch.grade] || "";
   const tail = [kind, grade].filter(Boolean).join(", ");
   return tail ? `${base} (${tail})` : base;
 }
-const PART_NAME = { screen:"Screen assembly", battery:"Battery", "charging port":"Charging port", "back glass":"Back glass", camera:"Camera", speaker:"Speaker", keyboard:"Keyboard", hinges:"Hinges" };
+const PART_NAME = { screen:"Screen assembly", battery:"Battery", "charging port":"Charging port", "back glass":"Back glass", camera:"Camera", speaker:"Speaker", keyboard:"Keyboard", hinges:"Hinges", joystick:"Analog stick", "hdmi port":"HDMI port", fan:"Cooling", buttons:"Buttons", "disc drive":"Disc drive", "cart slot":"Game card slot" };
 const pickedIssues = () => [...document.querySelectorAll('#issueTags input:checked')].map(i => i.value);
 function renderPartPick(){
   const box = $("#partPick"); if(!box) return;
@@ -1272,7 +1314,7 @@ function renderPartPick(){
       ${qs.map(q => { const on = q.opts.find(o => o[0] === st[q.key]);
         return `<div class="pp-q"><span class="pp-ql" id="pq-${slug}-${q.key}">${esc(q.label)}</span><div class="pp-chips" role="radiogroup" aria-labelledby="pq-${slug}-${q.key}">${q.opts.map(o => `<label class="pp-chip ${o.out ? "out" : ""}"><input type="radio" name="pp-${slug}-${q.key}" data-pslug="${slug}" data-pkey="${q.key}" value="${o[0]}" ${o[0] === st[q.key] ? "checked" : ""} ${o.out ? "disabled" : ""}><span>${esc(o[1])}${o.out ? `<small>Out of stock</small>` : ""}</span></label>`).join("")}</div>${on && on[2] ? `<p class="pp-desc">${esc(on[2])}</p>` : ""}</div>`; }).join("")}
       ${(settings.outOfStock || []).includes(outKey(dev, PART[issue], "part", "all")) ? `<p class="note c-warn">We're out of these right now. You can still book; we'll order one, which can add a few days.</p>` : ""}
-      ${NO_GRADE.includes(PART[issue]) || (PART[issue] === "camera" && st.which === "lens") || (PART[issue] === "charging port" && st.which === "charger") ? `<p class="note">We use a new part. For this one, a good aftermarket part works just like the original, so there's nothing to choose.</p>` : ""}
+      ${NO_GRADE.includes(PART[issue]) || (PART[issue] === "camera" && st.which === "lens") || (PART[issue] === "charging port" && st.which === "charger") ? `<p class="note">${dev === "console" && ["fan","buttons","cart slot"].includes(PART[issue]) ? "Nothing to choose here. If it needs a part, we use a good new one and it's on your price." : "We use a new part. For this one, a good aftermarket part works just like the original, so there's nothing to choose."}</p>` : ""}
       ${brand === "iPhone" && dev === "phone" && ["screen", "battery"].includes(PART[issue]) && ["refurb", "aftermarket"].includes(st.grade) ? `<p class="note">Newer iPhones show a notice in Settings for a ${PART[issue]} that wasn't installed through Apple.${PART[issue] === "screen" ? " Touch and Face ID still work; True Tone may not." : " Battery Health may not show a percentage."}</p>` : ""}
     </fieldset>`; }).join("")
     + (checkOnly.length ? `<p class="note pp-check"><b>${esc(checkOnly.join(", "))}:</b> we'll check it first, then tell you what it needs in your price.</p>` : "")
@@ -1377,7 +1419,7 @@ $("#repairForm").addEventListener("submit", async e => {
   err.hidden = true;
   const drop = val("#r-drop"), dev = val("#r-device");
   const brand = document.querySelector('#brandTags input:checked')?.value || "";
-  const rep = { number: genCode("RX"), tracked:true, device:dev, brand, model:(brand && brand !== "Other" && !val("#r-model").toLowerCase().includes(brand.toLowerCase().split(" ")[0]) ? brand + " " : "") + val("#r-model"),
+  const rep = { number: genCode("RX"), tracked:true, device:dev, brand, model:modelOf({ device:dev, brand, model:val("#r-model") }),
     issues: pickedIssues().length ? pickedIssues() : ["Other"], issue: issueLabel(pickedIssues().length ? pickedIssues() : ["Other"], 40), details:val("#r-details"), drop,
     locker: drop==="locker" ? val("#r-extra").slice(0, 20) : "", slot: drop==="commons" ? val("#r-extra") : "",
     ...(drop === "locker" ? (() => { const [pickDay, ...sl] = val("#r-pick").split("|"); return { hall: val("#r-hall").slice(0, 40), pickDay, pickSlot: sl.join("|").slice(0, 60),
@@ -1387,7 +1429,9 @@ $("#repairForm").addEventListener("submit", async e => {
     ...(pickedIssues().some(i => PART[i]) ? { parts: Object.fromEntries(pickedIssues().filter(i => PART[i]).map(i => [partSlug(i), cleanChoice(dev, i, stateFor(partSlug(i)))])) } : {}),
     agreed:{ doc:"repair", version:POLICY_VERSION, sign:val("#r-sign").slice(0, 80), guardian:true, at:new Date().toISOString() } };
   $("#repairBtn").disabled = true;
-  const saved = await writeMine("repairs", rep);
+  let saved = await writeMine("repairs", rep);
+  // Until the console rules are published, a console booking saves as "other" with the console named, so it isn't lost.
+  if(!saved && rep.device === "console"){ const alt = { ...rep, device:"other", brand:("Console: " + (rep.brand || "")).slice(0, 40) }; saved = await writeMine("repairs", alt); }
   if(saved){ try { await setTrack(rep.number, trackOf("repair", rep, myId)); } catch(e){} rememberCode(rep); }
   $("#repairBtn").disabled = false;
   const note = $("#repairNote"); note.hidden = false;
@@ -1395,13 +1439,69 @@ $("#repairForm").addEventListener("submit", async e => {
       <div class="rc-foot"><dl class="rc-meta"><dt>Device</dt><dd>${esc(rep.model)}</dd><dt>${rep.issues.length > 1 ? "Fixing" : "Issue"}</dt><dd>${esc(rep.issues.join(", "))}${partChoiceText(rep) ? `<br><small>${esc(partChoiceText(rep))}</small>` : ""}</dd><dt>Hand-off</dt><dd>${esc(rep.drop === "mail" ? "Mailing it in" : handoffText(rep, false, true))}${rep.drop === "locker" ? `<br><small>${esc(ACCESS[rep.access][0])} · ${esc(RETURN_TO[rep.returnTo][0])}</small>` : ""}</dd></dl>
       ${slot(`<span class="stamp t-warn lg press late">Price pending</span>`, "Price", "paper")}</div></div>
       ${rep.drop === "locker" ? `<ul class="lock-tips"><li>Put it in a bag or case with <b>${esc(rep.number)}</b> and your name on it.</li><li>Leave the charger only if it won't charge.</li><li>${rep.access === "meet" ? `Be at locker ${esc(rep.locker)} on ${esc(dayAbs(rep.pickDay))} at ${esc(rep.pickSlot)}.` : rep.access === "open" ? `Leave locker ${esc(rep.locker)} unlocked on ${esc(dayAbs(rep.pickDay))} at ${esc(rep.pickSlot)}, then lock it after we text you.` : `Tell us your combo in person or by text before ${esc(dayAbs(rep.pickDay))} at ${esc(rep.pickSlot)}.`}</li><li>The Track page says the moment we have it.</li></ul>` : ""}
-      <p class="note" style="margin-top:10px">We'll message you at ${esc(rep.contact)} with a price before doing any work. Check it any time on the <a href="#track">Track page</a> with code ${esc(rep.number)}.</p>`;
+      <p class="note" style="margin-top:10px">We'll message you at ${esc(rep.contact)} with a price before doing any work. Check it any time on the <a href="#track">Track page</a> with code ${esc(rep.number)}.</p>
+      <div class="btn-row" style="margin-top:10px"><a class="btn btn-bone btn-sm" href="${esc(trackUrl(rep.number))}">Track it</a><button type="button" class="btn btn-ghost btn-sm" data-tkcopy="${esc(rep.number)}">Copy code</button>${rep.drop !== "mail" && (rep.pickDay || rep.slot) ? `<button type="button" class="btn btn-ghost btn-sm" data-ics>Add pickup to calendar</button>` : ""}</div>`;
+    const tc = note.querySelector("[data-tkcopy]"); if(tc) tc.onclick = async () => { try { await navigator.clipboard.writeText(rep.number); toast("Code copied"); } catch(er){ toast(rep.number); } };
+    const ic = note.querySelector("[data-ics]"); if(ic) ic.onclick = () => saveIcs(rep);
+    clearRepairDraft();
     setTimeout(() => note.scrollIntoView({ behavior: reduceMotion ? "auto" : "smooth", block:"center" }), 60); e.target.reset(); partState = {}; setDevice(currentDevice); syncRepairDrop(); syncRepairPromo(); toast("Repair request sent"); }
   else {
     const txt = `Paradosis repair ${rep.number}\n${rep.name} · ${rep.contact}\n${DEVICES[dev].one}: ${rep.model}\nFixing: ${rep.issues.join(", ")}${partChoiceText(rep) ? "\nParts: " + partChoiceText(rep) : ""}\n${rep.details}\nPickup: ${drop==="mail"?"Mailing it in":handoffText(rep)}${drop==="locker" ? " (" + ACCESS[rep.access][0] + "; " + RETURN_TO[rep.returnTo][0] + ")" : ""}`;
     note.innerHTML = `This request couldn't be sent from here. Copy it and send it to Paradosis${contactLine() ? ` at <span class="contact-line">${esc(contactLine())}</span>` : ""}:<span class="summary-box" style="display:block;margin-top:8px">${esc(txt)}</span>`;
   }
 });
+
+/* ---- Calendar file for a pickup: the window as a 20-minute event, with the code in it ---- */
+function saveIcs(rep){
+  const day = rep.drop === "locker" ? rep.pickDay : ymd(new Date()), sl = rep.drop === "locker" ? rep.pickSlot : rep.slot, m = slotMins(sl);
+  if(!day || m === null){ toast("No pickup time to add"); return; }
+  const d = parseYmd(day); d.setHours(Math.floor(m / 60), m % 60, 0, 0);
+  const f = x => x.toISOString().replace(/[-:]/g, "").replace(/\.\d{3}/, "");
+  const where = rep.drop === "locker" ? `Locker ${rep.locker}${rep.hall ? ", " + rep.hall : ""}` : "The Commons";
+  const what = rep.drop === "locker" ? (rep.access === "meet" ? "Meet Paradosis at your locker" : rep.access === "open" ? "Leave your locker unlocked for Paradosis" : "Paradosis picks up from your locker") : "Hand your device to Paradosis";
+  const ics = ["BEGIN:VCALENDAR","VERSION:2.0","PRODID:-//Paradosis//Repair//EN","BEGIN:VEVENT",`UID:${rep.number}@paradosis`,`DTSTAMP:${f(new Date())}`,`DTSTART:${f(d)}`,`DTEND:${f(new Date(d.getTime() + 20 * 6e4))}`,
+    `SUMMARY:${what} (${rep.number})`,`LOCATION:${where}`,`DESCRIPTION:${rep.model}: ${rep.issues.join(", ")}. Put it in a bag with ${rep.number} on it. Track: ${trackUrl(rep.number)}`,"BEGIN:VALARM","TRIGGER:-PT15M","ACTION:DISPLAY","DESCRIPTION:Paradosis pickup","END:VALARM","END:VEVENT","END:VCALENDAR"].join("\r\n");
+  const a = document.createElement("a"); a.href = URL.createObjectURL(new Blob([ics], { type:"text/calendar" })); a.download = `paradosis-${rep.number}.ics`;
+  document.body.appendChild(a); a.click(); setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 500);
+}
+/* ---- Repair form draft: kept on this device until it's sent, so a closed tab doesn't lose it ---- */
+const R_DRAFT = "paradosis-repair-draft";
+const R_FIELDS = ["r-model","r-details","r-extra","r-hall","r-name","r-contact"];
+function saveRepairDraft(){
+  const d = { device:$("#r-device").value, drop:$("#r-drop").value, brand:document.querySelector('#brandTags input:checked')?.value || "", issues:pickedIssues(), parts:partState, at:Date.now() };
+  R_FIELDS.forEach(k => { const el = document.getElementById(k); if(el) d[k] = el.value; });
+  store.set(R_DRAFT, d);
+}
+function clearRepairDraft(){ store.del(R_DRAFT); }
+function restoreRepairDraft(){
+  const d = store.get(R_DRAFT, null);
+  if(!d || !DEVICES[d.device] || Date.now() - (d.at || 0) > 14 * 864e5) return;
+  setDevice(d.device);
+  if(d.brand) document.querySelectorAll('#brandTags input').forEach(i => i.checked = i.value === d.brand);
+  if(Array.isArray(d.issues) && d.issues.length) document.querySelectorAll('#issueTags input').forEach(i => i.checked = d.issues.includes(i.value));
+  if(d.parts && typeof d.parts === "object") partState = d.parts;
+  if(d.drop && [...$("#r-drop").options].some(o => o.value === d.drop)){ $("#r-drop").value = d.drop; syncRepairDrop(); }
+  R_FIELDS.forEach(k => { const el = document.getElementById(k); if(el && typeof d[k] === "string" && d[k]) el.value = d[k]; });
+  renderHelp(); renderPartPick();
+  if(R_FIELDS.some(k => d[k])) { const n = $("#repairDraftNote"); if(n) n.hidden = false; }
+}
+$("#repairForm").addEventListener("input", () => saveRepairDraft());
+$("#repairForm").addEventListener("change", () => saveRepairDraft());
+document.getElementById("repairDraftClear")?.addEventListener("click", () => { clearRepairDraft(); $("#repairForm").reset(); partState = {}; setDevice("phone"); syncRepairDrop(); $("#repairDraftNote").hidden = true; toast("Started over"); });
+
+/* ---- Back to top, offline notice, and "/" to search on the staff desk ---- */
+(() => {
+  const btn = $("#toTop"); if(btn){ const on = () => { btn.hidden = window.scrollY < 700; }; window.addEventListener("scroll", on, { passive:true }); on();
+    btn.onclick = () => { window.scrollTo({ top:0, behavior: reduceMotion ? "auto" : "smooth" }); (document.querySelector("main h1, main h2") || document.body).focus?.({ preventScroll:true }); }; }
+  const off = $("#offline"); const net = () => { if(off) off.hidden = navigator.onLine !== false; };
+  window.addEventListener("online", () => { net(); toast("Back online"); }); window.addEventListener("offline", net); net();
+  document.addEventListener("keydown", e => {
+    if(e.key !== "/" || e.ctrlKey || e.metaKey || e.altKey || /^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement?.tagName || "") || document.activeElement?.isContentEditable) return;
+    const tab = document.querySelector('[data-opanel]:not([hidden])')?.dataset.opanel;
+    const target = currentPage === "staff" && isOwner ? (tab === "orders" ? $("#of-q") : tab === "repairs" ? $("#rf-q") : null) : currentPage === "track" ? $("#trackCode") || document.querySelector('#track input') : null;
+    if(target){ e.preventDefault(); target.focus(); target.select?.(); }
+  });
+})();
 
 /* ================= database ================= */
 let db = null, myId = null, isOwner = false, myOrderData = null, myPayments = [], allPayments = {}, lastOrdersSnap = null;
@@ -1553,10 +1653,10 @@ $("#settingsForm").addEventListener("submit", async e => {
 /* Settings: part options that are out of stock. Tap one to mark it out (saved right away); students see it greyed out. */
 function renderOutList(){
   const box = $("#outList"); if(!box) return;
-  const DEV = [["phone", "Phones"], ["tablet", "Tablets"], ["laptop", "Laptops"]];
+  const DEV = [["phone", "Phones"], ["tablet", "Tablets"], ["laptop", "Laptops"], ["console", "Game consoles"]];
   box.innerHTML = DEV.map(([dev, title]) => {
     const seen = new Set(), rows = DEVICES[dev].issues.filter(i => PART[i] && !seen.has(PART[i]) && seen.add(PART[i])).map(issue => {
-      const qs = partQuestions(dev, issue, { grade:"aftermarket" }).map(q => ({ ...q, opts:q.opts.filter(o => !["recommend", "unsure"].includes(o[0])) })).filter(q => q.opts.length);
+      const qs = partQuestions(dev, issue, { grade:"aftermarket" }, "").map(q => ({ ...q, opts:q.opts.filter(o => !["recommend", "unsure"].includes(o[0])) })).filter(q => q.opts.length);
       const allK = outKey(dev, PART[issue], "part", "all"), allOut = (settings.outOfStock || []).includes(allK);
       return `<div class="os-row"><b>${esc(PART_NAME[PART[issue]] || issue)}</b><div class="os-chips"><button type="button" class="os-chip os-all" aria-pressed="${allOut}" data-out="${esc(allK)}" title="The whole part. Students can still book; they're told it has to be ordered.">Whole part</button>${qs.map(q => q.opts.map(o => `<button type="button" class="os-chip" aria-pressed="${!!o.out}" data-out="${esc(outKey(dev, PART[issue], q.key, o[0]))}" title="${o.out ? "Out of stock. Tap when it's back." : "In stock. Tap to mark out of stock."}">${esc(o[1])}</button>`).join("")).join("")}</div></div>`;
     }).join("");
@@ -1714,6 +1814,7 @@ const TOOL_CATS = [
   ["safe", "Bench safety", "Batteries, heat, static, and fumes."],
   ["org", "Bench and organizing", "Keep screws, parts, and devices straight."],
   ["laptop", "Laptops and Chromebooks", "Bigger cases, software, and data."],
+  ["console", "Game consoles", "Security bits, thermal paste, and controller sticks."],
   ["ship", "Locker runs and mail-in", "Labeling, carrying, and shipping devices safely."]
 ];
 const TOOLS = [
@@ -1744,7 +1845,7 @@ const TOOLS = [
   { id:"driverset", cat:"drive", tier:"start", name:"Precision driver set (64 bits)", why:"Covers almost every screw on phones, tablets, and laptops.", q:"iFixit Mako driver kit" },
   { id:"phillips", cat:"drive", tier:"start", name:"Phillips #000 and #00 drivers", why:"The most common screws inside phones and laptops.", q:"phillips 000 screwdriver precision" },
   { id:"pentalobe", cat:"drive", tier:"start", name:"Pentalobe P2 (iPhone)", why:"The two screws at the bottom of every iPhone.", q:"pentalobe P2 screwdriver iPhone" },
-  { id:"triwing", cat:"drive", tier:"start", name:"Tri-point Y000 (iPhone)", why:"Inside iPhones, on brackets over connectors.", q:"tri-point Y000 screwdriver" },
+  { id:"triwing", cat:"drive", tier:"start", name:"Tri-point Y000 and Y00", why:"Inside iPhones, and the outside screws on Joy-Con and Switch.", q:"tri-point Y000 screwdriver" },
   { id:"torx", cat:"drive", tier:"start", name:"Torx T3 to T5", why:"Samsung, Motorola, and some Chromebooks.", q:"torx T3 T4 T5 precision screwdriver" },
   { id:"tweezers", cat:"drive", tier:"start", name:"ESD-safe tweezers", why:"Flex cables, tiny screws, and adhesive tabs.", q:"ESD safe tweezers set" },
   { id:"flexpry", cat:"drive", tier:"grow", name:"Flex cable and connector pry tool", why:"Pops board connectors straight up so they don't bend.", q:"flex cable connector pry tool" },
@@ -1793,6 +1894,12 @@ const TOOLS = [
   { id:"usbdrive", cat:"laptop", tier:"start", name:"USB recovery drive", why:"Reinstalls ChromeOS or Windows.", q:"USB 3 flash drive 32GB" },
   { id:"ssdadapter", cat:"laptop", tier:"grow", name:"Drive adapter (SATA and NVMe to USB)", why:"Copies files off a laptop that won't boot.", q:"NVMe SATA to USB adapter" },
   { id:"keycaps", cat:"laptop", tier:"grow", name:"Keycap and hinge clip kit", why:"Spare clips for keys that pop off.", q:"laptop keycap clip hinge replacement" },
+  // game consoles
+  { id:"gamebits", cat:"console", tier:"start", name:"Game bits (3.8 and 4.5 mm)", why:"Opens Nintendo cartridges and retro consoles like the Game Boy, SNES, and N64.", q:"3.8mm 4.5mm game bit set" },
+  { id:"torxsec", cat:"console", tier:"start", name:"Security Torx T8 to T10", why:"Xbox and PlayStation shells and fans.", q:"security torx T8 T9 T10 screwdriver" },
+  { id:"thermalpaste", cat:"console", tier:"start", name:"Thermal paste and pads", why:"A deep clean and new paste fixes most overheating consoles.", q:"thermal paste thermal pads console" },
+  { id:"sticktester", cat:"console", tier:"grow", name:"Controller tester and spare sticks", why:"Check drift before and after, and keep common sticks on hand.", q:"joycon joystick replacement hall effect" },
+  { id:"desolderpump", cat:"console", tier:"grow", name:"Desoldering pump", why:"Pulls old controller sticks off the board cleanly.", q:"desoldering pump" },
   // locker runs and mail-in
   { id:"bags", cat:"ship", tier:"start", name:"Padded zip bags with code labels", why:"Every device rides in its own bag with its repair code on it.", q:"padded zip bags electronics" },
   { id:"carrybox", cat:"ship", tier:"start", name:"Padded carry box for locker runs", why:"Carries several devices between lockers without them touching.", q:"padded electronics carrying case foam" },
@@ -1805,10 +1912,14 @@ const toolById = id => TOOLS.find(t => t.id === id);
 const TOOL_UPGRADES = {
   phone:{ "Cracked screen":["heatplate","clamps","screentester","separator"], "Battery":["heatplate","battester","batbag"], "Back glass":["heatplate","glassbreaker","glassmold","laser"], "Camera":["lenskit","screentester"], "Charging port":["contact","brushes","hotair"], "Water damage":["drybox","microscope","dcpsu"], "Won't turn on":["dcpsu","thermal"] },
   tablet:{ "Cracked screen":["heatplate","plierlift","clamps","separator"], "Battery":["heatplate","plierlift","batbag"], "Charging port":["hotair","station","microscope"], "Won't turn on":["dcpsu"] },
+  console:{ "Stick drift":["solder","station"], "Charging port":["microscope","preheater"], "HDMI port":["preheater","kapton"], "Overheating or loud fan":["siliconemat"], "Cracked screen":["heatplate","uvlamp"] },
   laptop:{ "Screen":["laptoppry"], "Keyboard or trackpad":["laptoppry","keycaps"], "Battery":["batbag"], "Won't turn on":["dcpsu"], "Software or reset":["ssdadapter"] }
 };
 const toolSearch = t => ({ ifixit:"https://www.ifixit.com/Search?query=" + encodeURIComponent(t.q || t.name), amazon:"https://www.amazon.com/s?k=" + encodeURIComponent(t.q || t.name) });
 const TOOL_NEEDS = {
+  console:{ "Stick drift":["triwing","phillips","spudger","tweezers","contact"], "Cracked screen":["heat","spudger","triwing","phillips","adhesive"], "Battery":["phillips","triwing","spudger","batbag"],
+    "Charging port":["phillips","triwing","hotair","station","usbmeter"], "HDMI port":["torxsec","hotair","station","microscope","wick"], "Overheating or loud fan":["torxsec","phillips","thermalpaste","ipa","contact"],
+    "Buttons":["phillips","triwing","gamebits","ipa"], "Disc drive":["torxsec","phillips","spudger"], "Cartridge slot":["gamebits","ipa","contact"], "Won't turn on":["usbmeter","multimeter","dcpsu"], "Other":["phillips","triwing","gamebits"] },
   phone:{ "Cracked screen":["heat","suction","spudger","phillips","tweezers","adhesive","magmat"], "Battery":["heat","spudger","phillips","tweezers","adhesive","ipa"],
     "Charging port":["spudger","phillips","tweezers","usbmeter","ipa"], "Back glass":["heat","suction","spudger","adhesive","ipa"], "Camera":["spudger","phillips","tweezers"],
     "Speaker or mic":["spudger","phillips","tweezers","ipa"], "Water damage":["phillips","spudger","esd","ipa","ultrasonic","multimeter"], "Won't turn on":["usbmeter","multimeter","phillips","spudger","esd"], "Other":["phillips","spudger"] },
@@ -1830,7 +1941,7 @@ const MANUALS = [
   { test:/iphone/i, t:"Apple iPhone repair manuals", u:"https://support.apple.com/120623" }
 ];
 function refsFor(r){
-  const model = (r.brand && r.brand !== "Other" && !String(r.model).toLowerCase().includes(r.brand.toLowerCase().split(" ")[0]) ? r.brand + " " : "") + (r.model || "");
+  const model = modelOf(r);
   const g = q => "https://www.google.com/search?q=" + encodeURIComponent(q);
   const hay = model + " " + (r.brand || "");
   const manuals = MANUALS.filter(m => m.test.test(hay)).map(m => ({ k:"Manual", t:m.t, u:m.u }));
@@ -1854,10 +1965,14 @@ const STORES = {
   dell:     { name:"Parts-People", why:"Genuine Dell laptop and Chromebook parts", paste:true, url:() => "https://www.parts-people.com/search.htm" },
   lcd:      { name:"LaptopScreen.com", why:"Laptop and Chromebook screens, lifetime warranty", paste:true, url:() => "https://www.laptopscreen.com/English/section/search/" },
   encompass:{ name:"Encompass", why:"Authorized parts distributor for laptops and more", url:q => "https://encompass.com/search?searchTerm=" + qs(q) },
+  hhl:      { name:"Hand Held Legend", why:"Retro handheld screens, shells, and buttons, plus controller parts", url:q => "https://handheldlegend.com/search?q=" + qs(q) },
   amazon:   { name:"Amazon", why:"Last resort: check the seller and reviews", url:q => "https://www.amazon.com/s?k=" + qs(q + " replacement") }
 };
 /* Parts iFixit usually doesn't carry ("gap"), or carries for only some models ("maybe"), and the stores to try instead */
 const PART_GAPS = [
+  { level:"gap",   test:r => r.device === "console" && isRetro((r.brand || "") + " " + (r.model || "")), why:"Retro handheld parts come from retro specialists, not iFixit.", stores:() => ["hhl", "amazon"] },
+  { level:"maybe", test:r => r.device === "console" && PART[r.issue] === "joystick" && (r._ch || {}).grade === "hall", why:"Hall-effect sticks come from the stick makers, often sold on Amazon.", stores:() => ["amazon", "hhl"] },
+  { level:"maybe", test:r => r.device === "console" && ["hdmi port","disc drive","fan"].includes(PART[r.issue]), why:"iFixit carries some console parts; MobileSentrix carries more.", stores:() => ["sentrix", "amazon"] },
   { level:"gap",   test:r => PART[r.issue] === "back glass", why:"iFixit only carries back glass for a few models.", stores:r => [...(isSamsung(r) ? ["samsung"] : []), "sentrix", "injured"] },
   { level:"maybe", test:r => isSamsung(r), why:"iFixit carries Samsung parts for some Galaxy models, not all.", stores:() => ["samsung", "injured", "sentrix"] },
   { level:"maybe", test:r => r.device === "phone" && /motorola|moto\b/i.test((r.brand || "") + " " + (r.model || "")), why:"iFixit carries parts for only a few Motorola phones.", stores:() => ["injured", "sentrix"] },
@@ -1867,7 +1982,8 @@ const PART_GAPS = [
 ];
 const isSamsung = r => /samsung|galaxy/i.test((r.brand || "") + " " + (r.model || ""));
 const isDell = r => /dell|3100/i.test((r.brand || "") + " " + (r.model || ""));
-const modelOf = r => (r.brand && r.brand !== "Other" && !String(r.model).toLowerCase().includes(r.brand.toLowerCase().split(" ")[0]) ? r.brand + " " : "") + (r.model || "");
+const CONSOLE_WORDS = { "Nintendo Switch":/switch|joy-?con|nintendo/i, "PlayStation":/ps\s?\d|playstation|dual(sense|shock)|psp|vita/i, "Xbox":/xbox/i, "Steam Deck":/steam|deck/i };
+const modelOf = r => (r.brand && !["Other","Controller","Retro handheld"].includes(r.brand) && !(r.device === "console" && CONSOLE_WORDS[r.brand] && CONSOLE_WORDS[r.brand].test(r.model || "")) && !String(r.model).toLowerCase().includes(r.brand.toLowerCase().split(" ")[0]) ? r.brand + " " : "") + (r.model || "");
 /* Staff can mark "iFixit didn't have it" for a model and part; next time the other stores come first. */
 const gapKey = r => `${modelOf(r).toLowerCase().replace(/\s+/g, " ").trim()}|${PART[r.issue] || String(r.issue || "").toLowerCase()}`;
 const partGapList = () => (settings.partGaps || []).filter(x => typeof x === "string").slice(0, 200);
@@ -1889,27 +2005,27 @@ const localYmd = () => { const d = new Date(); return `${d.getFullYear()}-${Stri
 function partSources(r){
   const part = PART[r.issue] || r.issue;
   const ch = r._ch || {};
-  const gradeQ = ch.grade === "genuine" ? " genuine" : ch.grade === "refurb" ? " refurbished original" : ch.grade === "used" ? " used original" : ch.grade === "aftermarket" ? ({ "soft-oled":" soft OLED", "hard-oled":" hard OLED", lcd:" LCD", high:" high capacity", logo:" with logo", nologo:" no logo" }[ch.kind] || " aftermarket") : "";
+  const gradeQ = ch.grade === "genuine" ? " genuine" : ch.grade === "refurb" ? " refurbished original" : ch.grade === "used" ? " used original" : ch.grade === "aftermarket" ? ({ "soft-oled":" soft OLED", "hard-oled":" hard OLED", lcd:" LCD", high:" high capacity", logo:" with logo", nologo:" no logo" }[ch.kind] || " aftermarket") : ch.grade === "hall" ? " hall effect" : ch.kind === "ips" ? " IPS backlit" : "";
   const what = r._ch ? quoteLineName(r.device, r.issue, { which:ch.which }).toLowerCase() : part;
   const q = modelOf(r) + " " + what + gradeQ;
   const marked = partGapList().includes(gapKey(r));
   const rule = PART_GAPS.find(g => g.test(r));
-  const alt = rule ? rule.stores(r) : r.device === "laptop" ? ["encompass"] : ["sentrix", "injured"];
+  const alt = rule ? rule.stores(r) : r.device === "laptop" ? ["encompass"] : r.device === "console" ? ["sentrix", "amazon"] : ["sentrix", "injured"];
   const level = marked ? "gap" : rule ? rule.level : "ok";
   let order = level === "gap" ? [...alt, "ifixit", "amazon"] : level === "maybe" ? ["ifixit", ...alt, "amazon"] : ["ifixit", ...alt.slice(0, 1), "amazon"];
   // What they chose decides who sells it: aftermarket and refurbished from the parts suppliers, genuine from the maker.
   const apple = r.device === "phone" && /iphone/i.test((r.brand || "") + " " + (r.model || ""));
-  if((ch.grade === "aftermarket" || ch.grade === "refurb") && r.device !== "laptop") order = ["sentrix", "injured", ...order.filter(x => !["sentrix","injured"].includes(x))];
+  if((ch.grade === "aftermarket" || ch.grade === "refurb") && !["laptop","console"].includes(r.device)) order = ["sentrix", "injured", ...order.filter(x => !["sentrix","injured"].includes(x))];
   if(ch.grade === "genuine" && apple) order = ["apple", ...order];
   if(ch.grade === "genuine" && isSamsung(r)) order = ["samsung", ...order.filter(x => x !== "samsung")];
   // iFixit only sells aftermarket charging ports; genuine and used ones come from the parts suppliers.
   const portNotIfixit = part === "charging port" && ["genuine", "used"].includes(ch.grade);
-  if(ch.grade === "used" && r.device !== "laptop") order = ["sentrix", "injured", ...order.filter(x => !["sentrix","injured"].includes(x))];
-  if(portNotIfixit) order = [...(r.device === "laptop" ? [...(isDell(r) ? ["dell"] : []), "encompass"] : ["sentrix", "injured"]), ...order.filter(x => x !== "ifixit")];
+  if(ch.grade === "used" && !["laptop","console"].includes(r.device)) order = ["sentrix", "injured", ...order.filter(x => !["sentrix","injured"].includes(x))];
+  if(portNotIfixit) order = [...(r.device === "console" ? ["sentrix", "amazon"] : r.device === "laptop" ? [...(isDell(r) ? ["dell"] : []), "encompass"] : ["sentrix", "injured"]), ...order.filter(x => x !== "ifixit")];
   // Stores marked out of this part for this model drop to the bottom until the mark lapses.
   const links = [...new Set(order)].map(id => ({ id, ...STORES[id], u:STORES[id].url(q), outOn: storeOutDate(r, id) }));
   const sorted = [...links.filter(l => !l.outOn), ...links.filter(l => l.outOn)];
-  return { part: what, q, level, marked, choice: r._ch ? choiceWords(r.device, r.issue, ch) : "", why: portNotIfixit ? `iFixit only sells aftermarket charging ports, so for ${ch.grade === "used" ? "a refurbished original (stores list them as used)" : "a genuine one"} start here.` : marked ? "You marked that iFixit doesn't sell this one." : rule ? rule.why : "", links: sorted, first: sorted.find(l => !l.outOn) || null, allOut: sorted.every(l => l.outOn) };
+  return { part: what, q, level, marked, choice: r._ch ? choiceWords(r.device, r.issue, ch, r.brand || "") : "", why: portNotIfixit ? `iFixit only sells aftermarket charging ports, so for ${ch.grade === "used" ? "a refurbished original (stores list them as used)" : "a genuine one"} start here.` : marked ? "You marked that iFixit doesn't sell this one." : rule ? rule.why : "", links: sorted, first: sorted.find(l => !l.outOn) || null, allOut: sorted.every(l => l.outOn) };
 }
 function partsHTML(r){
   const list = partChoices(r);
@@ -1924,11 +2040,12 @@ function partHTML(r){
     ${ps.why ? `<p class="note ${ps.level === "gap" ? "c-warn" : ""}">${esc(ps.why)}${ps.level === "gap" ? " Try these first." : ""}</p>` : ""}
     ${ps.allOut ? `<p class="note c-bad"><b>Every store here is marked out.</b> Check again, or tap <b>Out of stock for this order</b> below to tell them and offer another part.</p>` : ""}
     <ol class="kp-list">${ps.links.map(l => `<li class="${l.outOn ? "is-out" : ""}"><a href="${esc(l.u)}" target="_blank" rel="noopener noreferrer"${l.paste ? ` data-pasteq="${esc(ps.q)}" data-pastestore="${esc(l.name)}"` : ""}><b>${esc(l.name)}${l.id === "ifixit" && ps.level === "gap" && !l.outOn ? " (often out)" : ""} ↗</b><small>${l.outOn ? `Out of stock since ${esc(ymdDay(l.outOn))}. Back on the list ${esc(ymdDay(plusDays(l.outOn, STORE_OUT_DAYS)))}.` : esc(l.why) + (l.paste ? ". Opens their store with your search copied, ready to paste." : "")}</small>${ps.first && l.id === ps.first.id ? `<span class="kp-best">Start here</span>` : ""}</a><button type="button" class="kp-sout" data-sout="${esc(r.id)}" data-sissue="${esc(r.issue)}" data-sstore="${esc(l.id)}" aria-label="${l.outOn ? `${esc(l.name)} has it again` : `${esc(l.name)} is out of stock`}">${l.outOn ? "Has it" : "Out"}</button></li>`).join("")}</ol>
-    ${r._ch ? `<div class="kp-change"><span class="meta">Change their pick</span>${partQuestions(r.device, r.issue, r._ch).map(q => `<label class="kp-sel"><span>${esc(q.label)}</span><select data-pchg="${esc(r.id)}" data-pslug="${esc(partSlug(r.issue))}" data-pkey="${q.key}">${q.opts.map(o => `<option value="${o[0]}" ${o[0] === r._ch[q.key] ? "selected" : ""}>${esc(o[1])}${o.out ? " (out of stock)" : ""}</option>`).join("")}</select></label>`).join("")}</div>` : ""}
+    ${r._ch ? `<div class="kp-change"><span class="meta">Change their pick</span>${partQuestions(r.device, r.issue, r._ch, r.brand || "").map(q => `<label class="kp-sel"><span>${esc(q.label)}</span><select data-pchg="${esc(r.id)}" data-pslug="${esc(partSlug(r.issue))}" data-pkey="${q.key}">${q.opts.map(o => `<option value="${o[0]}" ${o[0] === r._ch[q.key] ? "selected" : ""}>${esc(o[1])}${o.out ? " (out of stock)" : ""}</option>`).join("")}</select></label>`).join("")}</div>` : ""}
     <div class="btn-row"><button type="button" class="btn btn-ghost btn-sm ${r._out ? "" : "kp-out"}" data-pout="${esc(r.id)}" data-pslug="${esc(partSlug(r.issue))}">${r._out ? "Back in stock" : "Out of stock for this order"}</button>
     <button type="button" class="btn btn-ghost btn-sm" data-gapmark="${esc(r.id)}" data-gapissue="${esc(r.issue)}">${ps.marked ? "iFixit sells it after all" : "iFixit doesn't sell this"}</button></div></div>`;
 }
-const PART = { "Cracked screen":"screen", "Screen":"screen", "Battery":"battery", "Charging port":"charging port", "Won't charge":"charging port", "Back glass":"back glass", "Camera":"camera", "Speaker or mic":"speaker", "Keyboard or trackpad":"keyboard", "Hinge":"hinges" };
+const PART = { "Cracked screen":"screen", "Screen":"screen", "Battery":"battery", "Charging port":"charging port", "Won't charge":"charging port", "Back glass":"back glass", "Camera":"camera", "Speaker or mic":"speaker", "Keyboard or trackpad":"keyboard", "Hinge":"hinges",
+  "Stick drift":"joystick", "HDMI port":"hdmi port", "Overheating or loud fan":"fan", "Buttons":"buttons", "Disc drive":"disc drive", "Cartridge slot":"cart slot" };
 const KIT_INCLUDES = ["phillips","pentalobe","triwing","torx","spudger","suction","tweezers"];
 const findLinks = id => { const t = toolById(id) || { name:id }, u = toolSearch(t); return `<a href="${esc(u.ifixit)}" target="_blank" rel="noopener noreferrer">iFixit ↗</a> <a href="${esc(u.amazon)}" target="_blank" rel="noopener noreferrer">Amazon ↗</a>`; };
 function kitHTML(r){
@@ -1936,7 +2053,7 @@ function kitHTML(r){
   const missing = need.filter(t => !have[t]);
   const firstPart = partChoices(r)[0];
   const part = firstPart ? PART[firstPart.issue] : null;
-  const model = (r.brand && r.brand !== "Other" && !String(r.model).toLowerCase().includes(r.brand.toLowerCase().split(" ")[0]) ? r.brand + " " : "") + (r.model || "");
+  const model = modelOf(r);
   const kitCovers = missing.filter(t => KIT_INCLUDES.includes(t));
   const ps = part ? partSources({ ...r, issue:firstPart.issue, _ch:firstPart.choice }) : null;
   const firstTime = part && missing.length && ps.level === "gap" ? `<div class="kit-tip"><b>First time doing this one?</b> iFixit usually doesn't have this ${esc(part)}, so buy the part from ${esc((ps.first || ps.links[0]).name)} and get the opening tools separately (links under Tools).</div>` : part && missing.length ? `<div class="kit-tip"><b>First time doing this one?</b> Buy the ${esc(part)} as a fix kit. It comes with the part plus the opening tools and drivers${kitCovers.length ? `, which covers ${kitCovers.length} of the ${missing.length} tools you're missing` : ""}.
@@ -1944,13 +2061,40 @@ function kitHTML(r){
   return `<div class="kit">
     <div><p class="meta">References <span class="slash">//</span> ${esc(r.model)}, ${esc(issuesOf(r).join(", "))}</p>
       <div class="kit-links">${refsFor(r).map(l => `<a href="${esc(l.u)}" target="_blank" rel="noopener noreferrer"><span class="meta">${esc(l.k)}</span>${esc(l.t)} ↗</a>`).join("")}</div>
-      ${partsHTML(r)}</div>
+      ${partsHTML(r)}
+      ${partOrderHTML(r)}</div>
     <div><p class="meta">Tools for this job ${need.length ? `<span class="slash">//</span> ${need.length - missing.length} of ${need.length} on hand` : ""}</p>
       ${need.length ? `<ul class="kit-tools">${need.map(t => { const tool = TOOLS.find(x => x.id === t); const ok = !!have[t]; return `<li class="${ok ? "ok" : "miss"}">${ok ? "✓" : "✗"} ${esc(tool ? tool.name : t)}${ok ? "" : ` <span class="find">${findLinks(t)}</span>`}</li>`; }).join("")}</ul>` : `<p class="note">No special tools.</p>`}
       ${(() => { const ups = [...new Set(issuesOf(r).flatMap(i => (TOOL_UPGRADES[r.device] || {})[i] || []))].filter(t => !have[t] && toolById(t)); return ups.length ? `<p class="meta" style="margin-top:14px">Speeds this job up</p><ul class="kit-tools kit-ups">${ups.map(t => `<li><span class="tier-${toolById(t).tier}">${TIER[toolById(t).tier][0]}</span> ${esc(toolById(t).name)} <span class="find">${findLinks(t)}</span></li>`).join("")}</ul>` : ""; })()}
       ${firstTime}
       ${missing.length ? `<p class="note c-warn">Missing ${missing.length}. Get them before you quote a date, or update your tools in the Tools tab.</p>` : need.length ? `<p class="note c-good">You have everything for this one.</p>` : ""}</div>
   </div>`;
+}
+/* Part ordered: where from, when it should arrive, and the order number. The student sees the arrival date on Track. */
+function partOrderHTML(r){
+  const id = esc(r.id), po = r.partOrder || {}, today = ymd(new Date());
+  if(!partChoices(r).length || ["returned","declined"].includes(r.status)) return "";
+  if(r.partIn) return `<div class="porder in"><p class="meta">Part <span class="slash">//</span> <span class="c-good">arrived ${esc(fmtStamp(r.partIn))}</span></p><div class="btn-row"><button type="button" class="btn btn-ghost btn-sm" data-pin="${id}" data-v="0">Not here after all</button></div></div>`;
+  const late = po.eta && po.eta < today;
+  return `<form class="porder" data-porder="${id}"><p class="meta">Part order ${po.at ? `<span class="slash">//</span> <span class="${late ? "c-bad" : "c-info"}">ordered from ${esc((STORES[po.store] || { name:po.store || "a store" }).name)}${po.eta ? `, ${late ? "was due" : "due"} ${esc(dayAbs(po.eta))}` : ""}</span>` : ""}</p>
+    <div class="po-grid"><label class="kp-sel"><span>Store</span><select name="store">${Object.entries(STORES).map(([k, v]) => `<option value="${k}" ${po.store === k ? "selected" : ""}>${esc(v.name)}</option>`).join("")}<option value="other" ${po.store === "other" ? "selected" : ""}>Somewhere else</option></select></label>
+      <label class="kp-sel"><span>Arrives about</span><input type="date" name="eta" min="${today}" value="${esc(po.eta || "")}"></label>
+      <label class="kp-sel"><span>Order number <small>(staff only)</small></span><input name="ref" maxlength="40" value="${esc(po.ref || "")}" placeholder="optional"></label></div>
+    <div class="btn-row"><button type="submit" class="btn btn-bone btn-sm">${po.at ? "Update order" : "Part ordered"}</button>${po.at ? `<button type="button" class="btn btn-ghost btn-sm" data-pin="${id}" data-v="1">Part arrived</button>` : ""}</div></form>`;
+}
+/* Bench timer: start and stop as you work; the total shows on the card and helps price labor. */
+const benchMins = r => Math.round((Number(r.benchMin) || 0) + (r.benchStart ? Math.max(0, Date.now() - new Date(r.benchStart).getTime()) / 6e4 : 0));
+const minsText = m => m >= 60 ? `${Math.floor(m / 60)} h ${m % 60} min` : `${m} min`;
+/* A label for the bag the device rides in: code, name, device, problem, and where it goes back */
+function printLabel(r){
+  const back = r.drop === "locker" && r.returnTo !== "commons" ? `Locker ${r.locker}${r.hall ? ", " + r.hall : ""}` : r.drop === "mail" ? "Mail back" : "The Commons";
+  const html = `<!doctype html><html><head><meta charset="utf-8"><title>${esc(r.number)}</title><style>@page{size:4in 3in;margin:0.18in}body{font:14px/1.35 -apple-system,Segoe UI,Arial,sans-serif;margin:0;color:#000}
+    .c{font:800 30px/1 ui-monospace,Menlo,Consolas,monospace;letter-spacing:.04em;margin:0 0 6px}.n{font-size:18px;font-weight:700;margin:0}p{margin:2px 0}.k{font-size:10px;text-transform:uppercase;letter-spacing:.1em;color:#444;margin-top:8px}.b{border:2px solid #000;padding:6px 8px;margin-top:8px;font-weight:700}</style></head>
+    <body><p class="c">${esc(r.number)}</p><p class="n">${esc(r.name)}</p><p>${esc(r.model)} · ${esc(issuesOf(r).join(", "))}</p>${partChoiceText(r) ? `<p>${esc(partChoiceText(r))}</p>` : ""}
+    <p class="k">Goes back to</p><p>${esc(back)}</p><p class="b">PARADOSIS · ${esc(fmtDate(new Date(r.placedAt || Date.now())))}</p><script>window.onload=()=>{window.print()}<\/script></body></html>`;
+  const w = window.open("", "_blank", "width=480,height=420");
+  if(!w){ toast("Your browser blocked the label window. Allow pop-ups for this site."); return; }
+  w.document.open(); w.document.write(html); w.document.close();
 }
 const openKits = new Set(), openQuotes = new Set(), quoteDrafts = {};
 /* ---- back desk: intake checklist, notes log, age, work board ---- */
@@ -1959,6 +2103,7 @@ const openNotes = new Set();
 const QC = {
   phone:[["touch","Touch works across the whole screen"],["display","No lines, spots, or tint; brightness and True Tone"],["bio","Face ID or Touch ID"],["cams","Front and back cameras, and flash"],["audio","Earpiece, speaker, and mic (test call)"],["charge","Charges on the meter, and wireless if it has it"],["buttons","Power, volume, and mute buttons"],["radio","Wi-Fi, Bluetooth, and cell signal"],["screws","Every screw back, nothing rattles, sealed flat"],["clean","Cleaned, and the student's settings untouched"]],
   tablet:[["touch","Touch works across the whole screen"],["display","No lines, spots, or tint"],["cams","Cameras"],["audio","Speakers and mic"],["charge","Charges on the meter"],["buttons","Buttons"],["radio","Wi-Fi and Bluetooth"],["screws","Sealed flat, nothing rattles"],["clean","Cleaned"]],
+  console:[["power","Powers on and charges, in the dock too"],["display","Screen: no lines or dead pixels (handhelds)"],["sticks","Sticks centered with no drift on the test screen"],["buttons","Every button and trigger registers"],["video","Picture and sound on a TV over HDMI (home consoles)"],["audio","Speakers and headphone jack"],["fan","Fan quiet, and cool after 10 minutes of a game"],["games","Reads a disc or game card"],["radio","Wi-Fi works and controllers pair"],["screws","Every screw back, shell closed flat"]],
   laptop:[["display","Screen: no lines, spots, or flicker; hinge holds"],["keys","Every key and the trackpad click"],["charge","Charges, and the light comes on"],["battery","Runs on battery off the charger"],["ports","USB ports and headphone jack"],["radio","Wi-Fi and Bluetooth"],["cams","Webcam and mic"],["screws","Every screw back, feet on"],["clean","Cleaned, logged out of anything we used"]] };
 const qcList = r => QC[r.device] || QC.phone;
 const qcDone = r => qcList(r).filter(([k]) => (r.qc || {})[k]).length;
@@ -1979,7 +2124,9 @@ function notesHTML(r){
       <div class="intake qc">${qcList(r).map(([k, l]) => `<label class="check"><input type="checkbox" data-qc="${id}" data-k="${k}" ${(r.qc || {})[k] ? "checked" : ""}> ${esc(l)}</label>`).join("")}</div>
       ${r.status === "ready" ? `<p class="note c-good">Marked fixed.</p>` : `<div class="btn-row" style="margin-top:8px"><button type="button" class="btn btn-bone btn-sm" data-qcfix="${id}" ${qcAll(r) ? "" : "disabled"}>Mark fixed</button>${qcAll(r) ? "" : `<button type="button" class="btn btn-ghost btn-sm" data-qcskip="${id}">Mark fixed anyway</button>`}</div>`}` : ""}
       <p class="sub">Tick what you see when it comes in. Only staff can see this.</p></div>
-    <div class="nt-col"><p class="meta">Notes</p>
+    <div class="nt-col"><p class="meta">Bench time <span class="slash">//</span> <span class="tnum">${minsText(benchMins(r))}</span>${r.benchStart ? ` <span class="c-good">running</span>` : ""}</p>
+      <div class="btn-row" style="margin-bottom:14px"><button type="button" class="btn ${r.benchStart ? "btn-ghost" : "btn-bone"} btn-sm" data-bench="${id}">${r.benchStart ? "Stop timer" : "Start timer"}</button><button type="button" class="btn btn-ghost btn-sm" data-baglabel="${id}">Print bag label</button></div>
+      <p class="meta">Notes</p>
       <form class="nt-add" data-noteform="${id}"><input maxlength="300" placeholder="e.g. Ordered screen from iFixit, $54.99, arrives Thu" aria-label="New note"><button class="btn btn-bone btn-sm" type="submit">Add</button></form>
       <ol class="nt-log">${log.length ? log.map(n => `<li><span class="tnum">${esc(fmtStamp(n.at))}</span><p>${esc(n.text)}</p></li>`).join("") : `<li class="empty-n">No notes yet.</li>`}</ol></div></div>`;
 }
@@ -2056,6 +2203,8 @@ function renderBoard(rows){
       ${cards.length ? cards.map(([r, l]) => `<div class="bcard ${daysIn(r) >= 7 ? "late" : daysIn(r) >= 5 ? "warn" : ""}">
         <div class="bc-top"><span class="tnum">${esc(r.number)}</span>${ageTag(r)}</div>
         <b>${esc(r.model)}</b><span class="bc-issue">${esc(r.issue)}${k === "back" && repairDue(r) ? " · held" : ""}</span>
+        ${r.partOrder && r.partOrder.at && !r.partIn && ["approved","repairing","quoted"].includes(r.status) ? `<span class="bc-flag ${r.partOrder.eta && r.partOrder.eta < ymd(new Date()) ? "c-bad" : "c-info"}">Part ${r.partOrder.eta ? (r.partOrder.eta < ymd(new Date()) ? "late, was due " : "due ") + esc(dayAbs(r.partOrder.eta)) : "ordered"}</span>` : r.partIn && ["approved","repairing"].includes(r.status) ? `<span class="bc-flag c-good">Part here</span>` : ""}
+        ${r.benchStart || r.benchMin ? `<span class="bc-flag ${r.benchStart ? "c-good" : ""}">${r.benchStart ? "Timer running · " : "Bench "}${minsText(benchMins(r))}</span>` : ""}
         <span class="bc-who">${esc(r.name)} · ${r.drop === "mail" ? "Mail" : r.drop === "locker" ? "Locker " + esc(r.locker || "") : "Commons"}${r.drop !== "mail" && !r.gotAt && ["received","quoted","approved"].includes(r.status) ? ` · <span class="c-warn">not picked up</span>` : ""}</span>
         <div class="bc-acts"><button class="btn btn-sm ${k === "back" || k === "bench" ? "btn-bone" : "btn-ghost"}" type="button" data-bact="${l[2]}" data-bid="${esc(r.id)}">${l[1]}</button>${repairDue(r) && r.tracked !== false && STRIPE_CFG().endpoint ? `<button class="btn btn-sm btn-ghost" type="button" data-binv="${esc(r.id)}" title="Create a Stripe invoice the customer can pay by card">Card invoice</button>` : ""}</div></div>`).join("") : `<p class="lane-empty">—</p>`}
     </div>`;
@@ -2122,10 +2271,11 @@ function renderFeedback(){
   const view = rows.filter(f => !fbFilter || (fbFilter === "needs" ? fbNeeds(f) : fbFilter === "low" ? f.rating && f.rating <= 3 : fbFilter === "declined" ? f.declined : fbFilter === "quote" ? f.quoteOk && f.comment : true));
   const featured = new Set(reviewList().map(x => x.code));
   box.innerHTML = !view.length ? `<p class="note">${rows.length ? "Nothing matches that filter." : "No feedback yet. After a repair is handed back or an order is delivered, the Track page asks how we did, and the Returned message links to it."}</p>` : view.map(f => `<article class="fb-item ${fbNeeds(f) ? "needs" : ""}">
-      <div class="fb-top">${f.declined ? stamp("Declined", "bad", "sm") : `<span class="stars-static sm" aria-label="${f.rating} of 5">${"★".repeat(f.rating)}<span>${"★".repeat(5 - f.rating)}</span></span>`}
-        <span class="tnum sub">${esc(f.code)} · ${esc(f.model || "")} · ${esc(f.at ? fmtStamp(f.at) : "")}</span>${f.followUp && !f.handled ? stamp("Reach out", "warn", "sm") : ""}${f.handled ? `<span class="sub c-good">Handled</span>` : ""}</div>
+      <div class="fb-top">${f.declined ? stamp("Declined", "bad", "sm") : !f.rating ? "" : `<span class="stars-static sm" aria-label="${f.rating} of 5">${"★".repeat(f.rating)}<span>${"★".repeat(5 - f.rating)}</span></span>`}
+        <span class="tnum sub">${esc(f.code)} · ${esc(f.model || "")} · ${esc(f.at ? fmtStamp(f.at) : "")}</span>${f.warranty && !f.handled ? stamp("Warranty check", "bad", "sm") : f.followUp && !f.handled ? stamp("Reach out", "warn", "sm") : ""}${f.handled ? `<span class="sub c-good">Handled</span>` : ""}</div>
       ${tagsOf(f.good).length || tagsOf(f.bad).length ? `<p class="fb-tags">${tagsOf(f.good).map(k => `<span class="good">${esc(fbLabel(FB_GOOD, k))}</span>`).join("")}${tagsOf(f.bad).map(k => `<span class="bad">${esc(fbLabel(f.declined ? FB_DECLINE : FB_BAD, k))}</span>`).join("")}</p>` : ""}
       ${f.comment ? `<blockquote>${esc(f.comment)}</blockquote>` : ""}
+      ${f.warranty ? `<blockquote class="wnote"><b>Warranty${f.warrantyAt ? " · " + esc(fmtStamp(f.warrantyAt)) : ""}:</b> ${esc(f.warrantyNote || "")}</blockquote>` : ""}
       <div class="btn-row fb-acts"><button type="button" class="btn btn-ghost btn-sm" data-fbmsg="${esc(f.code)}">Message</button>
         <button type="button" class="btn btn-ghost btn-sm" data-fbdone="${esc(f.code)}">${f.handled ? "Reopen" : "Mark handled"}</button>
         ${f.quoteOk && f.comment && f.rating >= 4 ? `<button type="button" class="btn btn-ghost btn-sm" data-fbfeat="${esc(f.code)}">${featured.has(f.code) ? "Remove from site" : `Show on site as ${esc(f.name || "a student")}`}</button>` : ""}</div></article>`).join("");
@@ -2229,10 +2379,10 @@ function renderRepairs(snap){
     const slug = sel.dataset.pslug, issue = partChoices(r).find(p => p.slug === slug)?.issue;
     if(!issue) return;
     const cur = { ...((r.parts || {})[slug] || partChoices(r).find(p => p.slug === slug)?.choice || {}), [sel.dataset.pkey]: sel.value };
-    const next = cleanChoice(r.device, issue, cur), out = { ...(r.partsOut || {}) }; delete out[slug];
-    const log = asLog(r.log).concat([{ at:nowIso(), text:`${issue}: changed to ${choiceWords(r.device, issue, next) || "new part"}` }]).slice(-50);
+    const next = cleanChoice(r.device, issue, cur, r.brand || ""), out = { ...(r.partsOut || {}) }; delete out[slug];
+    const log = asLog(r.log).concat([{ at:nowIso(), text:`${issue}: changed to ${choiceWords(r.device, issue, next, r.brand || "") || "new part"}` }]).slice(-50);
     if(quoteDrafts[r.id]) delete quoteDrafts[r.id];
-    upd(r.id, { parts:{ ...(r.parts || {}), [slug]:next }, partsOut: Object.keys(out).length ? out : null, log }, `${issue}: now ${choiceWords(r.device, issue, next) || "a new part"}`);
+    upd(r.id, { parts:{ ...(r.parts || {}), [slug]:next }, partsOut: Object.keys(out).length ? out : null, log }, `${issue}: now ${choiceWords(r.device, issue, next, r.brand || "") || "a new part"}`);
   });
   document.querySelectorAll("[data-gapmark]").forEach(b => b.onclick = async () => {
     const r0 = byId[b.dataset.gapmark]; if(!r0) return;
@@ -2273,6 +2423,21 @@ function renderRepairs(snap){
   document.querySelectorAll("[data-qcfix]").forEach(b => b.onclick = () => markFixed(b.dataset.qcfix));
   document.querySelectorAll("[data-qcskip]").forEach(b => b.onclick = () => { const r = byId[b.dataset.qcskip]; markFixed(b.dataset.qcskip, `Marked fixed with ${qcDone(r)} of ${qcList(r).length} tests ticked.`); });
   wireRun(byId, upd);
+  document.querySelectorAll("[data-porder]").forEach(f => f.onsubmit = e => {
+    e.preventDefault(); const r = byId[f.dataset.porder]; if(!r) return;
+    const store = f.elements.store.value, eta = f.elements.eta.value, ref = f.elements.ref.value.trim().slice(0, 40);
+    const name = (STORES[store] || { name:"another store" }).name;
+    const partOrder = { store, at:(r.partOrder && r.partOrder.at) || nowIso(), ...(eta ? { eta } : {}), ...(ref ? { ref } : {}) };
+    const log = asLog(r.log).concat([{ at:nowIso(), text:`Part ordered from ${name}${eta ? ", arrives about " + dayAbs(eta) : ""}${ref ? " (order " + ref + ")" : ""}` }]).slice(-50);
+    const first = !(r.partOrder && r.partOrder.at);
+    upd(r.id, { partOrder, partIn:null, log }, first ? "Part ordered. Students see the date on Track." : "Order updated").then(() => { if(first && eta) setTimeout(() => openMsg("repair", { ...r, partOrder }, "ordered"), 200); });
+  });
+  document.querySelectorAll("[data-pin]").forEach(b => b.onclick = () => { const r = byId[b.dataset.pin]; const on = b.dataset.v === "1";
+    upd(r.id, { partIn: on ? nowIso() : null, log: asLog(r.log).concat([{ at:nowIso(), text: on ? "Part arrived" : "Part marked not arrived" }]).slice(-50) }, on ? "Part arrived" : "Updated"); });
+  document.querySelectorAll("[data-bench]").forEach(b => b.onclick = () => { const r = byId[b.dataset.bench];
+    if(r.benchStart) upd(r.id, { benchStart:null, benchMin: benchMins(r) }, `Timer stopped at ${minsText(benchMins(r))}`);
+    else upd(r.id, { benchStart:nowIso() }, "Timer started"); });
+  document.querySelectorAll("[data-baglabel]").forEach(b => b.onclick = () => printLabel(byId[b.dataset.baglabel]));
   document.querySelectorAll("[data-noteform]").forEach(f => f.onsubmit = e => {
     e.preventDefault(); const inp = f.querySelector("input"), text = inp.value.trim(); if(!text) return;
     const r = byId[f.dataset.noteform]; const log = asLog(r.log).concat([{ at:nowIso(), text:text.slice(0, 300) }]).slice(-50);
@@ -2436,7 +2601,7 @@ $("#syncStock").addEventListener("click", async () => {
 
 /* ================= messages (premade emails and texts) ================= */
 const ORDER_TPL = { received:"Order received", date:"Date or time changed", pay:"Payment reminder", today:"Delivery today", delivered:"Delivered, thank you", cancelled:"Order cancelled" };
-const REPAIR_TPL = { received:"Request received", pickup:"Pickup reminder", missed:"Couldn't get it", stock:"Part out of stock", quote:"Price ready", deposit:"Down payment due", started:"Repair started", ready:"Ready, balance due", returned:"Returned" };
+const REPAIR_TPL = { received:"Request received", pickup:"Pickup reminder", missed:"Couldn't get it", ordered:"Part ordered", stock:"Part out of stock", quote:"Price ready", deposit:"Down payment due", started:"Repair started", ready:"Ready, balance due", returned:"Returned" };
 const siteUrl = () => (settings.siteUrl || DEFAULTS.siteUrl).replace(/[#?].*$/, "");
 const trackUrl = code => siteUrl() + "?track=" + encodeURIComponent(code) + "#track";
 function composeMsg(kind, r, t){
@@ -2452,7 +2617,7 @@ function composeMsg(kind, r, t){
       date:[`New delivery date for order ${r.number}`, `Hi ${first},\n\nYour delivery moved to ${when}${r.slot ? ", " + r.slot : ""}.\nDelivery: ${whereText(r)}\n\nReply if that time doesn't work and we'll find another.`],
       pay:[`Payment reminder for order ${r.number}`, `Hi ${first},\n\nYour order is almost ready. ${payLine}\n\nPut ${r.number} in the payment note so we can match it.`],
       today:[`Your Paradosis laptop arrives today`, `Hi ${first},\n\nYour ${items} is coming today.\nDelivery: ${whereText(r)}${r.slot ? "\nTime: " + r.slot : ""}\nPayment: ${payLine}`],
-      delivered:[`Enjoy your laptop`, `Hi ${first},\n\nYour order ${r.number} is delivered. Hardware defects in the first 30 days are fixed free, and we repair phones, tablets, and laptops any time.`],
+      delivered:[`Enjoy your laptop`, `Hi ${first},\n\nYour order ${r.number} is delivered. Hardware defects in the first 30 days are fixed free, and we repair game consoles, phones, tablets, and laptops any time.`],
       cancelled:[`Order ${r.number} cancelled`, `Hi ${first},\n\nYour order ${r.number} is cancelled. Nothing was charged${r.paid ? ", and we'll refund your payment" : ""}. You can place a new order any time.`]
     };
     const [subject, body] = M[t] || M.received;
@@ -2468,6 +2633,7 @@ function composeMsg(kind, r, t){
     started:[`Repair ${r.number} started`, `Hi ${first},\n\nYou approved the price, so we've started on your ${r.model}. Most repairs take 1 to 5 school days.`],
     ready:[`Your ${r.model} is ready`, `Hi ${first},\n\nYour ${r.model} is fixed.${repairMoney(r).lines.length ? `\nBalance due: ${money(r.balancePaid ? 0 : repairMoney(r).balance)}` : quoteLabel(r) ? "\nTotal: " + quoteLabel(r) : ""}\nHand-back: ${backWhere}\n\nPay the balance on the Track page or in cash at pickup. Per the repair agreement, we hold the device until it's paid.`],
     stock:[`A part for repair ${r.number} is out of stock`, `Hi ${first},\n\n${outOfStockText(r)}\n\nReply with the one you want, or tell us to wait for the one you picked. We'll update your price before any work starts.`],
+    ordered:[`Your ${r.model} part is on the way`, `Hi ${first},\n\nWe ordered the part for your ${r.model}${r.partOrder && r.partOrder.eta ? ` and it should arrive about ${dayAbs(r.partOrder.eta)}` : ""}. We'll start as soon as it's here, and the Track page shows the date:\n${trackUrl(r.number)}`],
     pickup:[`We'll grab your ${r.model} ${r.pickDay ? dayWord(r.pickDay).toLowerCase() : "soon"}`, `Hi ${first},\n\nReminder: we're picking up your ${r.model} from locker ${r.locker}${r.hall ? " (" + r.hall + ")" : ""} ${r.pickDay ? dayWord(r.pickDay).toLowerCase() + " at " + r.pickSlot : "soon"}.\n${howIn}\nPut it in a bag or case with ${r.number} on it.`],
     missed:[`We missed your ${r.model}`, `Hi ${first},\n\nWe stopped by ${r.drop === "locker" ? "locker " + r.locker : "the Commons"} but couldn't get your ${r.model}. No problem. Reply with a time that works:\n${settings.slots.map(s => "- " + s).join("\n")}\n\nOr meet us in the Commons at one of those times.`],
     returned:[`Repair ${r.number} complete`, `Hi ${first},\n\nYour ${r.model} is ${r.drop === "locker" && r.returnTo !== "commons" ? `back in locker ${r.locker}` : "back with you"}. If anything acts up in the next 30 days, tell us and we'll check it again.\n\nHow did we do? It takes 10 seconds and helps us get better: ${trackUrl(r.number)}`]
@@ -2480,7 +2646,7 @@ function outOfStockText(r){
   const outs = partChoices(r).filter(p => r.partsOut && r.partsOut[p.slug]);
   if(!outs.length) return "One of the parts you picked is out of stock right now.";
   return outs.map(p => {
-    const qs = partQuestions(r.device, p.issue, { ...(p.choice || {}), grade:"aftermarket" });
+    const qs = partQuestions(r.device, p.issue, { ...(p.choice || {}), grade:"aftermarket" }, r.brand || "");
     const picked = p.words ? `the ${p.words.toLowerCase().replace(/oled/g, "OLED").replace(/lcd/g, "LCD")} ${PART_NAME[PART[p.issue]].toLowerCase()}` : `the ${PART_NAME[PART[p.issue]].toLowerCase()}`;
     const alts = qs.filter(q => q.key === "grade" || q.key === "kind").flatMap(q => q.opts.filter(o => !o.out && !["recommend", "unsure"].includes(o[0]) && o[0] !== (p.choice || {})[q.key]).map(o => `- ${o[1]}: ${o[2]}`));
     return `For your ${p.issue.toLowerCase()}, ${picked} you picked is out of stock.${alts.length ? ` Here's what we can get instead:\n${alts.join("\n")}` : " We can order it, which can add a few days."}`;
@@ -2710,7 +2876,7 @@ function refreshTrackDecide(){
 function renderTrack(code, t, press){
   const el = $("#trackResult"); const P = press ? " press" : "";
   if(!t){ el.innerHTML = `<div class="tr-empty"><svg class="tr-icon" aria-hidden="true"><use href="#i-aperture"/></svg><p class="err">We couldn't find ${esc(code)}.</p><p class="note">Check the letters and numbers, or look at your confirmation message.</p></div>`; return; }
-  const head = (kind, title, stamps) => `<div class="tr-head"><div><p class="meta">${kind}</p><p class="tr-code tnum">${esc(code)} <button class="linkbtn" type="button" id="copyCode">Copy</button></p></div><span class="stamps">${stamps}</span></div><h3 class="track-h">${title}</h3>`;
+  const head = (kind, title, stamps) => `<div class="tr-head"><div><p class="meta">${kind}</p><p class="tr-code tnum">${esc(code)} <button class="linkbtn" type="button" id="copyCode">Copy</button> <button class="linkbtn" type="button" id="copyLink">Copy link</button></p></div><span class="stamps">${stamps}</span></div><h3 class="track-h">${title}</h3>`;
   if(t.kind === "order"){
     const cancelled = t.status === "cancelled", dd = t.date ? daysUntil(t.date) : null;
     const when = t.date ? `${esc(fmtDate(parseYmd(t.date)))}${t.slot ? ", " + esc(t.slot) : ""}` : "Not set yet";
@@ -2748,6 +2914,8 @@ function renderTrack(code, t, press){
       <div class="tr-cells">
         <div><span class="meta">Price</span><b class="tnum">${quoteLabel(t) ? esc(quoteLabel(t)) : "Pending"}</b>${quoteLabel(t) ? "" : "<small>Posted after we look at it</small>"}</div>
         <div><span class="meta">Your answer</span><b>${t.decision === "approved" ? "Approved" : t.decision === "declined" ? "Declined" : quoteLabel(t) ? "Waiting on you" : "—"}</b></div>
+        ${t.partEta && !["returned","declined"].includes(t.status) ? `<div><span class="meta">Part</span><b>${t.partIn ? "Arrived" : "Ordered"}</b><small>${t.partIn ? "We'll start on it soon" : "Arrives about " + esc(dayAbs(t.partEta))}</small></div>` : ""}
+        ${t.status === "returned" && t.backAt ? (() => { const end = new Date(new Date(t.backAt).getTime() + 30 * 864e5), live = end > new Date(); return `<div><span class="meta">Warranty</span><b>${live ? "Covered" : "Ended"}</b><small>${live ? "Through " : "On "}${esc(fmtDate(end))}${live ? ` · <button type="button" class="linkbtn" data-warranty>Something's wrong?</button>` : ""}</small></div>`; })() : ""}
         ${t.handoff ? (() => { const back = t.backAt ? (t.backTo === "locker" ? "Back in your locker" : t.backTo === "mail" ? "Mailed back" : "Handed back") : "";
           return `<div><span class="meta">${back ? "Hand-back" : t.gotAt ? "Hand-off" : "Pickup"}</span><b>${esc(back || (t.gotAt ? "We have it" : t.handoff))}</b><small>${esc(back ? fmtStamp(t.backAt) : t.gotAt ? "Picked up " + fmtStamp(t.gotAt) : t.backTo === "commons" ? "When it's fixed, we'll meet you in the Commons" : t.backTo === "locker" ? "When it's fixed, it goes back in your locker" : "")}</small></div>`; })() : ""}
         ${planCellHTML(t)}
@@ -2764,10 +2932,12 @@ function renderTrack(code, t, press){
   }
   renderPlanAsk(code, t);
   if($("#trRate")) renderRate(code, t);
+  const wb = document.querySelector("[data-warranty]"); if(wb) wb.onclick = () => { fbWarranty = code; renderRate(code, t); setTimeout(() => { $("#trRate")?.scrollIntoView({ behavior: reduceMotion ? "auto" : "smooth", block:"center" }); $("#wNote")?.focus(); }, 60); };
   if($("#trDecide") || $("#trPayBox")) refreshTrackDecide();
   const pr = el.querySelector(".prog");
   if(pr){ const now = pr.style.getPropertyValue("--p"); if(press && trackPct !== null && trackPct !== now && !reduceMotion){ pr.style.setProperty("--p", trackPct); requestAnimationFrame(() => requestAnimationFrame(() => pr.style.setProperty("--p", now))); } trackPct = now; }
   const cc = $("#copyCode"); if(cc) cc.onclick = async () => { try { await navigator.clipboard.writeText(code); toast("Code copied"); } catch(e){ toast(code); } };
+  const cl = $("#copyLink"); if(cl) cl.onclick = async () => { try { await navigator.clipboard.writeText(trackUrl(code)); toast("Link copied. Anyone with it can see this page."); } catch(e){ toast(trackUrl(code)); } };
 }
 /* ---------- How did we do? Ratings and feedback from the Track page ----------
    Saved to feedback/{code}: stars, what went well, what could be better, a comment, and whether they want us to reach
@@ -2776,13 +2946,35 @@ const FB_GOOD = [["fast","Fast"],["price","Fair price"],["updates","Clear update
 const FB_BAD = [["slow","Took too long"],["price","Price higher than expected"],["updates","Not enough updates"],["booking","Hard to book"],["handoff","Hand-off was a hassle"],["issue","Problem came back"],["other","Something else"]];
 const FB_DECLINE = [["price","Too expensive"],["elsewhere","Fixed it somewhere else"],["wait","Didn't want to wait"],["quote","Just wanted a price"],["new","Getting a new one"],["other","Something else"]];
 const STAR_WORDS = ["", "Not good", "Could be better", "Okay", "Good", "Great"];
-const fbCache = {}; let fbEdit = null, fbDraft = null;
+const fbCache = {}; let fbEdit = null, fbDraft = null, fbWarranty = null;
 const tagsOf = v => String(v || "").split(",").filter(Boolean);
 async function renderRate(code, t){
   const box = $("#trRate"); if(!box) return;
   const declined = t.kind !== "order" && t.status === "declined", kind = t.kind === "order" ? "order" : "repair";
   if(!(code in fbCache)){ fbCache[code] = undefined; try { const sn = await db.doc("feedback/" + code).get(); fbCache[code] = sn.exists ? sn.data() : null; } catch(e){ fbCache[code] = null; } if(!$("#trRate")) return; }
   const fb = fbCache[code];
+  if(fbWarranty === code){
+    box.innerHTML = `<form class="rate warranty" novalidate><p class="meta">Warranty check</p><h4>What's wrong with it?</h4>
+      <p class="note">Repairs are covered for 30 days. Tell us what's happening and we'll reach out within a school day to pick it up and check it again, free.</p>
+      <div class="field"><label for="wNote">What's happening</label><textarea id="wNote" maxlength="600" rows="3" placeholder="e.g. Touch stopped working on the left side yesterday"></textarea></div>
+      <p class="err" id="wErr" hidden></p>
+      <div class="btn-row"><button type="submit" class="btn btn-bone btn-sm">Send to Paradosis</button><button type="button" class="btn btn-ghost btn-sm" data-wcancel>Cancel</button></div></form>`;
+    box.querySelector("[data-wcancel]").onclick = () => { fbWarranty = null; renderRate(code, t); };
+    box.querySelector("form").onsubmit = async e => {
+      e.preventDefault(); const note = $("#wNote").value.trim();
+      if(!note){ $("#wErr").textContent = "Tell us what's happening in a few words."; $("#wErr").hidden = false; return; }
+      const { handled, ...prev } = fb || {};
+      const rec = { ...prev, kind:t.kind === "order" ? "order" : "repair", at:(fb && fb.at) || nowIso(), model:String(t.model || "").slice(0, 80), warranty:true, warrantyNote:note.slice(0, 600), warrantyAt:nowIso(), followUp:true };
+      try { await db.doc("feedback/" + code).set(rec); fbCache[code] = rec; fbWarranty = null; toast("Sent. We'll reach out within a school day."); renderRate(code, t); }
+      catch(er){ $("#wErr").textContent = "Couldn't send that. Message us instead: " + contactLine(); $("#wErr").hidden = false; }
+    };
+    return;
+  }
+  if(fb && !fb.rating && !fb.declined && fb.warranty && fbEdit !== code){
+    box.innerHTML = `<div class="rate done"><p class="meta">Warranty check</p><p>Got it. We'll reach out within a school day about: “${esc(fb.warrantyNote || "")}”</p><div class="btn-row"><button type="button" class="btn btn-ghost btn-sm" data-redit>Rate the repair too</button></div></div>`;
+    box.querySelector("[data-redit]").onclick = () => { fbEdit = code; fbDraft = null; renderRate(code, t); };
+    return;
+  }
   if(fb && fbEdit !== code){
     box.innerHTML = `<div class="rate done"><p class="meta">${declined ? "Thanks for telling us" : "Your rating"}</p>
       ${fb.rating ? `<p class="stars-static" aria-label="${fb.rating} of 5 stars">${"★".repeat(fb.rating)}<span>${"★".repeat(5 - fb.rating)}</span></p>` : ""}
@@ -2821,7 +3013,8 @@ async function renderRate(code, t){
     if(d.quoteOk && !d.name.trim()){ err.textContent = "Add a first name to show, or uncheck the box."; err.hidden = false; return; }
     const rec = { kind, at:nowIso(), model:String(kind === "order" ? (t.items || []).join(", ") : t.model || "").slice(0, 80),
       ...(declined ? { declined:true } : { rating:d.rating }), good:[...d.good].join(",").slice(0, 200), bad:[...d.bad].join(",").slice(0, 200), comment:d.comment.trim().slice(0, 600),
-      followUp: !declined && d.followUp, quoteOk: !declined && d.quoteOk, ...(d.quoteOk && !declined ? { name:d.name.trim().split(/\s+/)[0].slice(0, 30) } : {}) };
+      followUp: !declined && (d.followUp || !!(fb && fb.warranty)), quoteOk: !declined && d.quoteOk, ...(d.quoteOk && !declined ? { name:d.name.trim().split(/\s+/)[0].slice(0, 30) } : {}),
+      ...(fb && fb.warranty ? { warranty:true, warrantyNote:fb.warrantyNote || "", warrantyAt:fb.warrantyAt || nowIso() } : {}) };
     const btn = f.querySelector('button[type="submit"]'); btn.disabled = true;
     try { await db.doc("feedback/" + code).set(rec); fbCache[code] = rec; fbEdit = null; fbDraft = null; toast(declined ? "Thanks for telling us" : "Thanks for rating us"); renderRate(code, t); }
     catch(er){ btn.disabled = false; err.textContent = "Couldn't send that. Try again in a moment."; err.hidden = false; }
@@ -3028,6 +3221,7 @@ function bumpCart(){ const b = $("#cartBtn"); b.classList.remove("bump"); void b
 renderViewTabs(); showModel(currentModel, false);
 setDevice("phone"); syncRepairDrop();
 applySettings(null); renderCart();
+restoreRepairDraft();
 function armDelete(sel, run, msg){
   document.querySelectorAll(sel).forEach(b => b.onclick = async () => {
     if(b.dataset.arm !== "1"){ b.dataset.arm = "1"; b.classList.add("arm"); b.textContent = "Tap again"; setTimeout(() => { if(b.isConnected){ b.dataset.arm = ""; b.classList.remove("arm"); b.textContent = "Delete"; } }, 4000); return; }

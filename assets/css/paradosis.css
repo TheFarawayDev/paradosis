@@ -2641,3 +2641,25 @@ b span[data-fee],h3 span[data-fee],h2 span[data-fee]{font:inherit!important;colo
   #faq .faq details[open]::details-content{block-size:auto}
 }
 @media (prefers-reduced-motion:reduce){#faq .faq details::details-content,#faq .faq summary::after{transition:none}}
+
+/* Part order on a repair's References panel */
+.porder{display:grid;gap:8px;margin-top:14px;padding-top:12px;border-top:1px dashed var(--line-strong)}
+.porder .meta{margin:0}
+.po-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,150px),1fr));gap:8px}
+.po-grid input,.po-grid select{width:100%}
+.bc-flag{display:block;font:600 11px var(--f-mono);letter-spacing:.04em;margin-top:2px}
+.wnote{border-left-color:var(--bad)!important}
+.rate.warranty{border-color:var(--warn)}
+.draft-note{margin:0 0 12px;padding:8px 12px;border:1px dashed var(--line-strong);border-radius:var(--rad-sm)}
+
+/* Back to top and offline notice */
+.to-top{position:fixed;right:calc(16px + env(safe-area-inset-right,0px));bottom:calc(18px + env(safe-area-inset-bottom,0px));z-index:40;width:44px;height:44px;border-radius:50%;display:grid;place-items:center;border:1px solid var(--line-strong);background:var(--sheet-1,var(--panel));color:var(--ink);box-shadow:var(--lift,0 6px 18px rgba(0,0,0,.2));cursor:pointer}
+.to-top svg{width:20px;height:20px}
+.to-top:hover{border-color:var(--ink)}
+.to-top[hidden]{display:none}
+.offline{position:fixed;left:50%;transform:translateX(-50%);bottom:calc(18px + env(safe-area-inset-bottom,0px));z-index:45;max-width:calc(100% - 32px);padding:10px 16px;border-radius:999px;background:var(--ink);color:#fff;font-size:13.5px;box-shadow:0 8px 24px rgba(0,0,0,.25)}
+@media print{.to-top,.offline{display:none!important}}
+/* Device tabs: four across, two by two on phones */
+#deviceTabs{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:4px;width:100%}
+#deviceTabs button{justify-content:center;white-space:nowrap;min-width:0}
+@media (max-width:560px){#deviceTabs{grid-template-columns:1fr 1fr}}
