@@ -119,7 +119,7 @@
             ".validate": "newData.isString() && newData.val().length <= 20"
           },
           "device": {
-            ".validate": "newData.val() === 'phone' || newData.val() === 'tablet' || newData.val() === 'laptop' || newData.val() === 'other'"
+            ".validate": "newData.val() === 'phone' || newData.val() === 'tablet' || newData.val() === 'laptop' || newData.val() === 'console' || newData.val() === 'other'"
           },
           "brand": {
             ".validate": "newData.isString() && newData.val().length <= 40"
@@ -189,6 +189,33 @@
             "$k": {
               ".validate": "newData.isBoolean()"
             }
+          },
+          "partOrder": {
+            ".validate": "root.child('PARADOSIS/admins').child(auth.uid).val() === true",
+            "store": {
+              ".validate": "newData.isString() && newData.val().matches(/^[a-z]{2,12}$/)"
+            },
+            "eta": {
+              ".validate": "newData.isString() && newData.val().matches(/^\\d{4}-\\d{2}-\\d{2}$/)"
+            },
+            "ref": {
+              ".validate": "newData.isString() && newData.val().length <= 40"
+            },
+            "at": {
+              ".validate": "newData.isString() && newData.val().length <= 40"
+            },
+            "$other": {
+              ".validate": false
+            }
+          },
+          "partIn": {
+            ".validate": "root.child('PARADOSIS/admins').child(auth.uid).val() === true && newData.isString() && newData.val().length <= 40"
+          },
+          "benchStart": {
+            ".validate": "root.child('PARADOSIS/admins').child(auth.uid).val() === true && newData.isString() && newData.val().length <= 40"
+          },
+          "benchMin": {
+            ".validate": "root.child('PARADOSIS/admins').child(auth.uid).val() === true && newData.isNumber() && newData.val() >= 0 && newData.val() < 100000"
           },
           "name": {
             ".validate": "newData.isString() && newData.val().length > 0 && newData.val().length <= 80"
@@ -407,6 +434,12 @@
           "backAt": {
             ".validate": "newData.isString() && newData.val().length <= 40"
           },
+          "partEta": {
+            ".validate": "newData.isString() && newData.val().matches(/^\\d{4}-\\d{2}-\\d{2}$/)"
+          },
+          "partIn": {
+            ".validate": "newData.isBoolean()"
+          },
           "$other": {
             ".validate": false
           },
@@ -497,7 +530,7 @@
         "$code": {
           ".read": true,
           ".write": "auth != null && (root.child('PARADOSIS/admins').child(auth.uid).val() === true || (newData.exists() && root.child('PARADOSIS/track/'+$code).exists() && (root.child('PARADOSIS/track/'+$code).child('status').val() === 'returned' || root.child('PARADOSIS/track/'+$code).child('status').val() === 'declined' || root.child('PARADOSIS/track/'+$code).child('status').val() === 'delivered') && !newData.child('handled').exists()))",
-          ".validate": "newData.hasChildren(['kind', 'at']) && (newData.hasChild('rating') || newData.child('declined').val() === true) && $code.matches(/^(PD|RX)-[A-Z0-9]{4}-[A-Z0-9]{4}$/)",
+          ".validate": "newData.hasChildren(['kind', 'at']) && (newData.hasChild('rating') || newData.child('declined').val() === true || newData.child('warranty').val() === true) && $code.matches(/^(PD|RX)-[A-Z0-9]{4}-[A-Z0-9]{4}$/)",
           "kind": {
             ".validate": "newData.val() === 'repair' || newData.val() === 'order'"
           },
@@ -533,6 +566,15 @@
           },
           "handled": {
             ".validate": "newData.isBoolean()"
+          },
+          "warranty": {
+            ".validate": "newData.isBoolean()"
+          },
+          "warrantyNote": {
+            ".validate": "newData.isString() && newData.val().length <= 600"
+          },
+          "warrantyAt": {
+            ".validate": "newData.isString() && newData.val().length <= 40"
           },
           "$other": {
             ".validate": false

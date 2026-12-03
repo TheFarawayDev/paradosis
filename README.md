@@ -156,3 +156,26 @@ The Tools tab is a bench shopping list of about 70 tools in 10 groups (heat and 
 - After a repair is returned or an order delivered, the Track page asks for 1 to 5 stars, what went well, what could be better, and a comment. The customer can ask us to reach out, and can let us show their comment on the site with a first name. A declined repair asks why instead (too expensive, fixed elsewhere, didn't want to wait, and so on).
 - Back office → **Feedback**: average, share of 4 and 5 stars, anyone needing a reply (asked us to reach out, or 3 stars or less), and what comes up most in each list. Each entry has Message, Mark handled, and, when they said yes, **Show on site** (up to 6 show on the Repairs page under "What students say"). The KPI row shows the rating.
 - Saved under `PARADOSIS/feedback/{code}`. Publish the updated `firebase/database.rules.json`; until then ratings can't be saved, and the new pickup fields on the Track page are skipped (everything else keeps working).
+
+## Game consoles
+
+- New device type **Game console or controller**: Nintendo Switch, PlayStation, Xbox, Steam Deck, controllers, retro handhelds (Game Boy, DS, 3DS, and so on), and other.
+- Problems: stick drift, cracked screen, battery, charging port, HDMI port, overheating or loud fan, buttons, disc drive, cartridge slot, won't turn on, other. Each comes with "Try this first" steps.
+- Part choices: stick drift asks which controller and **Hall-effect** or standard sticks; retro screens ask original style or a **backlit IPS** upgrade; the disc drive and charging port offer refurbished originals; fans ask whether it's a noisy fan or a deep clean with new thermal paste.
+- Where to buy: iFixit first for most console parts, then MobileSentrix and Amazon. Retro parts start at **Hand Held Legend**; Hall-effect sticks also check Amazon.
+- Final test has a console list (sticks, buttons, HDMI picture, fan, game cards and discs). The Tools tab has a Game consoles group (game bits, security Torx, thermal paste). Part stock in Settings covers console parts.
+- Publish the updated rules so "console" is an allowed device. Until then a console booking saves as "Other" with "Console:" in the brand, so it isn't lost.
+
+## More repair features
+
+- **Part order** (References panel): pick the store, the arrival date, and an order number (staff only), then **Part ordered**. The board card shows "Part due …" (red when late), the student sees the arrival date on Track, and the "Part ordered" message opens. **Part arrived** marks it in.
+- **Bench timer** (Notes panel): start and stop while you work; the running total shows on the board card. Use it to price labor.
+- **Print bag label** (Notes panel): a 4 × 3 in label with the code, name, device, problem, and where it goes back.
+- **Warranty check** (Track): for 30 days after hand-back, Track shows the warranty date and a "Something's wrong?" button. The student says what's happening, and it lands in Feedback marked **Warranty check** under Need a reply.
+- **Ticket buttons**: Track it, Copy code, and Add pickup to calendar (a calendar file with a 15-minute reminder).
+
+## Around the site
+
+- The repair form keeps what you typed on this device until it's sent, with a Start over link.
+- Back-to-top button on long pages, a notice when the device goes offline, and Copy link on the Track page.
+- Press **/** to jump to the search box on the staff Orders and Repairs tabs, or to the code box on Track.
