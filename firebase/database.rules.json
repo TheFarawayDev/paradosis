@@ -228,6 +228,12 @@
           "promo": {
             ".validate": "newData.isString() && newData.val().matches(/^[A-Z0-9-]{2,20}$/)"
           },
+          "partGrade": {
+            ".validate": "newData.isString() && newData.val().matches(/^(genuine|refurb|aftermarket|recommend)$/)"
+          },
+          "screenType": {
+            ".validate": "newData.isString() && newData.val().matches(/^(soft-oled|hard-oled|lcd)$/)"
+          },
           "placedAt": {
             ".validate": "newData.isString() && newData.val().length <= 40"
           },
