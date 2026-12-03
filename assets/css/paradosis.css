@@ -2434,3 +2434,23 @@ b span[data-fee],h3 span[data-fee],h2 span[data-fee]{font:inherit!important;colo
 .pp-opt input:focus-visible + span{outline:2px solid var(--bone);outline-offset:2px}
 @media (max-width:620px){.pp-grid,.pp-grid.pp-3{grid-template-columns:1fr}}
 .pp-grid.pp-3 .pp-opt > span{grid-template-columns:minmax(0,1fr)}.pp-grid.pp-3 .pp-opt em{justify-self:start}
+
+/* ---------- booking: a card per part, with that part's own questions ---------- */
+.partpick{gap:12px;padding:0;border:0;background:transparent}
+.pp-card{margin:0;padding:14px 16px 16px;border:1px solid var(--line-strong);border-radius:var(--rad-sm);background:var(--sheet-2);display:flex;flex-direction:column;gap:12px;min-width:0}
+.pp-card legend{float:left;width:100%;padding:0;margin:0 0 2px;display:flex;flex-wrap:wrap;align-items:baseline;justify-content:space-between;gap:4px 12px}
+.pp-card legend b{font:700 15px var(--f-body);color:var(--ink)}
+.pp-card legend span{font:600 11px var(--f-mono);letter-spacing:.06em;text-transform:uppercase;color:var(--good)}
+.pp-card > .pp-q:first-of-type{clear:both}
+.pp-q{display:flex;flex-direction:column;gap:6px;min-width:0}
+.pp-ql{font:600 11px var(--f-mono);letter-spacing:.1em;text-transform:uppercase;color:var(--ink-faint)}
+.pp-chips{display:flex;flex-wrap:wrap;gap:6px}
+.pp-chip{position:relative;cursor:pointer}
+.pp-chip input{position:absolute;opacity:0;pointer-events:none}
+.pp-chip span{display:inline-block;padding:7px 12px;border:1px solid var(--line-strong);border-radius:var(--rad-sm);background:var(--panel);font-size:13.5px;font-weight:500;color:var(--ink)}
+.pp-chip input:checked + span{background:var(--bone);border-color:var(--bone);color:var(--bone-ink);font-weight:600}
+.pp-chip input:focus-visible + span{outline:2px solid var(--bone);outline-offset:2px}
+.pp-desc{margin:0;font-size:12.5px;line-height:1.4;color:var(--ink-soft)}
+.pp-card .note{margin:0}
+.pp-check{padding:10px 14px;border:1px dashed var(--line-strong);border-radius:var(--rad-sm)}
+.pp-chip input:checked + span{background:var(--ink)!important;color:#fff!important;border-color:var(--ink)!important}

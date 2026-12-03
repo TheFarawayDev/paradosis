@@ -154,7 +154,7 @@ const nowIso = () => new Date().toISOString();
 function trackOf(kind, r, uid){
   return kind === "order"
     ? { kind:"order", uid, status:r.status, date:r.date || "", slot:r.slot || "", method:r.method || "", pay:r.pay || "", paid:!!r.paid, rescheduled:!!r.rescheduled, items:(r.items||[]).map(i => i.model), total:Number(r.total)||0, ...(planRows(r.plan) ? { plan:r.plan } : {}), updatedAt:nowIso() }
-    : { kind:"repair", uid, status:r.status, model:r.model || "", issue:r.issue || "", quote:r.quote || "", lines:asLines(r.lines), decision:r.decision || "", depositPaid:!!r.depositPaid, balancePaid:!!r.balancePaid, ...(planRows(r.plan) ? { plan:r.plan } : {}), updatedAt:nowIso() };
+    : { kind:"repair", uid, status:r.status, model:r.model || "", issue:issueLabel(issuesOf(r), 80), quote:r.quote || "", lines:asLines(r.lines), decision:r.decision || "", depositPaid:!!r.depositPaid, balancePaid:!!r.balancePaid, ...(planRows(r.plan) ? { plan:r.plan } : {}), updatedAt:nowIso() };
 }
 /* Itemized repair quotes: each line is an item (a part) or a fee. */
 const KIND = { part:"Item", fee:"Fee", discount:"Discount" };
@@ -1143,44 +1143,120 @@ function renderHelp(){
     <p class="note">Still not working? Send the request below and we'll take a look.</p>`;
 }
 document.addEventListener("change", e => { if(e.target.closest && e.target.closest("#issueTags, #brandTags")) { renderHelp(); renderPartPick(); } });
-/* Part quality: genuine, refurbished, or aftermarket. An aftermarket phone screen also picks soft OLED, hard OLED, or LCD. */
-const GRADES = { genuine:["Genuine", "From the maker. Best match for color, brightness, and features.", "Costs the most"],
-  refurb:["Refurbished original", "An original part, restored to work like new.", "Costs less"],
-  aftermarket:["Aftermarket", "Made by another company.", "Costs the least"],
-  recommend:["Not sure", "We'll recommend one with your price.", ""] };
-const SCREENS = { "soft-oled":["Soft OLED", "Flexible, thin, and sharp, like most original screens. True blacks.", "Best aftermarket"],
-  "hard-oled":["Hard OLED", "Rigid OLED. True blacks, a little thicker and less bright.", "Middle"],
-  lcd:["LCD", "The budget pick. Thicker, less vivid color, no true blacks.", "Cheapest"] };
-const PART_NAME = { screen:"Screen assembly", battery:"Battery", "charging port":"Charging port", "back glass":"Back glass", camera:"Camera", speaker:"Speaker", keyboard:"Keyboard", hinges:"Hinges" };
-let pickGrade = "recommend", pickScreen = "soft-oled";
-/* Which grades fit a part: no refurbished batteries or back glass, which are only sold new. */
-const gradesFor = issue => ["genuine", ...(["Battery","Back glass"].includes(issue) ? [] : ["refurb"]), "aftermarket", "recommend"];
-const screenPick = (dev, issue, grade) => dev === "phone" && issue === "Cracked screen" && grade === "aftermarket";
-function partChoiceText(r){
-  if(!r || !r.partGrade || !GRADES[r.partGrade]) return "";
-  if(r.partGrade === "recommend") return "Your recommendation";
-  return r.partGrade === "aftermarket" && SCREENS[r.screenType] ? `${SCREENS[r.screenType][0]}, aftermarket` : GRADES[r.partGrade][0];
+/* ---- What needs fixing, and which kind of part for each ----
+   Students pick every problem; each one that takes a part gets its own questions: what exactly is broken, the grade
+   (genuine, refurbished, aftermarket, or "recommend one"), and, where it matters, the kind (OLED or LCD, standard or
+   high-capacity battery). Saved as issues (the list) and parts ({ slug: { grade, kind, which } }). */
+const partSlug = issue => (PART[issue] || "").replace(/\s+/g, "-");
+const issuesOf = r => { const l = Array.isArray(r && r.issues) ? r.issues.filter(x => typeof x === "string" && x) : r && r.issues && typeof r.issues === "object" ? Object.values(r.issues).filter(x => typeof x === "string" && x) : []; return l.length ? l : r && r.issue ? [r.issue] : []; };
+/* The one-line problem: every issue when it fits, else the first plus a count. */
+const issueLabel = (list, max) => { const all = list.join(", "); if(all.length <= max) return all; const more = ` + ${list.length - 1} more`; return list[0].slice(0, max - more.length) + more; };
+const G = {
+  genuine:["Genuine", "From the maker. Best match for color, brightness, and features. Costs the most."],
+  refurb:["Refurbished original", "An original part, restored to work like new. Costs less."],
+  aftermarket:["Aftermarket", "Made by another company. Costs the least."],
+  recommend:["Not sure", "We'll recommend one with your price."] };
+const grades = (...k) => ({ key:"grade", label:"Which grade?", opts:k.map(x => [x, ...G[x]]) });
+/* The questions for one part, given the device and what's been picked so far */
+function partQuestions(dev, issue, st){
+  const part = PART[issue], q = [];
+  if(part === "screen"){
+    if(dev === "tablet") q.push({ key:"which", label:"What's broken?", opts:[["glass", "Just the glass", "Cracked, but the picture looks fine and touch works. Often costs less."], ["display", "Glass and display", "Lines, spots, flicker, or no picture."], ["unsure", "Not sure", "We'll check when we have it."]] });
+    if(dev === "laptop") q.push({ key:"which", label:"Is it a touchscreen?", opts:[["touch", "Touchscreen", "You can tap the screen, like on a 2-in-1."], ["plain", "Not touch", "A regular laptop screen."], ["unsure", "Not sure", "We'll look it up from the model."]] });
+    q.push(dev === "laptop" ? { key:"grade", label:"Which grade?", opts:[["genuine", "Genuine", "An original panel from the maker. Costs the most."], ["aftermarket", "Compatible", "Another maker's panel, same size and resolution. Costs less."], ["recommend", ...G.recommend]] } : grades("genuine", "refurb", "aftermarket", "recommend"));
+    if(dev === "phone" && st.grade === "aftermarket") q.push({ key:"kind", label:"Which aftermarket screen?", opts:[["soft-oled", "Soft OLED", "Flexible, thin, and sharp, like most original screens. True blacks. The best aftermarket."], ["hard-oled", "Hard OLED", "Rigid OLED. True blacks, a little thicker and less bright."], ["lcd", "LCD", "The budget pick. Thicker, less vivid color, no true blacks. The right match if your phone came with an LCD, like an iPhone 11, XR, or SE."]] });
+  }
+  if(part === "battery"){
+    q.push(grades("genuine", "aftermarket", "recommend"));
+    if(dev === "phone" && st.grade === "aftermarket") q.push({ key:"kind", label:"Which battery?", opts:[["standard", "Standard", "Same capacity as the original."], ["high", "High capacity", "Lasts longer on a charge. Same size, a newer cell."]] });
+  }
+  if(part === "charging port"){
+    if(dev === "laptop") q.push({ key:"which", label:"What isn't working?", opts:[["port", "The charging port", "The plug is loose, or it only charges at an angle."], ["charger", "The charger", "The charger is broken or lost."], ["unsure", "Not sure", "We'll test both."]] });
+    q.push(grades("genuine", "aftermarket", "recommend"));
+  }
+  if(part === "back glass"){
+    q.push({ key:"which", label:"What's broken?", opts:[["glass", "Just the back glass", "The glass is cracked; the frame is fine."], ["housing", "Glass and frame", "The frame is bent or dented too, so it needs a full housing."], ["unsure", "Not sure", "We'll check."]] });
+    q.push(grades("genuine", "aftermarket", "recommend"));
+  }
+  if(part === "camera"){
+    q.push({ key:"which", label:"Which camera?", opts:[["rear", "Back camera", "Blurry, black, or won't focus."], ["front", "Front camera", "Selfie camera or Face ID area."], ["lens", "Just the lens cover", "The glass over the back camera is cracked. A quick, cheap fix."], ["unsure", "Not sure", "We'll check."]] });
+    if(st.which !== "lens") q.push(grades("genuine", "refurb", "aftermarket", "recommend"));
+  }
+  if(part === "speaker"){
+    q.push({ key:"which", label:"Which one?", opts:[["earpiece", "Earpiece", "You can't hear people on calls."], ["loud", "Loudspeaker", "Music, videos, and the ringer are quiet or crackly."], ["mic", "Microphone", "People can't hear you."], ["unsure", "Not sure", "We'll test them all."]] });
+    q.push(grades("genuine", "aftermarket", "recommend"));
+  }
+  if(part === "keyboard"){
+    q.push({ key:"which", label:"Which one?", opts:[["keyboard", "Keyboard", "Keys stick, miss, or don't work."], ["trackpad", "Trackpad", "Won't click, jumps, or doesn't move."], ["both", "Both", ""]] });
+    q.push(grades("genuine", "aftermarket", "recommend"));
+  }
+  if(part === "hinges") q.push(grades("genuine", "aftermarket", "recommend"));
+  return q;
 }
+let partState = {};   // slug -> { grade, kind, which }
+const stateFor = slug => partState[slug] || (partState[slug] = { grade:"recommend" });
+/* Keep only the answers that apply: a stale "kind" after switching away from aftermarket is dropped. */
+function cleanChoice(dev, issue, st){
+  const out = {};
+  partQuestions(dev, issue, st).forEach(q => { const v = st[q.key]; out[q.key] = q.opts.some(o => o[0] === v) ? v : q.opts.find(o => o[0] === "unsure") ? "unsure" : q.key === "grade" ? "recommend" : q.opts[0][0]; });
+  return out;
+}
+/* Words for one part's choice, like "Back camera, genuine" or "Soft OLED, aftermarket" */
+function choiceWords(dev, issue, ch){
+  if(!ch) return "";
+  const qs = partQuestions(dev, issue, ch), name = k => { const q = qs.find(x => x.key === k); const o = q && q.opts.find(x => x[0] === ch[k]); return o ? o[1] : ""; };
+  const which = ch.which && ch.which !== "unsure" ? name("which") : "", kind = ch.kind ? name("kind") : "";
+  const grade = ch.grade === "recommend" ? "your recommendation" : ch.grade ? name("grade").toLowerCase() : "";
+  return [which, kind, grade].filter(Boolean).join(", ").replace(/^./, c => c.toUpperCase()).replace(/oled/gi, "OLED").replace(/lcd/gi, "LCD");
+}
+/* Every part's choice on a request; reads older requests that saved one screen choice too. */
+function partChoices(r){
+  const parts = r && r.parts && typeof r.parts === "object" ? r.parts : {};
+  return issuesOf(r).filter(i => PART[i]).map(i => {
+    let ch = parts[partSlug(i)];
+    if(!ch && r.partGrade && i === r.issue) ch = { grade:r.partGrade, ...(r.screenType ? { kind:r.screenType } : {}) };
+    return { issue:i, slug:partSlug(i), choice:ch || null, words:ch ? choiceWords(r.device, i, ch) : "" };
+  });
+}
+const partChoiceText = r => partChoices(r).filter(p => p.words).map(p => `${PART_LABEL[p.slug] || p.issue}: ${p.words}`).join(" · ");
+const PART_LABEL = { screen:"Screen", battery:"Battery", "charging-port":"Charging", "back-glass":"Back", camera:"Camera", speaker:"Audio", keyboard:"Keyboard", hinges:"Hinge" };
+/* The quote line a part starts as, like "Screen assembly (soft OLED, aftermarket)" or "Rear camera (genuine)" */
+function quoteLineName(dev, issue, ch){
+  const part = PART[issue]; if(!part || !ch) return "";
+  const base = part === "screen" ? (dev === "tablet" && ch.which === "glass" ? "Glass and touch digitizer" : dev === "laptop" ? (ch.which === "touch" ? "Touchscreen panel" : "Screen panel") : "Screen assembly")
+    : part === "camera" ? (ch.which === "front" ? "Front camera" : ch.which === "lens" ? "Camera lens cover" : "Rear camera")
+    : part === "speaker" ? (ch.which === "earpiece" ? "Earpiece speaker" : ch.which === "mic" ? "Microphone" : "Loudspeaker")
+    : part === "back glass" ? (ch.which === "housing" ? "Back housing" : "Back glass")
+    : part === "charging port" ? (ch.which === "charger" ? "Charger" : "Charging port")
+    : part === "keyboard" ? (ch.which === "trackpad" ? "Trackpad" : ch.which === "both" ? "Keyboard and trackpad" : "Keyboard")
+    : PART_NAME[part] || part;
+  const kind = ch.kind ? { "soft-oled":"soft OLED", "hard-oled":"hard OLED", lcd:"LCD", standard:"standard", high:"high capacity" }[ch.kind] : "";
+  const grade = { genuine:"genuine", refurb:"refurbished original", aftermarket: dev === "laptop" && part === "screen" ? "compatible" : "aftermarket" }[ch.grade] || "";
+  const tail = [kind, grade].filter(Boolean).join(", ");
+  return tail ? `${base} (${tail})` : base;
+}
+const PART_NAME = { screen:"Screen assembly", battery:"Battery", "charging port":"Charging port", "back glass":"Back glass", camera:"Camera", speaker:"Speaker", keyboard:"Keyboard", hinges:"Hinges" };
+const pickedIssues = () => [...document.querySelectorAll('#issueTags input:checked')].map(i => i.value);
 function renderPartPick(){
   const box = $("#partPick"); if(!box) return;
-  const dev = $("#r-device").value, issue = document.querySelector('#issueTags input:checked')?.value || "Other";
-  const brand = document.querySelector('#brandTags input:checked')?.value || "";
-  if(!PART[issue]){ box.hidden = true; box.innerHTML = ""; return; }
-  const grades = gradesFor(issue); if(!grades.includes(pickGrade)) pickGrade = "recommend";
-  const part = PART[issue], scr = screenPick(dev, issue, pickGrade);
-  const opt = (name, k, [t, d, c], on) => `<label class="pp-opt"><input type="radio" name="${name}" value="${k}" ${on ? "checked" : ""}><span><b>${esc(t)}</b>${c ? `<em>${esc(c)}</em>` : ""}<small>${esc(d)}</small></span></label>`;
-  box.innerHTML = `<div class="field"><span class="lbl" id="pp-grade-lbl">Which kind of ${esc(part)}?</span>
-      <div class="pp-grid" role="radiogroup" aria-labelledby="pp-grade-lbl">${grades.map(k => opt("pgrade", k, GRADES[k], k === pickGrade)).join("")}</div></div>
-    ${scr ? `<div class="field"><span class="lbl" id="pp-screen-lbl">Which aftermarket screen?</span>
-      <div class="pp-grid pp-3" role="radiogroup" aria-labelledby="pp-screen-lbl">${Object.keys(SCREENS).map(k => opt("pscreen", k, SCREENS[k], k === pickScreen)).join("")}</div>
-      <p class="note">Phone came with an LCD, like an iPhone 11, XR, or SE? Pick LCD; that's the right match.</p></div>` : ""}
-    ${brand === "iPhone" && issue === "Cracked screen" && pickGrade !== "genuine" && pickGrade !== "recommend" ? `<p class="note">Newer iPhones show a notice in Settings when a screen wasn't installed through Apple. Touch and Face ID still work; True Tone may not.</p>` : ""}
-    <p class="note">Whatever you pick, the part is at cost, and you see the price before we start.</p>`;
+  const dev = $("#r-device").value, brand = document.querySelector('#brandTags input:checked')?.value || "";
+  const picked = pickedIssues(), withParts = picked.filter(i => PART[i]), checkOnly = picked.filter(i => !PART[i]);
+  if(!picked.length){ box.hidden = true; box.innerHTML = ""; return; }
+  box.innerHTML = withParts.map(issue => {
+    const slug = partSlug(issue), st = stateFor(slug), ch = cleanChoice(dev, issue, st); Object.assign(st, ch);
+    const qs = partQuestions(dev, issue, st);
+    return `<fieldset class="pp-card"><legend><b>${esc(issue)}</b><span>${esc(choiceWords(dev, issue, ch))}</span></legend>
+      ${qs.map(q => { const on = q.opts.find(o => o[0] === st[q.key]);
+        return `<div class="pp-q"><span class="pp-ql" id="pq-${slug}-${q.key}">${esc(q.label)}</span><div class="pp-chips" role="radiogroup" aria-labelledby="pq-${slug}-${q.key}">${q.opts.map(o => `<label class="pp-chip"><input type="radio" name="pp-${slug}-${q.key}" data-pslug="${slug}" data-pkey="${q.key}" value="${o[0]}" ${o[0] === st[q.key] ? "checked" : ""}><span>${esc(o[1])}</span></label>`).join("")}</div>${on && on[2] ? `<p class="pp-desc">${esc(on[2])}</p>` : ""}</div>`; }).join("")}
+      ${brand === "iPhone" && dev === "phone" && ["screen", "battery"].includes(PART[issue]) && ["refurb", "aftermarket"].includes(st.grade) ? `<p class="note">Newer iPhones show a notice in Settings for a ${PART[issue]} that wasn't installed through Apple.${PART[issue] === "screen" ? " Touch and Face ID still work; True Tone may not." : " Battery Health may not show a percentage."}</p>` : ""}
+    </fieldset>`; }).join("")
+    + (checkOnly.length ? `<p class="note pp-check"><b>${esc(checkOnly.join(", "))}:</b> we'll check it first, then tell you what it needs in your price.</p>` : "")
+    + (withParts.length ? `<p class="note">Whatever you pick, parts are at cost, and you see the price before we start.</p>` : "");
   box.hidden = false;
 }
 document.addEventListener("change", e => {
-  if(e.target.name === "pgrade"){ pickGrade = e.target.value; renderPartPick(); }
-  if(e.target.name === "pscreen"){ pickScreen = e.target.value; }
+  const t = e.target; if(!t.dataset || !t.dataset.pslug) return;
+  stateFor(t.dataset.pslug)[t.dataset.pkey] = t.value; renderPartPick();
 });
 let currentDevice = "phone";
 function renderDeviceTabs(){
@@ -1194,7 +1270,8 @@ function renderMenu(){
 }
 function renderIssueTags(){
   const dev = $("#r-device").value;
-  $("#issueTags").innerHTML = DEVICES[dev].issues.map((t,i) => `<label class="tg"><input type="radio" name="issue" id="issue-${i}" value="${esc(t)}" ${i===0?"checked":""}><span>${esc(t)}</span></label>`).join("");
+  $("#issueTags").innerHTML = DEVICES[dev].issues.map((t,i) => `<label class="tg"><input type="checkbox" name="issue" id="issue-${i}" value="${esc(t)}" ${i===0?"checked":""}><span>${esc(t)}</span></label>`).join("");
+  partState = {};
   $("#brandTags").innerHTML = DEVICES[dev].brands.map((t,i) => `<label class="tg"><input type="radio" name="brand" id="brand-${i}" value="${esc(t)}" ${i===0?"checked":""}><span>${esc(t)}</span></label>`).join("");
   $("#r-model").placeholder = DEVICES[dev].ph;
   renderHelp(); renderPartPick();
@@ -1220,6 +1297,7 @@ $("#repairForm").addEventListener("submit", async e => {
   if(val("#r-drop")==="locker" && !val("#r-extra")) miss.push("your locker number");
   if(!val("#r-name")) miss.push("your name");
   if(!val("#r-contact")) miss.push("an email or phone number");
+  if(!pickedIssues().length) miss.push("what needs fixing");
   if(miss.length){ err.textContent = "Please add " + miss.join(", ") + "."; err.hidden = false; return; }
   if(!$("#r-agree").checked || !$("#r-adult").checked){ err.textContent = "Please read and agree to the Repair Agreement. If you're under 18, a parent or guardian needs to agree too."; err.hidden = false; return; }
   if(!val("#r-sign")){ err.textContent = "Type your full name to sign the agreement."; err.hidden = false; return; }
@@ -1228,11 +1306,11 @@ $("#repairForm").addEventListener("submit", async e => {
   const drop = val("#r-drop"), dev = val("#r-device");
   const brand = document.querySelector('#brandTags input:checked')?.value || "";
   const rep = { number: genCode("RX"), tracked:true, device:dev, brand, model:(brand && brand !== "Other" && !val("#r-model").toLowerCase().includes(brand.toLowerCase().split(" ")[0]) ? brand + " " : "") + val("#r-model"),
-    issue: document.querySelector('#issueTags input:checked')?.value || "Other", details:val("#r-details"), drop,
+    issues: pickedIssues().length ? pickedIssues() : ["Other"], issue: issueLabel(pickedIssues().length ? pickedIssues() : ["Other"], 40), details:val("#r-details"), drop,
     locker: drop==="locker" ? val("#r-extra") : "", slot: drop==="commons" ? val("#r-extra") : "",
     name:val("#r-name"), contact:val("#r-contact"), ours: dev==="laptop" && $("#r-ours").checked,
     status:"received", quote:"", decision:"", placedAt:new Date().toISOString(), ...(findPromo(val("#r-promo"), "repairs") ? { promo: findPromo(val("#r-promo"), "repairs").code } : {}),
-    ...(PART[document.querySelector('#issueTags input:checked')?.value] ? { partGrade:pickGrade, ...(screenPick(dev, document.querySelector('#issueTags input:checked')?.value, pickGrade) ? { screenType:pickScreen } : {}) } : {}),
+    ...(pickedIssues().some(i => PART[i]) ? { parts: Object.fromEntries(pickedIssues().filter(i => PART[i]).map(i => [partSlug(i), cleanChoice(dev, i, stateFor(partSlug(i)))])) } : {}),
     agreed:{ doc:"repair", version:POLICY_VERSION, sign:val("#r-sign").slice(0, 80), guardian:true, at:new Date().toISOString() } };
   $("#repairBtn").disabled = true;
   const saved = await writeMine("repairs", rep);
@@ -1240,12 +1318,12 @@ $("#repairForm").addEventListener("submit", async e => {
   $("#repairBtn").disabled = false;
   const note = $("#repairNote"); note.hidden = false;
   if(saved){ note.innerHTML = `<div class="ticket print"><div class="tk-head"><b>Repair ticket</b><span class="tnum">${esc(rep.number)}</span></div>
-      <div class="rc-foot"><dl class="rc-meta"><dt>Device</dt><dd>${esc(rep.model)}</dd><dt>Issue</dt><dd>${esc(rep.issue)}</dd><dt>Hand-off</dt><dd>${esc(rep.drop === "mail" ? "Mailing it in" : rep.drop === "locker" ? "Locker " + rep.locker : "The Commons, " + rep.slot)}</dd></dl>
+      <div class="rc-foot"><dl class="rc-meta"><dt>Device</dt><dd>${esc(rep.model)}</dd><dt>${rep.issues.length > 1 ? "Fixing" : "Issue"}</dt><dd>${esc(rep.issues.join(", "))}${partChoiceText(rep) ? `<br><small>${esc(partChoiceText(rep))}</small>` : ""}</dd><dt>Hand-off</dt><dd>${esc(rep.drop === "mail" ? "Mailing it in" : rep.drop === "locker" ? "Locker " + rep.locker : "The Commons, " + rep.slot)}</dd></dl>
       ${slot(`<span class="stamp t-warn lg press late">Price pending</span>`, "Price", "paper")}</div></div>
       <p class="note" style="margin-top:10px">We'll message you at ${esc(rep.contact)} with a price before doing any work. Check it any time on the <a href="#track">Track page</a> with code ${esc(rep.number)}.</p>`;
-    setTimeout(() => note.scrollIntoView({ behavior: reduceMotion ? "auto" : "smooth", block:"center" }), 60); e.target.reset(); pickGrade = "recommend"; pickScreen = "soft-oled"; setDevice(currentDevice); syncRepairDrop(); syncRepairPromo(); toast("Repair request sent"); }
+    setTimeout(() => note.scrollIntoView({ behavior: reduceMotion ? "auto" : "smooth", block:"center" }), 60); e.target.reset(); partState = {}; setDevice(currentDevice); syncRepairDrop(); syncRepairPromo(); toast("Repair request sent"); }
   else {
-    const txt = `Paradosis repair ${rep.number}\n${rep.name} · ${rep.contact}\n${DEVICES[dev].one}: ${rep.model}\nIssue: ${rep.issue}\n${rep.details}\nPickup: ${drop==="mail"?"Mailing it in":drop==="locker"?"Locker "+rep.locker:"Commons at "+rep.slot}`;
+    const txt = `Paradosis repair ${rep.number}\n${rep.name} · ${rep.contact}\n${DEVICES[dev].one}: ${rep.model}\nFixing: ${rep.issues.join(", ")}${partChoiceText(rep) ? "\nParts: " + partChoiceText(rep) : ""}\n${rep.details}\nPickup: ${drop==="mail"?"Mailing it in":drop==="locker"?"Locker "+rep.locker:"Commons at "+rep.slot}`;
     note.innerHTML = `This request couldn't be sent from here. Copy it and send it to Paradosis${contactLine() ? ` at <span class="contact-line">${esc(contactLine())}</span>` : ""}:<span class="summary-box" style="display:block;margin-top:8px">${esc(txt)}</span>`;
   }
 });
@@ -1548,9 +1626,9 @@ const TOOL_NEEDS = {
     "Hinge":["phillips","spudger","magmat"], "Won't turn on":["usbmeter","multimeter","phillips","esd"], "Software or reset":["usbdrive"], "Other":["phillips","spudger"] }
 };
 function toolsFor(r){
-  const base = (TOOL_NEEDS[r.device] || {})[r.issue] || [];
+  const base = issuesOf(r).flatMap(i => (TOOL_NEEDS[r.device] || {})[i] || []);
   const iphone = r.device === "phone" && /iphone/i.test((r.brand || "") + " " + (r.model || ""));
-  return [...new Set([...base, ...(iphone && r.issue !== "Other" ? ["pentalobe","triwing"] : [])])];
+  return [...new Set([...base, ...(iphone && issuesOf(r).some(i => i !== "Other") ? ["pentalobe","triwing"] : [])])];
 }
 const MANUALS = [
   { test:/3100/i, t:"Dell 3100 2-in-1 service manual", u:"https://www.dell.com/support/manuals/en-us/chromebook-11-3100-2-in-1-laptop/chrome_3100_2-in-1_sm/working-on-your-computer" },
@@ -1601,8 +1679,10 @@ const gapKey = r => `${modelOf(r).toLowerCase().replace(/\s+/g, " ").trim()}|${P
 const partGapList = () => (settings.partGaps || []).filter(x => typeof x === "string").slice(0, 200);
 function partSources(r){
   const part = PART[r.issue] || r.issue;
-  const gradeQ = r.partGrade === "genuine" ? " genuine" : r.partGrade === "refurb" ? " refurbished original" : r.partGrade === "aftermarket" ? (r.screenType === "soft-oled" ? " soft OLED" : r.screenType === "hard-oled" ? " hard OLED" : r.screenType === "lcd" ? " LCD" : " aftermarket") : "";
-  const q = modelOf(r) + " " + part + gradeQ;
+  const ch = r._ch || {};
+  const gradeQ = ch.grade === "genuine" ? " genuine" : ch.grade === "refurb" ? " refurbished original" : ch.grade === "aftermarket" ? ({ "soft-oled":" soft OLED", "hard-oled":" hard OLED", lcd:" LCD", high:" high capacity" }[ch.kind] || " aftermarket") : "";
+  const what = r._ch ? quoteLineName(r.device, r.issue, { which:ch.which }).toLowerCase() : part;
+  const q = modelOf(r) + " " + what + gradeQ;
   const marked = partGapList().includes(gapKey(r));
   const rule = PART_GAPS.find(g => g.test(r));
   const alt = rule ? rule.stores(r) : r.device === "laptop" ? ["encompass"] : ["sentrix", "injured"];
@@ -1610,19 +1690,23 @@ function partSources(r){
   let order = level === "gap" ? [...alt, "ifixit", "amazon"] : level === "maybe" ? ["ifixit", ...alt, "amazon"] : ["ifixit", ...alt.slice(0, 1), "amazon"];
   // What they chose decides who sells it: aftermarket and refurbished from the parts suppliers, genuine from the maker.
   const apple = r.device === "phone" && /iphone/i.test((r.brand || "") + " " + (r.model || ""));
-  if((r.partGrade === "aftermarket" || r.partGrade === "refurb") && r.device !== "laptop") order = ["sentrix", "injured", ...order.filter(x => !["sentrix","injured"].includes(x))];
-  if(r.partGrade === "genuine" && apple) order = ["apple", ...order];
-  if(r.partGrade === "genuine" && isSamsung(r)) order = ["samsung", ...order.filter(x => x !== "samsung")];
-  return { part, q, level, marked, choice: partChoiceText(r), why: marked ? "You marked that iFixit didn't have this one." : rule ? rule.why : "", links:[...new Set(order)].map(id => ({ id, ...STORES[id], u:STORES[id].url(q) })) };
+  if((ch.grade === "aftermarket" || ch.grade === "refurb") && r.device !== "laptop") order = ["sentrix", "injured", ...order.filter(x => !["sentrix","injured"].includes(x))];
+  if(ch.grade === "genuine" && apple) order = ["apple", ...order];
+  if(ch.grade === "genuine" && isSamsung(r)) order = ["samsung", ...order.filter(x => x !== "samsung")];
+  return { part: what, q, level, marked, choice: r._ch ? choiceWords(r.device, r.issue, ch) : "", why: marked ? "You marked that iFixit didn't have this one." : rule ? rule.why : "", links:[...new Set(order)].map(id => ({ id, ...STORES[id], u:STORES[id].url(q) })) };
 }
 function partsHTML(r){
+  const list = partChoices(r);
+  return list.map(p => partHTML({ ...r, issue:p.issue, _ch:p.choice })).join("");
+}
+function partHTML(r){
   if(!PART[r.issue]) return "";
   const ps = partSources(r);
   return `<div class="kit-parts kp-${ps.level}"><p class="meta">Where to buy the ${esc(ps.part)} <span class="slash">//</span> ${ps.links[0].id !== "ifixit" ? `start with ${esc(ps.links[0].name)}` : ps.level === "maybe" ? "check iFixit, then these" : "iFixit first"}</p>
-    ${ps.choice ? `<p class="note">They chose <b>${esc(ps.choice)}</b>${ps.choice === "Your recommendation" ? ". Pick the grade that fits and say why in the quote." : ". The searches look for that."}</p>` : ""}
+    ${ps.choice ? `<p class="note">They chose <b>${esc(ps.choice)}</b>${/your recommendation/i.test(ps.choice) ? ". Pick the grade that fits and say why in the quote." : ". The searches look for that."}</p>` : ""}
     ${ps.why ? `<p class="note ${ps.level === "gap" ? "c-warn" : ""}">${esc(ps.why)}${ps.level === "gap" ? " Try these first." : ""}</p>` : ""}
     <ol class="kp-list">${ps.links.map((l, i) => `<li><a href="${esc(l.u)}" target="_blank" rel="noopener noreferrer"><b>${esc(l.name)}${l.id === "ifixit" && ps.level === "gap" ? " (often out)" : ""} ↗</b><small>${esc(l.why)}</small></a>${i === 0 ? `<span class="kp-best">Start here</span>` : ""}</li>`).join("")}</ol>
-    <button type="button" class="linkbtn" data-gapmark="${esc(r.id)}">${ps.marked ? "iFixit has it after all" : "iFixit didn't have it"}</button></div>`;
+    <button type="button" class="linkbtn" data-gapmark="${esc(r.id)}" data-gapissue="${esc(r.issue)}">${ps.marked ? "iFixit has it after all" : "iFixit didn't have it"}</button></div>`;
 }
 const PART = { "Cracked screen":"screen", "Screen":"screen", "Battery":"battery", "Charging port":"charging port", "Won't charge":"charging port", "Back glass":"back glass", "Camera":"camera", "Speaker or mic":"speaker", "Keyboard or trackpad":"keyboard", "Hinge":"hinges" };
 const KIT_INCLUDES = ["phillips","pentalobe","triwing","torx","spudger","suction","tweezers"];
@@ -1630,14 +1714,15 @@ const findLinks = name => `<a href="https://www.ifixit.com/Search?query=${encode
 function kitHTML(r){
   const need = toolsFor(r), have = settings.tools || {};
   const missing = need.filter(t => !have[t]);
-  const part = PART[r.issue];
+  const firstPart = partChoices(r)[0];
+  const part = firstPart ? PART[firstPart.issue] : null;
   const model = (r.brand && r.brand !== "Other" && !String(r.model).toLowerCase().includes(r.brand.toLowerCase().split(" ")[0]) ? r.brand + " " : "") + (r.model || "");
   const kitCovers = missing.filter(t => KIT_INCLUDES.includes(t));
-  const ps = part ? partSources(r) : null;
+  const ps = part ? partSources({ ...r, issue:firstPart.issue, _ch:firstPart.choice }) : null;
   const firstTime = part && missing.length && ps.level === "gap" ? `<div class="kit-tip"><b>First time doing this one?</b> iFixit usually doesn't have this ${esc(part)}, so buy the part from ${esc(ps.links[0].name)} and get the opening tools separately (links under Tools).</div>` : part && missing.length ? `<div class="kit-tip"><b>First time doing this one?</b> Buy the ${esc(part)} as a fix kit. It comes with the part plus the opening tools and drivers${kitCovers.length ? `, which covers ${kitCovers.length} of the ${missing.length} tools you're missing` : ""}.
       <span class="row" style="gap:8px;margin-top:8px"><a class="btn btn-bone btn-sm" href="https://www.ifixit.com/Search?query=${encodeURIComponent(model + " " + part + " fix kit")}" target="_blank" rel="noopener noreferrer">${esc(part[0].toUpperCase() + part.slice(1))} fix kit on iFixit ↗</a><a class="btn btn-ghost btn-sm" href="https://www.amazon.com/s?k=${encodeURIComponent(model + " " + part + " replacement kit with tools")}" target="_blank" rel="noopener noreferrer">With tools on Amazon ↗</a>${kitCovers.length ? `<button class="btn btn-ghost btn-sm" type="button" data-gotkit="${esc(kitCovers.join(","))}">I bought the kit</button>` : ""}</span></div>` : "";
   return `<div class="kit">
-    <div><p class="meta">References <span class="slash">//</span> ${esc(r.model)}, ${esc(r.issue)}</p>
+    <div><p class="meta">References <span class="slash">//</span> ${esc(r.model)}, ${esc(issuesOf(r).join(", "))}</p>
       <div class="kit-links">${refsFor(r).map(l => `<a href="${esc(l.u)}" target="_blank" rel="noopener noreferrer"><span class="meta">${esc(l.k)}</span>${esc(l.t)} ↗</a>`).join("")}</div>
       ${partsHTML(r)}</div>
     <div><p class="meta">Tools for this job ${need.length ? `<span class="slash">//</span> ${need.length - missing.length} of ${need.length} on hand` : ""}</p>
@@ -1776,7 +1861,7 @@ function renderRepairs(snap){
   $("#repairsBody").innerHTML = !view.length ? `<tr><td colspan="8" class="empty">No repairs match those filters.</td></tr>` : view.map(r => { const id = esc(r.id); return `<tr class="st-${esc(r.status)}">
     <td class="tnum">${r.placedAt?fmtDate(new Date(r.placedAt)):""}<div class="sub">${esc(r.number)}</div>${ageTag(r)}</td>
     <td>${esc(r.name)}<div class="sub">${esc(r.contact)}</div></td>
-    <td>${esc(DEVICES[r.device]?.one || "")}: ${esc(r.model)}${r.brand ? `<div class="sub">${esc(r.brand)}</div>` : ""}<div class="sub">${esc(r.issue)}${r.details ? ": " + esc(r.details) : ""}</div>${r.ours?`<div class="sub c-good">Bought from Paradosis</div>`:""}${r.promo?`<div class="sub c-good">Promo ${esc(r.promo)}</div>`:""}${partChoiceText(r)?`<div class="sub">Part: <b>${esc(partChoiceText(r))}</b></div>`:""}</td>
+    <td>${esc(DEVICES[r.device]?.one || "")}: ${esc(r.model)}${r.brand ? `<div class="sub">${esc(r.brand)}</div>` : ""}<div class="sub">${esc(issuesOf(r).join(", "))}${r.details ? ": " + esc(r.details) : ""}</div>${r.ours?`<div class="sub c-good">Bought from Paradosis</div>`:""}${r.promo?`<div class="sub c-good">Promo ${esc(r.promo)}</div>`:""}${partChoices(r).filter(p => p.words).map(p => `<div class="sub">${esc(PART_LABEL[p.slug] || p.issue)}: <b>${esc(p.words)}</b></div>`).join("")}</td>
     <td>${r.drop==="mail"?"Mailing it in":r.drop==="locker"?"Locker "+esc(r.locker):"Commons, "+esc(r.slot)}</td>
     <td>${quoteCell(r)}</td>
     <td>${r.decision==="approved"?stamp("Approved","good","sm"):r.decision==="declined"?stamp("Declined","bad","sm"):`<span class="sub">Waiting</span>`}</td>
@@ -1785,7 +1870,8 @@ function renderRepairs(snap){
   </tr><tr class="kit-row quote-row" ${openQuotes.has(r.id) ? "" : "hidden"} id="qrow-${id}"><td colspan="8"><div class="qed" id="qed-${id}"></div></td></tr><tr class="kit-row" ${openNotes.has(r.id) ? "" : "hidden"} id="notes-${id}"><td colspan="8">${notesHTML(r)}</td></tr><tr class="kit-row" ${openKits.has(r.id) ? "" : "hidden"} id="kit-${id}"><td colspan="8">${kitHTML(r)}</td></tr>`; }).join("");
   labelRows($("#repairsBody"));
   document.querySelectorAll("[data-gapmark]").forEach(b => b.onclick = async () => {
-    const r = byId[b.dataset.gapmark]; if(!r) return;
+    const r0 = byId[b.dataset.gapmark]; if(!r0) return;
+    const r = { ...r0, issue: b.dataset.gapissue || r0.issue };
     const k = gapKey(r), list = partGapList(), on = !list.includes(k);
     const partGaps = on ? [k, ...list].slice(0, 200) : list.filter(x => x !== k);
     try { await db.doc("settings").set({ ...settings, partGaps }); settings.partGaps = partGaps; toast(on ? `Noted. Next ${modelOf(r)} ${PART[r.issue]}, the other stores come first.` : "OK, iFixit is back on top for this one"); renderRepairs(lastRepairsSnap); renderGapList(); }
@@ -1819,8 +1905,8 @@ function renderRepairs(snap){
   const renderQuote = id => {
     const box = document.getElementById("qed-" + id), r = byId[id]; if(!box || !r) return;
     const sent = asLines(r.lines);
-    const pc = partChoiceText(r), pn = PART_NAME[PART[r.issue]];
-    const first = () => { const out = [{ kind:"part", name: pn && pc && r.partGrade !== "recommend" ? `${pn} (${pc.toLowerCase().replace("oled", "OLED").replace("lcd", "LCD")})` : "", amount:"" }, { kind:"fee", name:"Base fee", amount:fee("base") }]; const p = findPromo(r.promo, "repairs"); if(p) out.push({ kind:"discount", name:"Promo " + p.code, amount:0 }); return out; };
+    const pcs = partChoices(r), pc = partChoiceText(r);
+    const first = () => { const out = [...(pcs.length ? pcs.map(p => ({ kind:"part", name: p.choice ? quoteLineName(r.device, p.issue, p.choice) : PART_NAME[PART[p.issue]] || "", amount:"" })) : [{ kind:"part", name:"", amount:"" }]), { kind:"fee", name:"Base fee", amount:fee("base") }]; const p = findPromo(r.promo, "repairs"); if(p) out.push({ kind:"discount", name:"Promo " + p.code, amount:0 }); return out; };
     const ls = quoteDrafts[id] || (quoteDrafts[id] = sent.length ? sent.map(l => ({ ...l })) : first());
     // A promo line's amount follows the labor: recalculated whenever the fees change.
     const syncPromo = () => ls.forEach(l => { if(isPromoLine(l)){ const p = (settings.promos || []).find(x => x && x.code === l.name.slice(6)); if(p) l.amount = repairPromoOff(p, linesTotal(ls.filter(x => x.kind === "fee"))); } });
@@ -1830,7 +1916,7 @@ function renderRepairs(snap){
     const tot = k => k === "fee" ? netFees(ls) : k ? linesTotal(ls.filter(l => l.kind === k)) : linesTotal(ls.filter(l => l.kind === "part")) + netFees(ls);
     const labor = ls.find(isLabor), promoLine = ls.find(isPromoLine);
     const usable = (settings.promos || []).filter(p => p && promoFits(p, "repairs") && (promoLive(p) || (promoLine && promoLine.name === "Promo " + p.code)));
-    box.innerHTML = `<div class="qed-head"><div><p class="meta">Quote · ${esc(r.number)}</p><b>${esc(r.model)}, ${esc(r.issue)}</b>${pc ? `<span class="sub">They chose: <b>${esc(pc)}</b></span>` : ""}${r.promo ? `<span class="sub c-good">Asked for promo ${esc(r.promo)}${findPromo(r.promo, "repairs") ? "" : " (not valid now)"}</span>` : ""}</div>
+    box.innerHTML = `<div class="qed-head"><div><p class="meta">Quote · ${esc(r.number)}</p><b>${esc(r.model)}, ${esc(issuesOf(r).join(", "))}</b>${pc ? `<span class="sub">They chose: <b>${esc(pc)}</b></span>` : ""}${r.promo ? `<span class="sub c-good">Asked for promo ${esc(r.promo)}${findPromo(r.promo, "repairs") ? "" : " (not valid now)"}</span>` : ""}</div>
         <span class="qed-state">${!sent.length ? `<span class="sub">Not sent</span>` : dirty ? `<span class="sub c-warn">Unsent changes</span>` : r.decision === "approved" ? stamp("Approved", "good", "sm") : r.decision === "declined" ? stamp("Declined", "bad", "sm") : stamp("Sent", "info", "sm")}</span></div>
       <ol class="qlines">${ls.map((l, i) => `<li class="qline k-${l.kind}">
         <span class="qn tnum">${String(i + 1).padStart(2, "0")}</span>
