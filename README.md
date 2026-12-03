@@ -136,3 +136,23 @@ The site opens as a repair desk. The laptop shop, cart, and laptop FAQs only app
 - **Discounts** come off the labor and fees only, never the parts, and show to the student as their own green line. The payment server takes them off the down payment.
 - **Promotions** live in Settings → Promotions. Each code is a percent or dollar amount, for repairs (labor), laptops, or both, with an optional end date. Pause one any time, or **Feature** one to show it as a strip on the home page and the repair desk with its headline and code. The **Ideas** row adds ready-made ones (first repair $10 off, refer a friend, finals week, teachers and staff, back to school). Students type a repair code when they book; it's checked as they type, saved on the request, and the quote builder adds it as a discount line that follows the labor. Staff can also apply any repair code from the quote builder. Codes from before scopes existed count as laptop codes.
 - **Notes**: an intake checklist (powers on, cracked, liquid, unlock given, charger, backed up) and a dated notes log on each repair. Only staff can read or change these; the database rules block students from writing them.
+
+## Locker pickups and Today's run
+
+- **Booking:** a locker drop asks for the locker number, hallway (Settings → Hallways for locker drops gives the list), a pickup window from the next 5 school days (built from the hand-off times), how we get in (meet at the locker, left unlocked for that window, or the combo told in person or by text, never typed on the site), and where it goes back (the locker or the Commons). The ticket lists what to do, and the Track page shows the pickup, then "We have it" with the time.
+- **Today's run** (top of Repairs): every device to pick up or hand back, in walking order: day, window, hallway, then locker number. Overdue pickups show in red. **Got it** stamps the pickup time (the student sees it on Track), **Not there** logs a miss and opens a "Couldn't get it" message with the times, and **Put back** / **Handed back** marks it returned and opens the Returned message. **Copy today's list** gives a checklist to carry. Held devices (balance due) show with **Mark balance paid**.
+- **Messages:** new **Pickup reminder** and **Couldn't get it** templates; **Ready** says where it goes back; **Returned** asks for a rating with the Track link.
+
+## Final test
+
+Repairs on the bench show **Final test** on the work board instead of Mark fixed. It opens a checklist for the device (touch, display, Face ID, cameras, audio, charging, buttons, radios, screws, clean; laptops get their own list). When every box is ticked, **Mark fixed** marks it ready and opens the Ready message. **Mark fixed anyway** works too and logs how many tests were ticked.
+
+## Tools to buy
+
+The Tools tab is a bench shopping list of about 70 tools in 10 groups (heat and opening, screen and back glass, drivers, testing, soldering, cleaning, safety, organizing, laptops, locker runs and mail-in). Each tool has a tier: **Start** (buy first), **Grow** (speeds up common jobs, like a heat plate with phone molds, clamps, a back glass breaking pen), and **Pro** (screen separator, OCA laminator, back glass laser, microscope, hot air). Filter by To buy / On hand / Everything and by tier; every tool links to iFixit and Amazon searches. A repair's Fix kit now also lists **Speeds this job up** with the upgrades you don't have yet.
+
+## Ratings and feedback
+
+- After a repair is returned or an order delivered, the Track page asks for 1 to 5 stars, what went well, what could be better, and a comment. The customer can ask us to reach out, and can let us show their comment on the site with a first name. A declined repair asks why instead (too expensive, fixed elsewhere, didn't want to wait, and so on).
+- Back office → **Feedback**: average, share of 4 and 5 stars, anyone needing a reply (asked us to reach out, or 3 stars or less), and what comes up most in each list. Each entry has Message, Mark handled, and, when they said yes, **Show on site** (up to 6 show on the Repairs page under "What students say"). The KPI row shows the rating.
+- Saved under `PARADOSIS/feedback/{code}`. Publish the updated `firebase/database.rules.json`; until then ratings can't be saved, and the new pickup fields on the Track page are skipped (everything else keeps working).

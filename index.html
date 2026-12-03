@@ -9,7 +9,7 @@
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='-60 -60 120 120'%3E%3Crect x='-60' y='-60' width='120' height='120' rx='18' fill='%23152a3f'/%3E%3Cg fill='none' stroke='%23ece7db' stroke-width='6' stroke-linecap='round'%3E%3Ccircle r='46'/%3E%3Cpath d='M0.00 -12.00L45.91 2.92 M7.05 -9.71L35.43 29.34 M11.41 -3.71L11.41 44.56 M11.41 3.71L-16.96 42.76 M7.05 9.71L-38.85 24.62 M0.00 12.00L-45.91 -2.92 M-7.05 9.71L-35.43 -29.34 M-11.41 3.71L-11.41 -44.56 M-11.41 -3.71L16.96 -42.76 M-7.05 -9.71L38.85 -24.62'/%3E%3C/g%3E%3C/svg%3E">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Archivo:wdth,wght@62..125,400..900&family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:wght@400;500;600&display=swap">
-<link rel="stylesheet" href="assets/css/paradosis.css?v=20261203a">
+<link rel="stylesheet" href="assets/css/paradosis.css?v=20261203b">
 </head>
 <body>
 <svg width="0" height="0" style="position:absolute" aria-hidden="true">
@@ -194,6 +194,14 @@
               <div class="field"><label for="r-drop">How we get it</label><select id="r-drop"><option value="locker">Pick up from my locker</option><option value="commons">Meet in the Commons</option><option value="mail">I'll mail it in</option></select></div>
               <div class="field" id="r-extra-wrap"><label for="r-extra" id="r-extra-lbl">Locker number</label><input id="r-extra"></div>
             </div>
+            <div class="lockbox" id="r-lockbox">
+              <div class="row2">
+                <div class="field"><label for="r-hall">Hallway or area <span class="lbl-opt">optional</span></label><input id="r-hall" list="hallList" maxlength="40" placeholder="e.g. B hall, by the gym"><datalist id="hallList"></datalist></div>
+                <div class="field"><label for="r-pick">When can we grab it?</label><select id="r-pick"></select></div>
+              </div>
+              <div class="field"><span class="lbl" id="r-access-lbl">How do we get it?</span><div class="tagset" role="radiogroup" aria-labelledby="r-access-lbl" id="r-access"></div><p class="note" id="r-access-note"></p></div>
+              <div class="field"><span class="lbl" id="r-back-lbl">When it's fixed</span><div class="tagset" role="radiogroup" aria-labelledby="r-back-lbl" id="r-back"></div><p class="note" id="r-back-note"></p></div>
+            </div>
             <div class="row2">
               <div class="field"><label for="r-name">Full name</label><input id="r-name" autocomplete="name"></div>
               <div class="field"><label for="r-contact">Email or phone</label><input id="r-contact"></div>
@@ -219,6 +227,7 @@
           </form>
         </div>
       </div>
+      <div class="reviews" id="reviews" hidden><p class="meta">What students say</p><div class="rv-list"></div></div>
     </div>
   </section>
 
@@ -250,7 +259,7 @@
         <div class="panel">
           <h3>Hand-off, both ways</h3>
           <div class="opt-list">
-            <div class="opt"><svg aria-hidden="true"><use href="#i-locker"/></svg><b>Locker pickup</b><span class="meta">School days</span><p>Leave it in your locker and tell us the number. We pick it up and put it back there when it's fixed.</p></div>
+            <div class="opt"><svg aria-hidden="true"><use href="#i-locker"/></svg><b>Locker pickup</b><span class="meta">School days</span><p>Tell us your locker number and pick a pickup window. Meet us there, leave it unlocked for that window, or tell us your combo in person. The Track page shows the moment we have it, and it goes back in your locker, or to you in the Commons, when it's fixed.</p></div>
             <div class="opt"><svg aria-hidden="true"><use href="#i-clock"/></svg><b>The Commons</b><span class="meta">Pick a time</span><p>Hand it to us at the time you choose. We meet you there again to give it back.</p></div>
             <div class="opt"><svg aria-hidden="true"><use href="#i-mail"/></svg><b>Mail it in</b><span class="meta">Any day</span><p>Not close by? Mail it to us and we mail it back once it's fixed and paid for. Return shipping is added when you pay the balance by card, and you enter the address to send it to right there.</p></div>
           </div>
@@ -449,9 +458,10 @@
           <p class="pol-lede">Paradosis collects only what it needs to sell, deliver, and repair devices. We don't sell your information, show ads, or use tracking cookies.</p>
           <section><h4><span class="tnum">1</span>What we collect</h4>
             <p><span class="cl tnum">1.1</span><b>When you order:</b> your name, grade, email or phone, how you want it delivered (home address, locker number, or a time at the Commons), your date, and any notes.</p>
-            <p><span class="cl tnum">1.2</span><b>When you book a repair:</b> your name, email or phone, the device, what's wrong, how you'll hand it off, and the name you sign with.</p>
+            <p><span class="cl tnum">1.2</span><b>When you book a repair:</b> your name, email or phone, the device, what's wrong, how you'll hand it off (for a locker: the locker number, hallway, pickup time, and how we get in), and the name you sign with. We never save locker combinations.</p>
             <p><span class="cl tnum">1.3</span><b>Payments:</b> the amount, the method, and a confirmation number. Online payments are handled by Stripe. We never see or store your card number.</p>
-            <p><span class="cl tnum">1.4</span><b>On your device:</b> the site gives your browser a random ID so it can show your own order and repair, and saves your cart and form drafts in your browser. We don't use advertising or analytics trackers.</p></section>
+            <p><span class="cl tnum">1.4</span><b>If you rate us:</b> your stars, what you picked as going well or not, and any comment, tied to your code. We show a comment on the site only if you check the box, and then only with the first name you give.</p>
+            <p><span class="cl tnum">1.5</span><b>On your device:</b> the site gives your browser a random ID so it can show your own order and repair, and saves your cart and form drafts in your browser. We don't use advertising or analytics trackers.</p></section>
           <section><h4><span class="tnum">2</span>How we use it</h4>
             <p><span class="cl tnum">2.1</span>To deliver your order, do your repair, take payment, and send you updates about them. That's it.</p>
             <p><span class="cl tnum">2.2</span>We don't sell or rent your information. We share it only with the services that run the store (Google Firebase for storage; Stripe for payments), or when the law requires it. Stripe collects information about your device and how you use the checkout, using cookies and your IP address, to process the payment and prevent fraud. See <a href="https://stripe.com/privacy" target="_blank" rel="noopener noreferrer">Stripe's privacy policy</a>.</p></section>
@@ -502,6 +512,7 @@
         <button type="button" data-otab="orders" aria-pressed="true">Orders<span class="tcount" data-tcount="orders"></span></button>
         <button type="button" data-otab="repairs" aria-pressed="false">Repairs<span class="tcount" data-tcount="repairs"></span></button>
         <button type="button" data-otab="stock" aria-pressed="false">Stock list<span class="tcount" data-tcount="stock"></span></button>
+        <button type="button" data-otab="feedback" aria-pressed="false">Feedback<span class="tcount" data-tcount="feedback"></span></button>
         <button type="button" data-otab="tools" aria-pressed="false">Tools</button>
         <button type="button" data-otab="settings" aria-pressed="false">Settings</button>
       </div>
@@ -517,6 +528,8 @@
         <tbody id="ordersBody"><tr><td colspan="8" class="empty">No orders yet.</td></tr></tbody></table></div>
         <p class="note" style="margin-top:10px">Changing a date or time updates what the student sees under their order.</p></div>
       <div data-opanel="repairs" hidden>
+        <div class="board-head"><h3>Today's run</h3><span class="sub" id="runSum"></span></div>
+        <div class="run" id="rrun"></div>
         <div class="board-head"><h3>Work board</h3><span class="sub" id="boardSum"></span></div>
         <div class="board" id="rboard"></div>
         <div class="otools">
@@ -551,11 +564,20 @@
           <thead><tr><th>Item</th><th>Category</th><th>Fits</th><th>Qty</th><th>Low at</th><th>Cost</th><th>Value</th><th>Where</th><th>Actions</th></tr></thead>
           <tbody id="stockBody"><tr><td colspan="9" class="empty">Nothing on the list yet. Add your laptops, parts, and supplies above.</td></tr></tbody></table></div>
       </div>
+      <div data-opanel="feedback" hidden><div class="panel">
+        <div class="row" style="justify-content:space-between"><h3>What customers told us</h3></div>
+        <p class="note">After a repair is handed back or an order is delivered, the Track page asks how we did. A declined repair asks why. Anyone who wants us to reach out, or rates us 3 stars or less, shows up under <b>Need a reply</b>.</p>
+        <div class="fb-sum" id="fbSum"></div>
+        <div class="seg fb-filter" role="group" aria-label="Show"><button type="button" data-fbfilter="" aria-pressed="true">All</button><button type="button" data-fbfilter="needs" aria-pressed="false">Need a reply</button><button type="button" data-fbfilter="low" aria-pressed="false">3 stars or less</button><button type="button" data-fbfilter="declined" aria-pressed="false">Declined</button><button type="button" data-fbfilter="quote" aria-pressed="false">OK to show</button></div>
+        <div class="fb-list" id="fbList"></div>
+      </div></div>
       <div data-opanel="tools" hidden><div class="panel">
         <form id="toolsForm" novalidate>
           <div class="row" style="justify-content:space-between"><h3>Tools on hand</h3><span class="meta" id="toolCount"></span></div>
-          <p class="note">Check what you have. Each repair's Fix kit marks the tools that job needs and flags anything missing.</p>
-          <div class="tool-grid" id="toolList"></div>
+          <p class="note">Your bench shopping list. Check what you have and save. Each repair's Fix kit marks the tools that job needs, flags anything missing, and suggests upgrades that speed it up. <b>Start</b> is the first set to buy, <b>Grow</b> speeds up common jobs (like a heat plate with phone molds), and <b>Pro</b> is the big gear for refurbishing screens and board work.</p>
+          <div class="tool-filters"><div class="seg" role="group" aria-label="Show"><button type="button" data-toolview="need" aria-pressed="true">To buy</button><button type="button" data-toolview="have" aria-pressed="false">On hand</button><button type="button" data-toolview="all" aria-pressed="false">Everything</button></div>
+            <div class="seg" role="group" aria-label="Tier"><button type="button" data-tooltier="" aria-pressed="true">All tiers</button><button type="button" data-tooltier="start" aria-pressed="false">Start</button><button type="button" data-tooltier="grow" aria-pressed="false">Grow</button><button type="button" data-tooltier="pro" aria-pressed="false">Pro</button></div></div>
+          <div class="tool-cats" id="toolList"></div>
           <button class="btn btn-bone" type="submit" style="justify-self:start">Save tools</button>
         </form>
       </div></div>
@@ -591,7 +613,10 @@
             <div hidden><input id="s-cashapp"><input id="s-paypal"></div></div>
           <div class="sblock"><h4>Scheduling and contact</h4>
             <div class="row2">
-              <div class="field"><label for="s-slots">Commons times (one per line)</label><textarea id="s-slots" rows="4"></textarea></div>
+              <div class="sstack">
+                <div class="field"><label for="s-slots">Hand-off times (one per line)</label><textarea id="s-slots" rows="4"></textarea><span class="note">Used for the Commons and for locker pickup windows.</span></div>
+                <div class="field"><label for="s-halls">Hallways for locker drops (one per line)</label><textarea id="s-halls" rows="4" placeholder="A hall&#10;B hall&#10;Freshman wing"></textarea><span class="note">Students pick from these, or type their own.</span></div>
+              </div>
               <div class="sstack">
                 <div class="field"><label for="s-site">Store web address (used in messages)</label><input id="s-site" placeholder="https://paradosis.farostechnologiesinc.com/"></div>
                 <div class="field"><label for="s-contact">Store contact shown to students</label><input id="s-contact" placeholder="Email or phone"><span class="note">Shown in the footer and on orders that couldn't be sent online.</span></div>
@@ -710,6 +735,6 @@
 <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-app-compat.js"></script>
 <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-auth-compat.js"></script>
 <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-database-compat.js"></script>
-<script src="assets/js/paradosis.js?v=20261203a"></script>
+<script src="assets/js/paradosis.js?v=20261203b"></script>
 </body>
 </html>

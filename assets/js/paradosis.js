@@ -154,8 +154,12 @@ const nowIso = () => new Date().toISOString();
 function trackOf(kind, r, uid){
   return kind === "order"
     ? { kind:"order", uid, status:r.status, date:r.date || "", slot:r.slot || "", method:r.method || "", pay:r.pay || "", paid:!!r.paid, rescheduled:!!r.rescheduled, items:(r.items||[]).map(i => i.model), total:Number(r.total)||0, ...(planRows(r.plan) ? { plan:r.plan } : {}), updatedAt:nowIso() }
-    : { kind:"repair", uid, status:r.status, model:r.model || "", issue:issueLabel(issuesOf(r), 80), quote:r.quote || "", lines:asLines(r.lines), decision:r.decision || "", depositPaid:!!r.depositPaid, balancePaid:!!r.balancePaid, ...(planRows(r.plan) ? { plan:r.plan } : {}), ...(outWords(r) ? { partsOut:outWords(r) } : {}), updatedAt:nowIso() };
+    : { kind:"repair", uid, status:r.status, model:r.model || "", issue:issueLabel(issuesOf(r), 80), quote:r.quote || "", lines:asLines(r.lines), decision:r.decision || "", depositPaid:!!r.depositPaid, balancePaid:!!r.balancePaid, ...(planRows(r.plan) ? { plan:r.plan } : {}), ...(outWords(r) ? { partsOut:outWords(r) } : {}), ...(r.drop ? { handoff:handoffText(r, true).slice(0, 80), backTo: r.drop === "locker" ? (r.returnTo === "commons" ? "commons" : "locker") : r.drop === "mail" ? "mail" : "commons" } : {}), ...(r.gotAt ? { gotAt:r.gotAt } : {}), ...(r.backAt ? { backAt:r.backAt } : {}), updatedAt:nowIso() };
 }
+/* Fields added after the first tracking rules. If the published rules don't know them yet, a write retries without them. */
+const TRACK_NEW = ["partsOut", "handoff", "backTo", "gotAt", "backAt"];
+const trackLite = t => { const o = { ...t }; TRACK_NEW.forEach(k => delete o[k]); return o; };
+const setTrack = (code, t) => db.doc("track/" + code).set(t).catch(() => db.doc("track/" + code).set(trackLite(t)));
 /* Parts out of stock on a repair, in words for the Track page: { screen: "Screen: soft OLED, aftermarket" } */
 function outWords(r){
   if(!r.partsOut || typeof r.partsOut !== "object" || typeof partChoices !== "function") return null;
@@ -341,15 +345,15 @@ function adoptDecision(r, t, write){
   write({ status:t.status, decision:t.decision });
 }
 /* The public tracking record only ever gets these fields. Staff notes, intake, logs, and contact info stay private. */
-const TRACK_FIELDS = { repair:["status","model","issue","quote","lines","decision","depositPaid","balancePaid","plan"], order:["status","date","slot","method","pay","paid","rescheduled","items","total","plan"] };
+const TRACK_FIELDS = { repair:["status","model","issue","quote","lines","decision","depositPaid","balancePaid","plan","gotAt","backAt"], order:["status","date","slot","method","pay","paid","rescheduled","items","total","plan"] };
 function syncTrack(code, patch, full){
   if(!db || !code) return Promise.resolve();
   const ref = db.doc("track/" + code);
   // Staff rewrite the whole record from the source of truth, which also repairs a record that went missing.
-  if(full){ const t = trackOf(full.kind, full.data, full.uid); return ref.set(t).catch(() => { if(!t.partsOut) return; const { partsOut, ...rest } = t; return ref.set(rest).catch(() => {}); }); }
+  if(full){ const t = trackOf(full.kind, full.data, full.uid); return ref.set(t).catch(() => ref.set(trackLite(t)).catch(() => {})); }
   const kind = code.startsWith("RX") ? "repair" : "order", p = {};
   TRACK_FIELDS[kind].forEach(k => { if(k in patch) p[k] = kind === "repair" && k === "lines" ? asLines(patch[k]) : patch[k]; });
-  return ref.update({ ...p, updatedAt:nowIso() }).catch(() => {});
+  return ref.update({ ...p, updatedAt:nowIso() }).catch(() => ref.update({ ...trackLite(p), updatedAt:nowIso() }).catch(() => {}));
 }
 /* A student's device recreates its own tracking record if it's missing (the rules allow creating it, not changing someone else's). */
 const healed = {};
@@ -357,7 +361,7 @@ function healTrack(kind, r){
   if(!db || !myId || !r || !r.tracked || !r.number || healed[r.number]) return;
   healed[r.number] = true;
   db.doc("track/" + r.number).get().then(s => {
-    if(!s.exists){ const t = trackOf(kind, r, myId); delete t.plan; return db.doc("track/" + r.number).set(t); }
+    if(!s.exists){ const t = trackOf(kind, r, myId); delete t.plan; return setTrack(r.number, t); }
     if(kind === "repair") adoptDecision(r, s.data(), p => db.doc("repairs/" + myId).update(p));
   }).catch(() => {});
 }
@@ -1302,12 +1306,58 @@ function setDevice(k){ currentDevice = k; renderDeviceTabs(); renderMenu(); $("#
 $("#r-device").innerHTML = Object.entries(DEVICES).map(([k,d]) => `<option value="${k}">${esc(d.one)}</option>`).join("");
 $("#r-device").addEventListener("change", () => { currentDevice = $("#r-device").value; renderDeviceTabs(); renderMenu(); renderIssueTags(); });
 document.querySelectorAll("[data-foot-device]").forEach(a => a.addEventListener("click", () => setDevice(a.dataset.footDevice)));
+/* ---- Locker hand-off: which locker, when we grab it, how we get in, and where it goes back ---- */
+const ACCESS = {
+  meet:["Meet me at my locker", "Be at your locker at that time and hand it to us. The safest way."],
+  open:["I'll leave it unlocked", "Leave your locker unlocked for that window, with the device in a bag that has your name and repair code on it."],
+  combo:["I'll tell you my combo", "Tell us in person or text it to us. Don't type it here: we never save combos, and we forget them once it's back."] };
+const RETURN_TO = { locker:["Back in my locker", "We put it back the same way."], commons:["Meet me in the Commons", "We hand it to you in person at a time you pick."] };
+const slotMins = sl => { const m = /(\d{1,2}):(\d{2})\s*(AM|PM)/i.exec(sl || ""); return m ? (+m[1] % 12 + (/pm/i.test(m[3]) ? 12 : 0)) * 60 + +m[2] : null; };
+const dayWord = ds => { const d = parseYmd(ds), t = new Date(); t.setHours(0, 0, 0, 0); const n = Math.round((d - t) / 864e5); return n === 0 ? "Today" : n === 1 ? "Tomorrow" : n === -1 ? "Yesterday" : d.toLocaleDateString("en-US", { weekday:"short", month:"short", day:"numeric" }); };
+/* The next 5 school days' pickup windows, skipping any today that start in under 30 minutes */
+function pickChoices(){
+  const out = [], d = new Date(), now = d.getHours() * 60 + d.getMinutes();
+  for(let i = 0, days = 0; i < 14 && days < 5; i++, d.setDate(d.getDate() + 1)){
+    if(d.getDay() === 0 || d.getDay() === 6) continue;
+    const opts = settings.slots.filter(sl => i > 0 || slotMins(sl) === null || slotMins(sl) > now + 30);
+    if(opts.length) days++;
+    opts.forEach(sl => out.push([ymd(d), sl]));
+  }
+  return out;
+}
+const hallList = () => (Array.isArray(settings.halls) ? settings.halls : Object.values(settings.halls || {})).filter(x => typeof x === "string" && x.trim()).slice(0, 30);
+/* What the student and staff read for the hand-off. Public copies leave the locker number out. */
+const dayAbs = ds => parseYmd(ds).toLocaleDateString("en-US", { weekday:"short", month:"short", day:"numeric" });
+function handoffText(r, pub, abs){
+  if(r.drop === "mail") return "Mail-in";
+  if(r.drop === "locker") return [pub ? "Your locker" : `Locker ${r.locker || "?"}${r.hall ? ", " + r.hall : ""}`, r.pickDay ? `${pub || abs ? dayAbs(r.pickDay) : dayWord(r.pickDay)}, ${r.pickSlot || ""}` : ""].filter(Boolean).join(" · ");
+  return `The Commons${r.slot ? " · " + r.slot : ""}`;
+}
+const backText = r => r.drop === "mail" ? "Mailed back" : r.drop === "locker" && r.returnTo !== "commons" ? "Back in your locker" : "Handed back in the Commons";
 function syncRepairDrop(){
-  const d = $("#r-drop").value, wrap = $("#r-extra-wrap"), lbl = $("#r-extra-lbl");
+  const d = $("#r-drop").value, wrap = $("#r-extra-wrap"), lbl = $("#r-extra-lbl"), box = $("#r-lockbox");
+  if(box) box.hidden = d !== "locker";
   if(d === "mail"){ wrap.hidden = true; return; }
   wrap.hidden = false;
-  if(d === "locker"){ lbl.textContent = "Locker number"; $("#r-extra").outerHTML = `<input id="r-extra" placeholder="e.g. 1142, B hall">`; }
+  if(d === "locker"){
+    if($("#r-extra").tagName !== "INPUT"){ lbl.textContent = "Locker number"; $("#r-extra").outerHTML = `<input id="r-extra" inputmode="numeric" maxlength="20" placeholder="e.g. 1142">`; }
+    const pk = $("#r-pick"), cur = pk.value;
+    pk.innerHTML = pickChoices().map(([dd, sl]) => `<option value="${dd}|${esc(sl)}">${esc(dayWord(dd))} · ${esc(sl)}</option>`).join("") || `<option value="">No school days set up yet</option>`;
+    if([...pk.options].some(o => o.value === cur)) pk.value = cur;
+    $("#hallList").innerHTML = hallList().map(h => `<option value="${esc(h)}">`).join("");
+    if(!$("#r-access").childElementCount){
+      $("#r-access").innerHTML = Object.entries(ACCESS).map(([k, [t]], i) => `<label class="tg"><input type="radio" name="r-access" value="${k}" ${i === 0 ? "checked" : ""}><span>${esc(t)}</span></label>`).join("");
+      $("#r-back").innerHTML = Object.entries(RETURN_TO).map(([k, [t]], i) => `<label class="tg"><input type="radio" name="r-back" value="${k}" ${i === 0 ? "checked" : ""}><span>${esc(t)}</span></label>`).join("");
+      $("#r-access").addEventListener("change", syncLockNotes); $("#r-back").addEventListener("change", syncLockNotes);
+    }
+    syncLockNotes();
+  }
   else { lbl.textContent = "Time"; $("#r-extra").outerHTML = `<select id="r-extra">${slotOptions()}</select>`; }
+}
+function syncLockNotes(){
+  const a = document.querySelector('input[name="r-access"]:checked')?.value || "meet", b = document.querySelector('input[name="r-back"]:checked')?.value || "locker";
+  $("#r-access-note").innerHTML = esc(ACCESS[a][1]) + (a === "combo" ? ` Text: <span class="contact-line">${esc(contactLine())}</span>` : "");
+  $("#r-back-note").textContent = RETURN_TO[b][1];
 }
 $("#r-drop").addEventListener("change", syncRepairDrop);
 $("#repairForm").addEventListener("submit", async e => {
@@ -1316,6 +1366,7 @@ $("#repairForm").addEventListener("submit", async e => {
   if(!val("#r-model")) miss.push("the model");
   if(!val("#r-details")) miss.push("a short description");
   if(val("#r-drop")==="locker" && !val("#r-extra")) miss.push("your locker number");
+  if(val("#r-drop")==="locker" && !val("#r-pick")) miss.push("when we can grab it");
   if(!val("#r-name")) miss.push("your name");
   if(!val("#r-contact")) miss.push("an email or phone number");
   if(!pickedIssues().length) miss.push("what needs fixing");
@@ -1328,23 +1379,26 @@ $("#repairForm").addEventListener("submit", async e => {
   const brand = document.querySelector('#brandTags input:checked')?.value || "";
   const rep = { number: genCode("RX"), tracked:true, device:dev, brand, model:(brand && brand !== "Other" && !val("#r-model").toLowerCase().includes(brand.toLowerCase().split(" ")[0]) ? brand + " " : "") + val("#r-model"),
     issues: pickedIssues().length ? pickedIssues() : ["Other"], issue: issueLabel(pickedIssues().length ? pickedIssues() : ["Other"], 40), details:val("#r-details"), drop,
-    locker: drop==="locker" ? val("#r-extra") : "", slot: drop==="commons" ? val("#r-extra") : "",
+    locker: drop==="locker" ? val("#r-extra").slice(0, 20) : "", slot: drop==="commons" ? val("#r-extra") : "",
+    ...(drop === "locker" ? (() => { const [pickDay, ...sl] = val("#r-pick").split("|"); return { hall: val("#r-hall").slice(0, 40), pickDay, pickSlot: sl.join("|").slice(0, 60),
+      access: document.querySelector('input[name="r-access"]:checked')?.value || "meet", returnTo: document.querySelector('input[name="r-back"]:checked')?.value || "locker" }; })() : {}),
     name:val("#r-name"), contact:val("#r-contact"), ours: dev==="laptop" && $("#r-ours").checked,
     status:"received", quote:"", decision:"", placedAt:new Date().toISOString(), ...(findPromo(val("#r-promo"), "repairs") ? { promo: findPromo(val("#r-promo"), "repairs").code } : {}),
     ...(pickedIssues().some(i => PART[i]) ? { parts: Object.fromEntries(pickedIssues().filter(i => PART[i]).map(i => [partSlug(i), cleanChoice(dev, i, stateFor(partSlug(i)))])) } : {}),
     agreed:{ doc:"repair", version:POLICY_VERSION, sign:val("#r-sign").slice(0, 80), guardian:true, at:new Date().toISOString() } };
   $("#repairBtn").disabled = true;
   const saved = await writeMine("repairs", rep);
-  if(saved){ try { await db.doc("track/" + rep.number).set(trackOf("repair", rep, myId)); } catch(e){} rememberCode(rep); }
+  if(saved){ try { await setTrack(rep.number, trackOf("repair", rep, myId)); } catch(e){} rememberCode(rep); }
   $("#repairBtn").disabled = false;
   const note = $("#repairNote"); note.hidden = false;
   if(saved){ note.innerHTML = `<div class="ticket print"><div class="tk-head"><b>Repair ticket</b><span class="tnum">${esc(rep.number)}</span></div>
-      <div class="rc-foot"><dl class="rc-meta"><dt>Device</dt><dd>${esc(rep.model)}</dd><dt>${rep.issues.length > 1 ? "Fixing" : "Issue"}</dt><dd>${esc(rep.issues.join(", "))}${partChoiceText(rep) ? `<br><small>${esc(partChoiceText(rep))}</small>` : ""}</dd><dt>Hand-off</dt><dd>${esc(rep.drop === "mail" ? "Mailing it in" : rep.drop === "locker" ? "Locker " + rep.locker : "The Commons, " + rep.slot)}</dd></dl>
+      <div class="rc-foot"><dl class="rc-meta"><dt>Device</dt><dd>${esc(rep.model)}</dd><dt>${rep.issues.length > 1 ? "Fixing" : "Issue"}</dt><dd>${esc(rep.issues.join(", "))}${partChoiceText(rep) ? `<br><small>${esc(partChoiceText(rep))}</small>` : ""}</dd><dt>Hand-off</dt><dd>${esc(rep.drop === "mail" ? "Mailing it in" : handoffText(rep, false, true))}${rep.drop === "locker" ? `<br><small>${esc(ACCESS[rep.access][0])} · ${esc(RETURN_TO[rep.returnTo][0])}</small>` : ""}</dd></dl>
       ${slot(`<span class="stamp t-warn lg press late">Price pending</span>`, "Price", "paper")}</div></div>
+      ${rep.drop === "locker" ? `<ul class="lock-tips"><li>Put it in a bag or case with <b>${esc(rep.number)}</b> and your name on it.</li><li>Leave the charger only if it won't charge.</li><li>${rep.access === "meet" ? `Be at locker ${esc(rep.locker)} on ${esc(dayAbs(rep.pickDay))} at ${esc(rep.pickSlot)}.` : rep.access === "open" ? `Leave locker ${esc(rep.locker)} unlocked on ${esc(dayAbs(rep.pickDay))} at ${esc(rep.pickSlot)}, then lock it after we text you.` : `Tell us your combo in person or by text before ${esc(dayAbs(rep.pickDay))} at ${esc(rep.pickSlot)}.`}</li><li>The Track page says the moment we have it.</li></ul>` : ""}
       <p class="note" style="margin-top:10px">We'll message you at ${esc(rep.contact)} with a price before doing any work. Check it any time on the <a href="#track">Track page</a> with code ${esc(rep.number)}.</p>`;
     setTimeout(() => note.scrollIntoView({ behavior: reduceMotion ? "auto" : "smooth", block:"center" }), 60); e.target.reset(); partState = {}; setDevice(currentDevice); syncRepairDrop(); syncRepairPromo(); toast("Repair request sent"); }
   else {
-    const txt = `Paradosis repair ${rep.number}\n${rep.name} · ${rep.contact}\n${DEVICES[dev].one}: ${rep.model}\nFixing: ${rep.issues.join(", ")}${partChoiceText(rep) ? "\nParts: " + partChoiceText(rep) : ""}\n${rep.details}\nPickup: ${drop==="mail"?"Mailing it in":drop==="locker"?"Locker "+rep.locker:"Commons at "+rep.slot}`;
+    const txt = `Paradosis repair ${rep.number}\n${rep.name} · ${rep.contact}\n${DEVICES[dev].one}: ${rep.model}\nFixing: ${rep.issues.join(", ")}${partChoiceText(rep) ? "\nParts: " + partChoiceText(rep) : ""}\n${rep.details}\nPickup: ${drop==="mail"?"Mailing it in":handoffText(rep)}${drop==="locker" ? " (" + ACCESS[rep.access][0] + "; " + RETURN_TO[rep.returnTo][0] + ")" : ""}`;
     note.innerHTML = `This request couldn't be sent from here. Copy it and send it to Paradosis${contactLine() ? ` at <span class="contact-line">${esc(contactLine())}</span>` : ""}:<span class="summary-box" style="display:block;margin-top:8px">${esc(txt)}</span>`;
   }
 });
@@ -1417,7 +1471,9 @@ function applySettings(s){
   $("#factDays").textContent = "~" + (Number(settings.leadMax)||7) + " days";
   $("#payAheadCopy").textContent = "Card, Apple Pay, Google Pay, and more, through Stripe. Your card number never touches this site.";
   syncFeeCopy(); renderPromoStrips(); syncRepairPromo();
-  if(isOwner){ fillSettingsForm(); renderToolsPanel(); if(lastRepairsSnap) renderRepairs(lastRepairsSnap); }
+  if($("#r-drop") && $("#r-drop").value === "locker") syncRepairDrop();
+  renderReviews();
+  if(isOwner){ fillSettingsForm(); renderToolsPanel(true); if(lastRepairsSnap) renderRepairs(lastRepairsSnap); }
 }
 
 /* Prices written on the page follow the labor set in Settings. */
@@ -1477,7 +1533,7 @@ function fillSettingsForm(){
   const ep = STRIPE_CFG().endpoint || "";
   $("#payStat").innerHTML = `<div class="ps-row"><span class="ps-dot ${stripeReady() ? "on" : ""}" aria-hidden="true"></span><div><b>Stripe checkout ${stripeReady() ? "is on" : "isn't connected"}</b><span class="note">${stripeReady() ? "Students pay by card, Apple Pay, Google Pay, and the other methods turned on in your Stripe Dashboard. Payments mark orders and repairs paid on their own." : "Fill in the Stripe endpoint and publishable key at the top of assets/js/paradosis.js."}</span></div></div>
     ${ep ? `<div class="ps-links"><a class="btn btn-ghost btn-sm" href="${esc(ep.replace(/\/$/, ""))}/health" target="_blank" rel="noopener">Check payments server ↗</a><a class="btn btn-ghost btn-sm" href="https://dashboard.stripe.com/payments" target="_blank" rel="noopener">Stripe payments ↗</a><a class="btn btn-ghost btn-sm" href="https://dashboard.stripe.com/settings/payment_methods" target="_blank" rel="noopener">Payment methods ↗</a></div>` : ""}`;
-  $("#s-slots").value = settings.slots.join("\n"); $("#s-contact").value = settings.contact || ""; $("#s-site").value = settings.siteUrl || "";
+  $("#s-slots").value = settings.slots.join("\n"); $("#s-halls").value = hallList().join("\n"); $("#s-contact").value = settings.contact || ""; $("#s-site").value = settings.siteUrl || "";
   $("#s-min").value = settings.leadMin; $("#s-max").value = settings.leadMax;
 }
 $("#settingsForm").addEventListener("submit", async e => {
@@ -1491,7 +1547,7 @@ $("#settingsForm").addEventListener("submit", async e => {
   document.querySelectorAll("[data-rp]").forEach(i => { if(i.value.trim()) repairPrices[i.dataset.rp] = i.value.trim(); });
   const lo = Math.max(0, parseInt($("#s-min").value) || 0), hi = Math.max(lo+1, parseInt($("#s-max").value) || 7);
   const next = { amazon, addonPrices, stock, promos, fees, discount: Math.max(0, parseFloat($("#s-discount").value) || 0), kitSave: Math.max(0, parseFloat($("#s-kit").value) || 0), repairPrices, pay:{ cashapp:$("#s-cashapp").value.trim(), paypal:$("#s-paypal").value.trim() },
-    slots: $("#s-slots").value.split("\n").map(s=>s.trim()).filter(Boolean), contact: $("#s-contact").value.trim(), siteUrl: $("#s-site").value.trim() || DEFAULTS.siteUrl, tools: settings.tools || {}, partGaps: partGapList(), storeOut: storeOutList(), outOfStock: (settings.outOfStock || []).slice(0, 300), leadMin:lo, leadMax:hi };
+    slots: $("#s-slots").value.split("\n").map(s=>s.trim()).filter(Boolean), halls: $("#s-halls").value.split("\n").map(s=>s.trim().slice(0, 40)).filter(Boolean).slice(0, 30), contact: $("#s-contact").value.trim(), siteUrl: $("#s-site").value.trim() || DEFAULTS.siteUrl, tools: settings.tools || {}, partGaps: partGapList(), storeOut: storeOutList(), reviews: reviewList(), outOfStock: (settings.outOfStock || []).slice(0, 300), leadMin:lo, leadMax:hi };
   try { await db.doc("settings").set(next); toast("Settings saved"); } catch(err){ toast("Couldn't save settings"); }
 });
 /* Settings: part options that are out of stock. Tap one to mark it out (saved right away); students see it greyed out. */
@@ -1594,7 +1650,8 @@ function renderKpis(){
     + cell("Need a price", needPrice, needPrice === 1 ? "repair request" : "repair requests", needPrice ? "warn" : "", "repairs:received")
     + cell("On the bench", repairs.filter(r => r.status === "repairing").length, (n => `${n} at 5+ days`)(repairs.filter(r => !["returned","declined"].includes(r.status) && daysIn(r) >= 5).length), "", "repairs:repairing")
     + cell("Ready to return", ready, (n => `${n} held for payment`)(repairs.filter(r => isHeld(r)).length), ready ? "good" : "", "repairs:ready")
-    + cell("Low stock", low, low === 1 ? "item" : "items", low ? "warn" : "", "stock:low");
+    + cell("Low stock", low, low === 1 ? "item" : "items", low ? "warn" : "", "stock:low")
+    + (() => { const fs = Object.values(fbAll), rt = fs.filter(f => f.rating), n = fs.filter(fbNeeds).length; return cell("Rating", rt.length ? (rt.reduce((s, f) => s + f.rating, 0) / rt.length).toFixed(1) + "★" : "—", n ? `${n} need a reply` : `${rt.length} rating${rt.length === 1 ? "" : "s"}`, n ? "warn" : rt.length ? "good" : "", "feedback"); })();
   el.querySelectorAll("[data-kgo]").forEach(b => b.onclick = () => {
     const [tab, f] = b.dataset.kgo.split(":");
     if(tab === "orders"){ $("#of-unpaid").checked = f === "unpaid"; $("#of-status").value = ""; if(lastOrdersSnap) renderOrders(lastOrdersSnap); }
@@ -1645,25 +1702,112 @@ function renderOrders(snap){
   armDelete("[data-odel]", async b => { const o = byId[b.dataset.odel]; await db.doc("orders/" + b.dataset.odel).delete(); if(o && o.tracked) db.doc("track/" + o.number).delete().catch(() => {}); }, "Order deleted");
 }
 /* ---------- Fix kit: references and tools for whoever does the repair ---------- */
-const TOOLS = [
-  { id:"phillips", name:"Phillips #000 / #00 drivers" },
-  { id:"pentalobe", name:"Pentalobe P2 (iPhone)" },
-  { id:"triwing", name:"Tri-point Y000 (iPhone)" },
-  { id:"torx", name:"Torx T3 to T5" },
-  { id:"spudger", name:"Spudger and plastic picks" },
-  { id:"suction", name:"Suction cup or screen lifter" },
-  { id:"heat", name:"Heat gun or iOpener" },
-  { id:"tweezers", name:"ESD-safe tweezers" },
-  { id:"esd", name:"Anti-static mat and wrist strap" },
-  { id:"magmat", name:"Magnetic screw mat" },
-  { id:"ipa", name:"99% isopropyl alcohol and brush" },
-  { id:"adhesive", name:"Replacement adhesive strips" },
-  { id:"usbmeter", name:"USB-C power meter" },
-  { id:"multimeter", name:"Multimeter" },
-  { id:"solder", name:"Soldering iron and flux" },
-  { id:"ultrasonic", name:"Ultrasonic cleaner" },
-  { id:"usbdrive", name:"USB recovery drive" }
+/* The bench shopping list. tier: start (get these first), grow (speeds up common jobs), pro (big buys for screen
+   refurbishing and board work). q is what the store searches for. The ids used by TOOL_NEEDS never change. */
+const TOOL_CATS = [
+  ["heat", "Heat and opening", "Soften adhesive and get in without cracking anything."],
+  ["glass", "Screen and back glass", "Separating, gluing, and pressing glass and displays."],
+  ["drive", "Drivers and hand tools", "Every screw and clip on phones, tablets, and Chromebooks."],
+  ["test", "Testing and diagnosis", "Find the fault before you buy a part, and prove the fix after."],
+  ["board", "Soldering and board work", "Ports, connectors, and board-level repairs."],
+  ["clean", "Cleaning and liquid damage", "Corrosion, dust, lint, and old adhesive."],
+  ["safe", "Bench safety", "Batteries, heat, static, and fumes."],
+  ["org", "Bench and organizing", "Keep screws, parts, and devices straight."],
+  ["laptop", "Laptops and Chromebooks", "Bigger cases, software, and data."],
+  ["ship", "Locker runs and mail-in", "Labeling, carrying, and shipping devices safely."]
 ];
+const TOOLS = [
+  // heat and opening
+  { id:"heat", cat:"heat", tier:"start", name:"Heat gun or iOpener", why:"Softens screen and battery adhesive. An iOpener is gentler; a heat gun is faster.", q:"iOpener heat pack phone repair" },
+  { id:"heatplate", cat:"heat", tier:"grow", name:"Heat plate with phone molds", why:"Heats the whole front or back evenly in a mold, so screens and back glass lift in a few minutes instead of 20. Get one that takes swappable molds.", q:"phone repair heating plate with molds screen back glass" },
+  { id:"separator", cat:"heat", tier:"pro", name:"Screen separator with vacuum (7 to 12 inch)", why:"Heated vacuum plate that holds a phone or tablet screen flat while you cut the glass off. Needed to refurbish screens.", q:"LCD OLED screen separator machine vacuum" },
+  { id:"preheater", cat:"heat", tier:"pro", name:"Board preheater platform", why:"Warms a logic board from below so ports and chips come off with less hot air.", q:"phone motherboard preheating platform" },
+  { id:"suction", cat:"heat", tier:"start", name:"Suction cup or screen lifter", why:"Lifts the screen enough to get a pick under it.", q:"suction cup screen opening tool phone" },
+  { id:"plierlift", cat:"heat", tier:"grow", name:"Anti-clamp screen opener", why:"Pliers with two suction cups that pull a screen up slowly and evenly. Much safer on iPads.", q:"iFixit Anti-Clamp" },
+  { id:"spudger", cat:"heat", tier:"start", name:"Spudgers, picks, and opening cards", why:"Pry clips and slice adhesive without scratching.", q:"opening picks spudger set phone repair" },
+  { id:"jimmy", cat:"heat", tier:"start", name:"Thin metal pry tool (Jimmy)", why:"Gets into tight seams where plastic picks bend.", q:"iFixit Jimmy" },
+  { id:"adhesive", cat:"heat", tier:"start", name:"Pre-cut adhesive and Tesa tape", why:"Re-seals screens, back glass, and batteries after the repair.", q:"pre-cut adhesive phone screen tesa tape" },
+  { id:"adhesiveremover", cat:"heat", tier:"start", name:"Adhesive remover", why:"Dissolves old adhesive left on the frame.", q:"adhesive remover phone repair" },
+  // screen and back glass
+  { id:"clamps", cat:"glass", tier:"start", name:"Screen and back glass clamps", why:"Hold glass tight while new adhesive sets.", q:"phone screen clamp fixture back glass" },
+  { id:"b7000", cat:"glass", tier:"start", name:"B-7000 or E8000 glue", why:"Flexible glue for frames, back glass, and tablet bezels.", q:"B-7000 glue phone repair" },
+  { id:"glassbreaker", cat:"glass", tier:"grow", name:"Back glass breaking pen", why:"Shatters the old back glass in a controlled way so it scrapes off clean.", q:"back glass breaker pen iPhone" },
+  { id:"glassblades", cat:"glass", tier:"grow", name:"Back glass scraper and blades", why:"Scrapes glass and adhesive off the frame after heating.", q:"back glass removal scraper blades" },
+  { id:"glassmold", cat:"glass", tier:"grow", name:"Back glass alignment molds", why:"Lines up new back glass and camera ring by model.", q:"back glass alignment mold iPhone" },
+  { id:"laser", cat:"glass", tier:"pro", name:"Back glass laser machine", why:"Burns the back glass adhesive off in about a minute. The fastest way, and the biggest buy.", q:"back glass laser removal machine phone" },
+  { id:"cutwire", cat:"glass", tier:"pro", name:"Molybdenum cutting wire and handle", why:"Slices cracked glass off a working display on the separator.", q:"molybdenum cutting wire screen separator" },
+  { id:"oca", cat:"glass", tier:"pro", name:"OCA laminator and bubble remover", why:"Bonds new glass to a display and pressure-cooks out the bubbles.", q:"OCA laminating machine bubble remover phone screen" },
+  { id:"ocafilm", cat:"glass", tier:"pro", name:"OCA film and polarizers", why:"The clear film between glass and display, by model.", q:"OCA film phone screen refurbish" },
+  { id:"uvlamp", cat:"glass", tier:"grow", name:"UV curing lamp and LOCA glue", why:"Sets UV glue for camera lenses and small glass.", q:"UV curing lamp LOCA glue phone" },
+  { id:"lenskit", cat:"glass", tier:"grow", name:"Camera lens replacement kit", why:"Swaps a cracked camera lens cover in minutes.", q:"camera lens glass replacement kit phone" },
+  // drivers and hand tools
+  { id:"driverset", cat:"drive", tier:"start", name:"Precision driver set (64 bits)", why:"Covers almost every screw on phones, tablets, and laptops.", q:"iFixit Mako driver kit" },
+  { id:"phillips", cat:"drive", tier:"start", name:"Phillips #000 and #00 drivers", why:"The most common screws inside phones and laptops.", q:"phillips 000 screwdriver precision" },
+  { id:"pentalobe", cat:"drive", tier:"start", name:"Pentalobe P2 (iPhone)", why:"The two screws at the bottom of every iPhone.", q:"pentalobe P2 screwdriver iPhone" },
+  { id:"triwing", cat:"drive", tier:"start", name:"Tri-point Y000 (iPhone)", why:"Inside iPhones, on brackets over connectors.", q:"tri-point Y000 screwdriver" },
+  { id:"torx", cat:"drive", tier:"start", name:"Torx T3 to T5", why:"Samsung, Motorola, and some Chromebooks.", q:"torx T3 T4 T5 precision screwdriver" },
+  { id:"tweezers", cat:"drive", tier:"start", name:"ESD-safe tweezers", why:"Flex cables, tiny screws, and adhesive tabs.", q:"ESD safe tweezers set" },
+  { id:"flexpry", cat:"drive", tier:"grow", name:"Flex cable and connector pry tool", why:"Pops board connectors straight up so they don't bend.", q:"flex cable connector pry tool" },
+  { id:"magmat", cat:"drive", tier:"start", name:"Magnetic screw mat", why:"Write on it, drop screws where they came from.", q:"magnetic project mat repair" },
+  { id:"screwgauge", cat:"drive", tier:"grow", name:"Screw length gauge", why:"iPhone screws look alike; a long one in the wrong hole can kill a board.", q:"screw length gauge iPhone repair" },
+  // testing and diagnosis
+  { id:"usbmeter", cat:"test", tier:"start", name:"USB-C power meter", why:"Shows if a phone is pulling charge, and how much.", q:"USB-C power meter tester" },
+  { id:"multimeter", cat:"test", tier:"start", name:"Multimeter", why:"Checks batteries, fuses, and shorts.", q:"digital multimeter electronics" },
+  { id:"battester", cat:"test", tier:"grow", name:"Battery health tester", why:"Reads cycle count and health before and after a swap.", q:"phone battery health tester" },
+  { id:"testcables", cat:"test", tier:"grow", name:"Known-good cables and chargers", why:"Rule out the charger before blaming the port.", q:"USB-C Lightning cable charger set" },
+  { id:"screentester", cat:"test", tier:"pro", name:"Screen and part tester", why:"Tests a new screen, battery, or camera before you close the phone.", q:"phone LCD screen tester box" },
+  { id:"dcpsu", cat:"test", tier:"pro", name:"Bench DC power supply", why:"Powers a board with no battery and shows boot current, to find shorts.", q:"bench DC power supply 30V 5A" },
+  { id:"thermal", cat:"test", tier:"pro", name:"Thermal camera", why:"Spots the part that heats up on a shorted board.", q:"thermal camera phone repair short" },
+  { id:"programmer", cat:"test", tier:"pro", name:"iPhone part programmer", why:"Moves True Tone and battery health data to new parts (like a JC V1SE or i2C).", q:"JC V1SE programmer iPhone True Tone" },
+  // soldering and board work
+  { id:"solder", cat:"board", tier:"grow", name:"Soldering iron and flux", why:"Small fixes: battery tabs, ports on older tablets.", q:"soldering iron temperature control flux" },
+  { id:"station", cat:"board", tier:"pro", name:"Soldering station with fine tips", why:"Fast heat and fine tips for board work.", q:"soldering station T245 T12 micro tips" },
+  { id:"hotair", cat:"board", tier:"pro", name:"Hot air rework station", why:"Removes and resolders charging ports and chips.", q:"hot air rework station SMD" },
+  { id:"microscope", cat:"board", tier:"pro", name:"Stereo microscope (7 to 45x)", why:"See solder joints, corrosion, and torn pads.", q:"stereo microscope 7-45x electronics repair" },
+  { id:"wick", cat:"board", tier:"grow", name:"Solder wick, solder, and low-temp paste", why:"Clean pads and set new parts.", q:"solder wick low temperature solder paste" },
+  { id:"pcbholder", cat:"board", tier:"grow", name:"Board holder", why:"Keeps a logic board still and flat while you work.", q:"phone motherboard holder fixture" },
+  { id:"kapton", cat:"board", tier:"grow", name:"Kapton tape", why:"Shields nearby parts from heat.", q:"kapton tape electronics" },
+  { id:"stencil", cat:"board", tier:"pro", name:"Reballing stencils", why:"For chip-level work later on.", q:"BGA reballing stencil iPhone" },
+  // cleaning and liquid damage
+  { id:"ipa", cat:"clean", tier:"start", name:"99% isopropyl alcohol and brush", why:"Cleans contacts, flux, and light corrosion.", q:"99% isopropyl alcohol electronics" },
+  { id:"brushes", cat:"clean", tier:"start", name:"ESD brushes and lint-free wipes", why:"Gets lint out of ports and dust off boards.", q:"ESD brush lint free wipes" },
+  { id:"contact", cat:"clean", tier:"start", name:"Contact cleaner and air blower", why:"Clears dust from ports and connectors.", q:"electronic contact cleaner air blower" },
+  { id:"ultrasonic", cat:"clean", tier:"grow", name:"Ultrasonic cleaner", why:"Lifts corrosion off a liquid-damaged board.", q:"ultrasonic cleaner electronics" },
+  { id:"drybox", cat:"clean", tier:"grow", name:"Drying box with desiccant", why:"Dries a wet device before you power it on.", q:"electronics drying box desiccant" },
+  // bench safety
+  { id:"esd", cat:"safe", tier:"start", name:"Anti-static mat and wrist strap", why:"Static can kill a board you can't see damage on.", q:"anti static mat wrist strap" },
+  { id:"batbag", cat:"safe", tier:"start", name:"Fireproof battery bag or box", why:"Swollen or punctured batteries go straight in.", q:"lipo fireproof battery bag" },
+  { id:"sandbin", cat:"safe", tier:"start", name:"Metal bin of sand", why:"Smothers a battery fire. Water and most extinguishers don't.", q:"metal bucket with lid" },
+  { id:"extinguisher", cat:"safe", tier:"start", name:"Fire extinguisher near the bench", why:"For anything that isn't the battery itself.", q:"ABC fire extinguisher small" },
+  { id:"glasses", cat:"safe", tier:"start", name:"Safety glasses", why:"Glass shards and springs fly.", q:"safety glasses clear" },
+  { id:"gloves", cat:"safe", tier:"start", name:"Nitrile gloves and finger cots", why:"Keeps oil off displays and glue off your hands.", q:"nitrile gloves finger cots" },
+  { id:"siliconemat", cat:"safe", tier:"grow", name:"Heat-proof silicone mat", why:"Hot air and heat plates won't melt it.", q:"heat resistant silicone repair mat" },
+  { id:"fume", cat:"safe", tier:"grow", name:"Fume extractor", why:"Pulls solder and flux smoke away from you.", q:"solder fume extractor" },
+  // bench and organizing
+  { id:"lamp", cat:"org", tier:"grow", name:"LED magnifier lamp", why:"Bright light and magnification for small parts.", q:"LED magnifying lamp workbench" },
+  { id:"phonestand", cat:"org", tier:"grow", name:"Repair holder for phones", why:"Holds the phone open while you disconnect the battery.", q:"phone repair holder clamp" },
+  { id:"partsbins", cat:"org", tier:"start", name:"Parts bins and screw trays", why:"One tray per device, labeled with the repair code.", q:"parts organizer small bins screw tray" },
+  { id:"labelmaker", cat:"org", tier:"grow", name:"Label maker", why:"Codes on bins, bags, and parts on the shelf.", q:"label maker" },
+  // laptops and Chromebooks
+  { id:"laptoppry", cat:"laptop", tier:"start", name:"Large plastic pry tools", why:"Opens Chromebook bottom cases without cracking the clips.", q:"plastic pry tool set laptop" },
+  { id:"usbdrive", cat:"laptop", tier:"start", name:"USB recovery drive", why:"Reinstalls ChromeOS or Windows.", q:"USB 3 flash drive 32GB" },
+  { id:"ssdadapter", cat:"laptop", tier:"grow", name:"Drive adapter (SATA and NVMe to USB)", why:"Copies files off a laptop that won't boot.", q:"NVMe SATA to USB adapter" },
+  { id:"keycaps", cat:"laptop", tier:"grow", name:"Keycap and hinge clip kit", why:"Spare clips for keys that pop off.", q:"laptop keycap clip hinge replacement" },
+  // locker runs and mail-in
+  { id:"bags", cat:"ship", tier:"start", name:"Padded zip bags with code labels", why:"Every device rides in its own bag with its repair code on it.", q:"padded zip bags electronics" },
+  { id:"carrybox", cat:"ship", tier:"start", name:"Padded carry box for locker runs", why:"Carries several devices between lockers without them touching.", q:"padded electronics carrying case foam" },
+  { id:"boxes", cat:"ship", tier:"grow", name:"Mailer boxes and anti-static bags", why:"For mail-in repairs.", q:"small mailer boxes anti static bags" },
+  { id:"scale", cat:"ship", tier:"grow", name:"Shipping scale", why:"Weigh the box for postage.", q:"shipping scale small" }
+];
+const TIER = { start:["Start", "Get these first"], grow:["Grow", "Speeds up common jobs"], pro:["Pro", "Big buys for screens and boards"] };
+const toolById = id => TOOLS.find(t => t.id === id);
+/* Upgrades that make a job faster or better, shown in a repair's Fix kit when you don't have them yet */
+const TOOL_UPGRADES = {
+  phone:{ "Cracked screen":["heatplate","clamps","screentester","separator"], "Battery":["heatplate","battester","batbag"], "Back glass":["heatplate","glassbreaker","glassmold","laser"], "Camera":["lenskit","screentester"], "Charging port":["contact","brushes","hotair"], "Water damage":["drybox","microscope","dcpsu"], "Won't turn on":["dcpsu","thermal"] },
+  tablet:{ "Cracked screen":["heatplate","plierlift","clamps","separator"], "Battery":["heatplate","plierlift","batbag"], "Charging port":["hotair","station","microscope"], "Won't turn on":["dcpsu"] },
+  laptop:{ "Screen":["laptoppry"], "Keyboard or trackpad":["laptoppry","keycaps"], "Battery":["batbag"], "Won't turn on":["dcpsu"], "Software or reset":["ssdadapter"] }
+};
+const toolSearch = t => ({ ifixit:"https://www.ifixit.com/Search?query=" + encodeURIComponent(t.q || t.name), amazon:"https://www.amazon.com/s?k=" + encodeURIComponent(t.q || t.name) });
 const TOOL_NEEDS = {
   phone:{ "Cracked screen":["heat","suction","spudger","phillips","tweezers","adhesive","magmat"], "Battery":["heat","spudger","phillips","tweezers","adhesive","ipa"],
     "Charging port":["spudger","phillips","tweezers","usbmeter","ipa"], "Back glass":["heat","suction","spudger","adhesive","ipa"], "Camera":["spudger","phillips","tweezers"],
@@ -1786,7 +1930,7 @@ function partHTML(r){
 }
 const PART = { "Cracked screen":"screen", "Screen":"screen", "Battery":"battery", "Charging port":"charging port", "Won't charge":"charging port", "Back glass":"back glass", "Camera":"camera", "Speaker or mic":"speaker", "Keyboard or trackpad":"keyboard", "Hinge":"hinges" };
 const KIT_INCLUDES = ["phillips","pentalobe","triwing","torx","spudger","suction","tweezers"];
-const findLinks = name => `<a href="https://www.ifixit.com/Search?query=${encodeURIComponent(name)}" target="_blank" rel="noopener noreferrer">iFixit ↗</a> <a href="https://www.amazon.com/s?k=${encodeURIComponent(name)}" target="_blank" rel="noopener noreferrer">Amazon ↗</a>`;
+const findLinks = id => { const t = toolById(id) || { name:id }, u = toolSearch(t); return `<a href="${esc(u.ifixit)}" target="_blank" rel="noopener noreferrer">iFixit ↗</a> <a href="${esc(u.amazon)}" target="_blank" rel="noopener noreferrer">Amazon ↗</a>`; };
 function kitHTML(r){
   const need = toolsFor(r), have = settings.tools || {};
   const missing = need.filter(t => !have[t]);
@@ -1802,7 +1946,8 @@ function kitHTML(r){
       <div class="kit-links">${refsFor(r).map(l => `<a href="${esc(l.u)}" target="_blank" rel="noopener noreferrer"><span class="meta">${esc(l.k)}</span>${esc(l.t)} ↗</a>`).join("")}</div>
       ${partsHTML(r)}</div>
     <div><p class="meta">Tools for this job ${need.length ? `<span class="slash">//</span> ${need.length - missing.length} of ${need.length} on hand` : ""}</p>
-      ${need.length ? `<ul class="kit-tools">${need.map(t => { const tool = TOOLS.find(x => x.id === t); const ok = !!have[t]; return `<li class="${ok ? "ok" : "miss"}">${ok ? "✓" : "✗"} ${esc(tool ? tool.name : t)}${ok ? "" : ` <span class="find">${findLinks(tool ? tool.name : t)}</span>`}</li>`; }).join("")}</ul>` : `<p class="note">No special tools.</p>`}
+      ${need.length ? `<ul class="kit-tools">${need.map(t => { const tool = TOOLS.find(x => x.id === t); const ok = !!have[t]; return `<li class="${ok ? "ok" : "miss"}">${ok ? "✓" : "✗"} ${esc(tool ? tool.name : t)}${ok ? "" : ` <span class="find">${findLinks(t)}</span>`}</li>`; }).join("")}</ul>` : `<p class="note">No special tools.</p>`}
+      ${(() => { const ups = [...new Set(issuesOf(r).flatMap(i => (TOOL_UPGRADES[r.device] || {})[i] || []))].filter(t => !have[t] && toolById(t)); return ups.length ? `<p class="meta" style="margin-top:14px">Speeds this job up</p><ul class="kit-tools kit-ups">${ups.map(t => `<li><span class="tier-${toolById(t).tier}">${TIER[toolById(t).tier][0]}</span> ${esc(toolById(t).name)} <span class="find">${findLinks(t)}</span></li>`).join("")}</ul>` : ""; })()}
       ${firstTime}
       ${missing.length ? `<p class="note c-warn">Missing ${missing.length}. Get them before you quote a date, or update your tools in the Tools tab.</p>` : need.length ? `<p class="note c-good">You have everything for this one.</p>` : ""}</div>
   </div>`;
@@ -1810,6 +1955,14 @@ function kitHTML(r){
 const openKits = new Set(), openQuotes = new Set(), quoteDrafts = {};
 /* ---- back desk: intake checklist, notes log, age, work board ---- */
 const openNotes = new Set();
+/* Final test before it goes back: every box ticked, or "Mark fixed anyway" with a note in the log */
+const QC = {
+  phone:[["touch","Touch works across the whole screen"],["display","No lines, spots, or tint; brightness and True Tone"],["bio","Face ID or Touch ID"],["cams","Front and back cameras, and flash"],["audio","Earpiece, speaker, and mic (test call)"],["charge","Charges on the meter, and wireless if it has it"],["buttons","Power, volume, and mute buttons"],["radio","Wi-Fi, Bluetooth, and cell signal"],["screws","Every screw back, nothing rattles, sealed flat"],["clean","Cleaned, and the student's settings untouched"]],
+  tablet:[["touch","Touch works across the whole screen"],["display","No lines, spots, or tint"],["cams","Cameras"],["audio","Speakers and mic"],["charge","Charges on the meter"],["buttons","Buttons"],["radio","Wi-Fi and Bluetooth"],["screws","Sealed flat, nothing rattles"],["clean","Cleaned"]],
+  laptop:[["display","Screen: no lines, spots, or flicker; hinge holds"],["keys","Every key and the trackpad click"],["charge","Charges, and the light comes on"],["battery","Runs on battery off the charger"],["ports","USB ports and headphone jack"],["radio","Wi-Fi and Bluetooth"],["cams","Webcam and mic"],["screws","Every screw back, feet on"],["clean","Cleaned, logged out of anything we used"]] };
+const qcList = r => QC[r.device] || QC.phone;
+const qcDone = r => qcList(r).filter(([k]) => (r.qc || {})[k]).length;
+const qcAll = r => qcDone(r) === qcList(r).length;
 const INTAKE = [["powers","Powers on"],["cracked","Screen cracked"],["water","Signs of liquid"],["unlock","Unlock code or Face ID given"],["charger","Charger or case came with it"],["backup","Student says it's backed up"]];
 const asLog = v => (Array.isArray(v) ? v : v && typeof v === "object" ? Object.keys(v).sort((a, b) => a - b).map(k => v[k]) : []).filter(x => x && x.text);
 const daysIn = r => r.placedAt ? Math.max(0, Math.floor((Date.now() - new Date(r.placedAt).getTime()) / 864e5)) : 0;
@@ -1822,10 +1975,62 @@ function notesHTML(r){
   const id = esc(r.id), it = r.intake || {}, log = asLog(r.log).slice().reverse();
   return `<div class="notes"><div class="nt-col"><p class="meta">Intake check</p>
       <div class="intake">${INTAKE.map(([k, l]) => `<label class="check"><input type="checkbox" data-intake="${id}" data-k="${k}" ${it[k] ? "checked" : ""}> ${l}</label>`).join("")}</div>
+      ${["approved","repairing","ready"].includes(r.status) ? `<p class="meta qc-h" id="qc-${id}">Final test <span class="slash">//</span> ${qcDone(r)} of ${qcList(r).length}</p>
+      <div class="intake qc">${qcList(r).map(([k, l]) => `<label class="check"><input type="checkbox" data-qc="${id}" data-k="${k}" ${(r.qc || {})[k] ? "checked" : ""}> ${esc(l)}</label>`).join("")}</div>
+      ${r.status === "ready" ? `<p class="note c-good">Marked fixed.</p>` : `<div class="row" style="gap:10px;margin-top:8px"><button type="button" class="btn btn-bone btn-sm" data-qcfix="${id}" ${qcAll(r) ? "" : "disabled"}>Mark fixed</button>${qcAll(r) ? "" : `<button type="button" class="btn btn-ghost btn-sm" data-qcskip="${id}">Mark fixed anyway</button>`}</div>`}` : ""}
       <p class="sub">Tick what you see when it comes in. Only staff can see this.</p></div>
     <div class="nt-col"><p class="meta">Notes</p>
       <form class="nt-add" data-noteform="${id}"><input maxlength="300" placeholder="e.g. Ordered screen from iFixit, $54.99, arrives Thu" aria-label="New note"><button class="btn btn-bone btn-sm" type="submit">Add</button></form>
       <ol class="nt-log">${log.length ? log.map(n => `<li><span class="tnum">${esc(fmtStamp(n.at))}</span><p>${esc(n.text)}</p></li>`).join("") : `<li class="empty-n">No notes yet.</li>`}</ol></div></div>`;
+}
+/* Today's run: every device to grab or hand back, in walking order. Locker pickups by day and window, then hallway
+   and locker number; hand-backs once it's fixed and paid. */
+let runAll = false;
+function runItems(rows){
+  const slotIx = sl => { const i = settings.slots.indexOf(sl); return i < 0 ? 99 : i; };
+  const today = ymd(new Date());
+  const pick = rows.filter(r => r.drop !== "mail" && !r.gotAt && ["received","quoted","approved"].includes(r.status) && !(r.drop === "commons" && !r.slot && !r.pickDay))
+    .map(r => ({ r, type:"pick", day: r.drop === "locker" ? (r.pickDay || today) : today, slot: r.drop === "locker" ? r.pickSlot : r.slot }));
+  const back = rows.filter(r => r.status === "ready").map(r => ({ r, type: isHeld(r) ? "held" : "back", day: today, slot: r.drop === "commons" || r.returnTo === "commons" ? (r.slot || "") : "" }));
+  const num = s => parseInt(String(s || "").replace(/\D/g, "")) || 0;
+  return [...pick, ...back].sort((a, b) => (a.day < b.day ? -1 : a.day > b.day ? 1 : 0) || slotIx(a.slot) - slotIx(b.slot) || String(a.r.hall || "").localeCompare(String(b.r.hall || "")) || num(a.r.locker) - num(b.r.locker));
+}
+function runLine(x){
+  const r = x.r, where = r.drop === "locker" && !(x.type !== "pick" && r.returnTo === "commons") ? `Locker ${r.locker || "?"}${r.hall ? ", " + r.hall : ""}` : r.drop === "mail" ? "Mail it back" : "The Commons";
+  return { where, when: x.type === "pick" ? `${dayWord(x.day)}${x.slot ? ", " + x.slot : ""}` : x.type === "held" ? "Held for payment" : x.slot ? x.slot : "Ready now" };
+}
+function renderRun(rows){
+  const el = $("#rrun"); if(!el) return;
+  const all = runItems(rows), today = ymd(new Date());
+  const due = all.filter(x => x.day <= today), later = all.filter(x => x.day > today), shown = runAll ? all : due;
+  const nPick = due.filter(x => x.type === "pick").length, nBack = due.filter(x => x.type === "back").length;
+  $("#runSum").textContent = all.length ? `${nPick} to pick up · ${nBack} to hand back today${later.length ? ` · ${later.length} later this week` : ""}` : "Nothing to pick up or hand back";
+  el.innerHTML = !shown.length ? `<p class="note">${all.length ? "Nothing due today." : "No pickups or hand-backs right now."}${later.length && !runAll ? ` <button type="button" class="btn btn-ghost btn-sm" data-runall>Show later this week</button>` : ""}</p>` :
+    `<ol class="run-list">${shown.map(x => { const r = x.r, L = runLine(x), id = esc(r.id), late = x.type === "pick" && x.day < today;
+      return `<li class="run-${x.type} ${late ? "late" : ""}"><span class="run-kind">${x.type === "pick" ? "Pick up" : x.type === "held" ? "Held" : "Hand back"}</span>
+        <div class="run-main"><b>${esc(L.where)}</b><span>${esc(L.when)}${late ? " · missed" : ""}</span><small>${esc(r.name)} · ${esc(r.model)} · ${esc(r.number)}${x.type === "pick" && r.access ? ` · <b>${esc(ACCESS[r.access] ? ACCESS[r.access][0] : "")}</b>` : ""}${r.missed ? ` · missed ${r.missed}×` : ""}</small></div>
+        <div class="run-acts">${x.type === "pick" ? `<button type="button" class="btn btn-bone btn-sm" data-run="got" data-rid="${id}">Got it</button><button type="button" class="btn btn-ghost btn-sm" data-run="miss" data-rid="${id}">Not there</button>`
+          : x.type === "held" ? `<button type="button" class="btn btn-ghost btn-sm" data-run="paid" data-rid="${id}">Mark balance paid</button><button type="button" class="btn btn-ghost btn-sm" data-run="msg" data-rid="${id}">Message</button>`
+          : `<button type="button" class="btn btn-bone btn-sm" data-run="back" data-rid="${id}">${r.drop === "locker" && r.returnTo !== "commons" ? "Put back" : r.drop === "mail" ? "Mailed" : "Handed back"}</button>`}</div></li>`; }).join("")}</ol>
+    <div class="row run-foot"><button type="button" class="btn btn-ghost btn-sm" data-runcopy>Copy today's list</button>${later.length ? `<button type="button" class="btn btn-ghost btn-sm" data-runall>${runAll ? "Today only" : "Show later this week"}</button>` : ""}</div>`;
+  el.querySelectorAll("[data-runall]").forEach(b => b.onclick = () => { runAll = !runAll; renderRun(rows); });
+  const cp = el.querySelector("[data-runcopy]");
+  if(cp) cp.onclick = async () => {
+    const txt = `Paradosis run · ${fmtDate(new Date())}\n` + due.map(x => { const L = runLine(x); return `[ ] ${x.type === "pick" ? "PICK UP" : x.type === "held" ? "HELD" : "HAND BACK"} · ${L.where} · ${L.when} · ${x.r.name} · ${x.r.model} · ${x.r.number}${x.type === "pick" && x.r.access ? " · " + (ACCESS[x.r.access] || [""])[0] : ""}`; }).join("\n");
+    try { await navigator.clipboard.writeText(txt); toast("Today's list copied"); } catch(e){ toast("Couldn't copy. Select it from the list instead."); }
+  };
+}
+function wireRun(byId, upd){
+  document.querySelectorAll("[data-run]").forEach(b => b.onclick = () => {
+    const r = byId[b.dataset.rid], a = b.dataset.run; if(!r) return;
+    const log = t => asLog(r.log).concat([{ at:nowIso(), text:t }]).slice(-50);
+    if(a === "got") return upd(r.id, { gotAt:nowIso(), log:log(r.drop === "locker" ? `Picked up from locker ${r.locker}` : "Picked up in the Commons") }, `Got it. ${r.number} is with us.`);
+    if(a === "miss"){ const n = (Number(r.missed) || 0) + 1; upd(r.id, { missed:n, log:log(`${r.drop === "locker" ? "Locker " + r.locker : "Commons"}: couldn't get it`) }, "Logged. Message them a new time."); return setTimeout(() => openMsg("repair", { ...r, missed:n }, "missed"), 200); }
+    if(a === "paid") return upd(r.id, { balancePaid:true }, "Balance marked paid");
+    if(a === "msg") return openMsg("repair", r);
+    if(a === "back"){ const where = r.drop === "locker" && r.returnTo !== "commons" ? `Put back in locker ${r.locker}` : r.drop === "mail" ? "Mailed back" : "Handed back in the Commons";
+      upd(r.id, { status:"returned", backAt:nowIso(), log:log(where) }, where).then(() => setTimeout(() => openMsg("repair", { ...r, status:"returned", backAt:nowIso() }, "returned"), 200)); }
+  });
 }
 /* Work board: every open repair in the lane for what has to happen next, with that one action. */
 const LANES = [
@@ -1837,7 +2042,7 @@ function laneOf(r){
   if(r.status === "received") return ["price", "Build quote", "quote"];
   if(r.status === "quoted") return ["wait", "Message", "msg"];
   if(r.status === "approved") return due ? ["down", "Mark $" + due.amount.toFixed(2).replace(/\.00$/, "") + " paid", "pay-deposit"] : ["start", "Start repair", "to-repairing"];
-  if(r.status === "repairing") return ["bench", "Mark fixed", "to-ready"];
+  if(r.status === "repairing") return qcAll(r) ? ["bench", "Mark fixed", "to-ready"] : ["bench", qcDone(r) ? `Final test ${qcDone(r)}/${qcList(r).length}` : "Final test", "qc"];
   if(r.status === "ready") return due ? ["back", "Mark balance paid", "pay-balance"] : ["back", "Mark returned", "to-returned"];
   return null;
 }
@@ -1851,7 +2056,7 @@ function renderBoard(rows){
       ${cards.length ? cards.map(([r, l]) => `<div class="bcard ${daysIn(r) >= 7 ? "late" : daysIn(r) >= 5 ? "warn" : ""}">
         <div class="bc-top"><span class="tnum">${esc(r.number)}</span>${ageTag(r)}</div>
         <b>${esc(r.model)}</b><span class="bc-issue">${esc(r.issue)}${k === "back" && repairDue(r) ? " · held" : ""}</span>
-        <span class="bc-who">${esc(r.name)} · ${r.drop === "mail" ? "Mail" : r.drop === "locker" ? "Locker " + esc(r.locker || "") : "Commons"}</span>
+        <span class="bc-who">${esc(r.name)} · ${r.drop === "mail" ? "Mail" : r.drop === "locker" ? "Locker " + esc(r.locker || "") : "Commons"}${r.drop !== "mail" && !r.gotAt && ["received","quoted","approved"].includes(r.status) ? ` · <span class="c-warn">not picked up</span>` : ""}</span>
         <div class="bc-acts"><button class="btn btn-sm ${k === "back" || k === "bench" ? "btn-bone" : "btn-ghost"}" type="button" data-bact="${l[2]}" data-bid="${esc(r.id)}">${l[1]}</button>${repairDue(r) && r.tracked !== false && STRIPE_CFG().endpoint ? `<button class="btn btn-sm btn-ghost" type="button" data-binv="${esc(r.id)}" title="Create a Stripe invoice the customer can pay by card">Card invoice</button>` : ""}</div></div>`).join("") : `<p class="lane-empty">—</p>`}
     </div>`;
   }).join("");
@@ -1894,15 +2099,80 @@ function quoteCell(r){
     <button class="qopen" type="button" data-qopen="${esc(r.id)}" aria-expanded="${openQuotes.has(r.id)}">${price ? "Edit quote" : "<span aria-hidden=\"true\">+</span> Build quote"}</button></div>`;
 }
 let lastRepairsSnap = null;
-function renderToolsPanel(){
-  const have = settings.tools || {};
-  $("#toolList").innerHTML = TOOLS.map(t => `<label class="tool"><input type="checkbox" id="tool-${t.id}" value="${t.id}" ${have[t.id] ? "checked" : ""}><span>${esc(t.name)}</span></label>`).join("");
-  $("#toolCount").textContent = `${TOOLS.filter(t => have[t.id]).length} of ${TOOLS.length} on hand`;
+/* Staff: what customers told us. Averages, what comes up most, and anyone waiting on a reply. */
+let fbAll = {}, fbFilter = "";
+const fbNeeds = f => !f.handled && (f.followUp || (f.rating && f.rating <= 3));
+const fbLabel = (list, k) => (list.find(x => x[0] === k) || [k, k])[1];
+const reviewList = () => (Array.isArray(settings.reviews) ? settings.reviews : Object.values(settings.reviews || {})).filter(x => x && x.text).slice(0, 6);
+function renderFeedback(){
+  const box = $("#fbList"); if(!box) return;
+  const rows = Object.entries(fbAll).map(([code, f]) => ({ code, ...f })).sort((a, b) => String(b.at).localeCompare(String(a.at)));
+  const rated = rows.filter(f => f.rating), avg = rated.length ? rated.reduce((s, f) => s + f.rating, 0) / rated.length : 0;
+  const needs = rows.filter(fbNeeds).length, dec = rows.filter(f => f.declined);
+  const tc = document.querySelector('[data-tcount="feedback"]'); if(tc) tc.textContent = needs ? String(needs) : "";
+  const tally = (list, key, from) => { const n = {}; from.forEach(f => tagsOf(f[key]).forEach(k => n[k] = (n[k] || 0) + 1)); const top = Object.entries(n).sort((a, b) => b[1] - a[1]); const max = top.length ? top[0][1] : 1;
+    return top.length ? top.map(([k, c]) => `<li><span>${esc(fbLabel(list, k))}</span><i style="--w:${Math.round(c / max * 100)}%"></i><b class="tnum">${c}</b></li>`).join("") : `<li class="sub">Nothing yet</li>`; };
+  $("#fbSum").innerHTML = `<div class="fb-stat"><span class="meta">Average</span><b class="tnum">${avg ? avg.toFixed(1) : "—"}<small> / 5</small></b><small>${rated.length} rating${rated.length === 1 ? "" : "s"}</small></div>
+    <div class="fb-stat"><span class="meta">4 or 5 stars</span><b class="tnum">${rated.length ? Math.round(rated.filter(f => f.rating >= 4).length / rated.length * 100) + "%" : "—"}</b><small>happy customers</small></div>
+    <div class="fb-stat ${needs ? "warn" : ""}"><span class="meta">Need a reply</span><b class="tnum">${needs}</b><small>follow-ups and 3 stars or less</small></div>
+    <div class="fb-stat"><span class="meta">Declined</span><b class="tnum">${dec.length}</b><small>told us why</small></div>
+    <div class="fb-tally"><p class="meta">What went well</p><ol>${tally(FB_GOOD, "good", rated)}</ol></div>
+    <div class="fb-tally"><p class="meta">What to fix</p><ol>${tally(FB_BAD, "bad", rated)}</ol></div>
+    ${dec.length ? `<div class="fb-tally"><p class="meta">Why they declined</p><ol>${tally(FB_DECLINE, "bad", dec)}</ol></div>` : ""}`;
+  const view = rows.filter(f => !fbFilter || (fbFilter === "needs" ? fbNeeds(f) : fbFilter === "low" ? f.rating && f.rating <= 3 : fbFilter === "declined" ? f.declined : fbFilter === "quote" ? f.quoteOk && f.comment : true));
+  const featured = new Set(reviewList().map(x => x.code));
+  box.innerHTML = !view.length ? `<p class="note">${rows.length ? "Nothing matches that filter." : "No feedback yet. After a repair is handed back or an order is delivered, the Track page asks how we did, and the Returned message links to it."}</p>` : view.map(f => `<article class="fb-item ${fbNeeds(f) ? "needs" : ""}">
+      <div class="fb-top">${f.declined ? stamp("Declined", "bad", "sm") : `<span class="stars-static sm" aria-label="${f.rating} of 5">${"★".repeat(f.rating)}<span>${"★".repeat(5 - f.rating)}</span></span>`}
+        <span class="tnum sub">${esc(f.code)} · ${esc(f.model || "")} · ${esc(f.at ? fmtStamp(f.at) : "")}</span>${f.followUp && !f.handled ? stamp("Reach out", "warn", "sm") : ""}${f.handled ? `<span class="sub c-good">Handled</span>` : ""}</div>
+      ${tagsOf(f.good).length || tagsOf(f.bad).length ? `<p class="fb-tags">${tagsOf(f.good).map(k => `<span class="good">${esc(fbLabel(FB_GOOD, k))}</span>`).join("")}${tagsOf(f.bad).map(k => `<span class="bad">${esc(fbLabel(f.declined ? FB_DECLINE : FB_BAD, k))}</span>`).join("")}</p>` : ""}
+      ${f.comment ? `<blockquote>${esc(f.comment)}</blockquote>` : ""}
+      <div class="row fb-acts"><button type="button" class="btn btn-ghost btn-sm" data-fbmsg="${esc(f.code)}">Message</button>
+        <button type="button" class="btn btn-ghost btn-sm" data-fbdone="${esc(f.code)}">${f.handled ? "Reopen" : "Mark handled"}</button>
+        ${f.quoteOk && f.comment && f.rating >= 4 ? `<button type="button" class="btn btn-ghost btn-sm" data-fbfeat="${esc(f.code)}">${featured.has(f.code) ? "Remove from site" : "Show on site"}</button><span class="sub">as ${esc(f.name || "a student")}</span>` : ""}</div></article>`).join("");
+  box.querySelectorAll("[data-fbdone]").forEach(b => b.onclick = async () => { const f = fbAll[b.dataset.fbdone]; try { await db.doc("feedback/" + b.dataset.fbdone).update({ handled: !f.handled }); toast(f.handled ? "Reopened" : "Marked handled"); } catch(e){ toast("Couldn't save. Try again."); } });
+  box.querySelectorAll("[data-fbmsg]").forEach(b => b.onclick = () => {
+    const code = b.dataset.fbmsg, all = [...(lastRepairsSnap ? sortNew(lastRepairsSnap) : []).map(r => ["repair", r]), ...(lastOrdersSnap ? sortNew(lastOrdersSnap) : []).map(o => ["order", o])];
+    const hit = all.find(([, r]) => r.number === code); hit ? openMsg(hit[0], hit[1]) : toast("That order or repair isn't on the list anymore");
+  });
+  box.querySelectorAll("[data-fbfeat]").forEach(b => b.onclick = async () => {
+    const code = b.dataset.fbfeat, f = fbAll[code], cur = reviewList();
+    const reviews = cur.some(x => x.code === code) ? cur.filter(x => x.code !== code) : [{ code, text:String(f.comment).slice(0, 300), name:f.name || "A student", stars:f.rating, model:String(f.model || "").slice(0, 60) }, ...cur].slice(0, 6);
+    try { await db.doc("settings").set({ ...settings, reviews }); settings.reviews = reviews; renderFeedback(); renderReviews(); toast(cur.length === reviews.length + 1 ? "Removed from the site" : "Showing on the Repairs page"); } catch(e){ toast("Couldn't save. Try again."); }
+  });
 }
+document.querySelectorAll("[data-fbfilter]").forEach(b => b.onclick = () => { fbFilter = b.dataset.fbfilter; document.querySelectorAll("[data-fbfilter]").forEach(x => x.setAttribute("aria-pressed", String(x === b))); renderFeedback(); });
+/* Public: reviews staff chose to show, only from students who said yes */
+function renderReviews(){
+  const el = $("#reviews"); if(!el) return;
+  const list = reviewList(); el.hidden = !list.length;
+  el.querySelector(".rv-list").innerHTML = list.map(r => `<figure class="rv"><p class="stars-static sm" aria-label="${Number(r.stars) || 5} of 5 stars">${"★".repeat(Number(r.stars) || 5)}</p><blockquote>${esc(r.text)}</blockquote><figcaption>${esc(r.name)}${r.model ? ` · ${esc(r.model)}` : ""}</figcaption></figure>`).join("");
+}
+let toolView = "need", toolTier = "";
+function renderToolsPanel(fresh){
+  const have = settings.tools || {}, box = $("#toolList"); if(!box) return;
+  const checked = new Set([...document.querySelectorAll("#toolList input:checked")].map(i => i.value));
+  const own = id => box.childElementCount && !fresh ? checked.has(id) : !!have[id];
+  const show = t => (!toolTier || t.tier === toolTier) && (toolView === "all" || (toolView === "need" ? !own(t.id) : own(t.id)));
+  box.innerHTML = TOOL_CATS.map(([cat, title, blurb]) => {
+    const list = TOOLS.filter(t => t.cat === cat), shown = list.filter(show);
+    if(!shown.length) return "";
+    return `<section class="tcat"><div class="tcat-h"><h4>${esc(title)}</h4><span class="meta">${list.filter(t => own(t.id)).length} of ${list.length}</span></div><p class="note">${esc(blurb)}</p>
+      <ul class="tlist">${shown.map(t => { const u = toolSearch(t); return `<li class="${own(t.id) ? "have" : ""}"><label class="tl-have"><input type="checkbox" value="${t.id}" ${own(t.id) ? "checked" : ""}><span class="sr-only">Have ${esc(t.name)}</span></label>
+        <div class="tl-main"><b>${esc(t.name)}</b><span class="tier tier-${t.tier}" title="${esc(TIER[t.tier][1])}">${TIER[t.tier][0]}</span><small>${esc(t.why)}</small></div>
+        <span class="tl-buy"><a href="${esc(u.ifixit)}" target="_blank" rel="noopener noreferrer">iFixit ↗</a><a href="${esc(u.amazon)}" target="_blank" rel="noopener noreferrer">Amazon ↗</a></span></li>`; }).join("")}</ul></section>`;
+  }).join("") || `<p class="note">${toolView === "need" ? "You have everything in this list. Nice bench." : "Nothing here yet."}</p>`;
+  // keep checks that aren't shown, so saving doesn't drop them
+  box.insertAdjacentHTML("beforeend", TOOLS.filter(t => !show(t) && own(t.id)).map(t => `<input type="checkbox" value="${t.id}" checked hidden>`).join(""));
+  const n = TOOLS.filter(t => own(t.id)).length, st = TOOLS.filter(t => t.tier === "start");
+  $("#toolCount").textContent = `${n} of ${TOOLS.length} on hand · Start set ${st.filter(t => own(t.id)).length} of ${st.length}`;
+  box.querySelectorAll("input[type=checkbox]:not([hidden])").forEach(i => i.onchange = () => i.closest("li").classList.toggle("have", i.checked));
+}
+document.querySelectorAll("[data-toolview]").forEach(b => b.onclick = () => { toolView = b.dataset.toolview; document.querySelectorAll("[data-toolview]").forEach(x => x.setAttribute("aria-pressed", String(x === b))); renderToolsPanel(); });
+document.querySelectorAll("[data-tooltier]").forEach(b => b.onclick = () => { toolTier = b.dataset.tooltier; document.querySelectorAll("[data-tooltier]").forEach(x => x.setAttribute("aria-pressed", String(x === b))); renderToolsPanel(); });
 $("#toolsForm").addEventListener("submit", async e => {
   e.preventDefault();
   const tools = {}; document.querySelectorAll("#toolList input:checked").forEach(i => { tools[i.value] = true; });
-  try { await db.doc("settings").set({ ...settings, tools }); toast("Tools saved"); } catch(err){ toast("Couldn't save tools"); }
+  try { await db.doc("settings").set({ ...settings, tools }); settings.tools = tools; renderToolsPanel(true); toast("Tools saved"); } catch(err){ toast("Couldn't save tools"); }
 });
 /* Staff view: put back any tracking record that's missing, so students can always look their code up. */
 const staffHealed = {};
@@ -1910,7 +2180,7 @@ function staffHealTracks(kind, rows){
   if(!isOwner || !db) return;
   rows.forEach(r => {
     if(!r || !r.tracked || !r.number || staffHealed[r.number]) return; staffHealed[r.number] = true;
-    db.doc("track/" + r.number).get().then(s => { if(!s.exists) return db.doc("track/" + r.number).set(trackOf(kind, r, r.id)); }).catch(() => {});
+    db.doc("track/" + r.number).get().then(s => { if(!s.exists) return setTrack(r.number, trackOf(kind, r, r.id)); }).catch(() => {});
   });
 }
 /* Staff view: when a customer approves with their code on another device, apply it to the repair. */
@@ -1929,7 +2199,7 @@ function staffWatchDecisions(rows){
 function renderRepairs(snap){
   lastRepairsSnap = snap; setTimeout(renderKpis, 0);
   const rows = sortNew(snap); staffHealTracks("repair", rows); staffWatchDecisions(rows);
-  renderBoard(rows);
+  renderBoard(rows); renderRun(rows);
   if(!rows.length){ $("#repairsBody").innerHTML = `<tr><td colspan="8" class="empty">No repair requests yet.</td></tr>`; return; }
   const rq = $("#rf-q").value.trim().toLowerCase(), rst = $("#rf-status").value;
   const view = rows.filter(r => matches(rq, r.name, r.number, r.contact, r.model, r.issue, r.brand) && (!rst || r.status === rst));
@@ -1938,7 +2208,7 @@ function renderRepairs(snap){
     <td class="tnum">${r.placedAt?fmtDate(new Date(r.placedAt)):""}<div class="sub">${esc(r.number)}</div>${ageTag(r)}</td>
     <td>${esc(r.name)}<div class="sub">${esc(r.contact)}</div></td>
     <td>${esc(DEVICES[r.device]?.one || "")}: ${esc(r.model)}${r.brand ? `<div class="sub">${esc(r.brand)}</div>` : ""}<div class="sub">${esc(issuesOf(r).join(", "))}${r.details ? ": " + esc(r.details) : ""}</div>${r.ours?`<div class="sub c-good">Bought from Paradosis</div>`:""}${r.promo?`<div class="sub c-good">Promo ${esc(r.promo)}</div>`:""}${partChoices(r).filter(p => p.words || (r.partsOut && r.partsOut[p.slug])).map(p => `<div class="sub">${esc(PART_LABEL[p.slug] || p.issue)}: <b>${esc(p.words || "New part")}</b>${r.partsOut && r.partsOut[p.slug] ? ` <span class="c-bad"><b>· out of stock</b></span>` : ""}</div>`).join("")}</td>
-    <td>${r.drop==="mail"?"Mailing it in":r.drop==="locker"?"Locker "+esc(r.locker):"Commons, "+esc(r.slot)}</td>
+    <td>${r.drop==="mail"?"Mailing it in":esc(handoffText(r))}${r.drop==="locker" && r.access ? `<div class="sub">${esc(ACCESS[r.access] ? ACCESS[r.access][0] : "")}${r.returnTo === "commons" ? " · back in the Commons" : ""}</div>` : ""}${r.gotAt ? `<div class="sub c-good">Picked up ${esc(fmtStamp(r.gotAt))}</div>` : ""}${r.missed ? `<div class="sub c-warn">Missed ${r.missed}×</div>` : ""}</td>
     <td>${quoteCell(r)}</td>
     <td>${r.decision==="approved"?stamp("Approved","good","sm"):r.decision==="declined"?stamp("Declined","bad","sm"):`<span class="sub">Waiting</span>`}</td>
     <td><div class="stat">${repairStamp(r, "sm")}<select id="rst-${id}" data-rstatus="${id}" aria-label="Repair status">${Object.entries(REPAIR_STATUS).map(([k,[l]])=>`<option value="${k}" ${r.status===k?"selected":""}>${l}</option>`).join("")}</select></div></td>
@@ -1997,6 +2267,12 @@ function renderRepairs(snap){
   document.querySelectorAll("[data-rmsg]").forEach(b => b.onclick = () => openMsg("repair", byId[b.dataset.rmsg]));
   document.querySelectorAll("[data-notes]").forEach(b => b.onclick = () => { const id = b.dataset.notes, row = document.getElementById("notes-" + id); const open = row.hidden; row.hidden = !open; b.setAttribute("aria-expanded", String(open)); open ? openNotes.add(id) : openNotes.delete(id); });
   document.querySelectorAll("[data-intake]").forEach(c => c.onchange = () => { const r = byId[c.dataset.intake]; upd(c.dataset.intake, { intake:{ ...(r.intake || {}), [c.dataset.k]:c.checked } }, "Intake saved"); });
+  document.querySelectorAll("[data-qc]").forEach(c => c.onchange = () => { const r = byId[c.dataset.qc]; const qc = { ...(r.qc || {}), [c.dataset.k]:c.checked }; upd(c.dataset.qc, { qc }, qcDone({ ...r, qc }) === qcList(r).length ? "All tested. Ready to mark fixed." : "Test saved"); });
+  const markFixed = (id, note) => { const r = byId[id]; const log = asLog(r.log).concat([{ at:nowIso(), text: note || "Final test passed. Marked fixed." }]).slice(-50);
+    upd(id, { status:"ready", log }, "Marked fixed").then(() => setTimeout(() => openMsg("repair", { ...r, status:"ready" }), 200)); };
+  document.querySelectorAll("[data-qcfix]").forEach(b => b.onclick = () => markFixed(b.dataset.qcfix));
+  document.querySelectorAll("[data-qcskip]").forEach(b => b.onclick = () => { const r = byId[b.dataset.qcskip]; markFixed(b.dataset.qcskip, `Marked fixed with ${qcDone(r)} of ${qcList(r).length} tests ticked.`); });
+  wireRun(byId, upd);
   document.querySelectorAll("[data-noteform]").forEach(f => f.onsubmit = e => {
     e.preventDefault(); const inp = f.querySelector("input"), text = inp.value.trim(); if(!text) return;
     const r = byId[f.dataset.noteform]; const log = asLog(r.log).concat([{ at:nowIso(), text:text.slice(0, 300) }]).slice(-50);
@@ -2008,6 +2284,8 @@ function renderRepairs(snap){
     const id = b.dataset.bid, r = byId[id], a = b.dataset.bact;
     if(a === "quote"){ const q = document.querySelector(`[data-qopen="${CSS.escape(id)}"]`); if(q){ if(q.getAttribute("aria-expanded") !== "true") q.click(); document.getElementById("qrow-" + id)?.scrollIntoView({ behavior: reduceMotion ? "auto" : "smooth", block:"center" }); } return; }
     if(a === "msg") return openMsg("repair", r);
+    if(a === "qc"){ const nb = document.querySelector(`[data-notes="${CSS.escape(id)}"]`); if(nb && nb.getAttribute("aria-expanded") !== "true") nb.click(); document.getElementById("qc-" + id)?.scrollIntoView({ behavior: reduceMotion ? "auto" : "smooth", block:"center" }); return; }
+    if(a === "to-ready") return markFixed(id);
     if(a === "pay-deposit") return upd(id, { depositPaid:true }, "Down payment marked paid");
     if(a === "pay-balance") return upd(id, { balancePaid:true }, "Balance marked paid");
     const to = a.replace("to-", ""); upd(id, { status:to }, to === "repairing" ? "On the bench" : to === "ready" ? "Marked fixed" : "Marked returned");
@@ -2158,7 +2436,7 @@ $("#syncStock").addEventListener("click", async () => {
 
 /* ================= messages (premade emails and texts) ================= */
 const ORDER_TPL = { received:"Order received", date:"Date or time changed", pay:"Payment reminder", today:"Delivery today", delivered:"Delivered, thank you", cancelled:"Order cancelled" };
-const REPAIR_TPL = { received:"Request received", stock:"Part out of stock", quote:"Price ready", deposit:"Down payment due", started:"Repair started", ready:"Ready, balance due", returned:"Returned" };
+const REPAIR_TPL = { received:"Request received", pickup:"Pickup reminder", missed:"Couldn't get it", stock:"Part out of stock", quote:"Price ready", deposit:"Down payment due", started:"Repair started", ready:"Ready, balance due", returned:"Returned" };
 const siteUrl = () => (settings.siteUrl || DEFAULTS.siteUrl).replace(/[#?].*$/, "");
 const trackUrl = code => siteUrl() + "?track=" + encodeURIComponent(code) + "#track";
 function composeMsg(kind, r, t){
@@ -2180,15 +2458,19 @@ function composeMsg(kind, r, t){
     const [subject, body] = M[t] || M.received;
     return { subject, body: body + (t === "delivered" || t === "cancelled" ? "" : track) + sign };
   }
-  const where = r.drop === "mail" ? "Mail it to us" : r.drop === "locker" ? "Locker " + r.locker : "The Commons, " + r.slot;
+  const where = r.drop === "mail" ? "Mail it to us" : r.drop === "locker" ? handoffText(r) : "The Commons, " + r.slot;
+  const backWhere = r.drop === "mail" ? "We'll mail it back" : r.drop === "locker" && r.returnTo !== "commons" ? `We'll put it back in locker ${r.locker}` : "The Commons" + (r.slot ? ", " + r.slot : "");
+  const howIn = r.access === "open" ? "Leave your locker unlocked for that window, with it in a bag that has your name and code on it." : r.access === "combo" ? "Text us your combo before then (we don't save it), or tell us in person." : "Meet us at your locker then.";
   const M = {
     received:[`Repair request ${r.number} received`, `Hi ${first},\n\nWe got your repair request for your ${r.model} (${r.issue}).\nHand-off: ${where}\n\nWe'll look at it and send a price before doing any work.`],
     quote:[`Price ready for repair ${r.number}`, `Hi ${first},\n\nHere's the price for your ${r.model} repair (${r.issue}):\n${asLines(r.lines).length ? asLines(r.lines).map(l => `- ${KIND[l.kind]}: ${l.name}, ${l.kind === "discount" ? "−" : ""}${money(l.amount)}`).join("\n") + "\nTotal: " + quoteLabel(r) : (r.quote || "Posted on our site")}\n\nApprove or decline on the Track page, or reply to this message. Nothing is fixed until you approve.`],
     deposit:[`Down payment for repair ${r.number}`, `Hi ${first},\n\nThanks for approving the price. Before we start, the fees are due as a down payment: ${money(repairMoney(r).fees)}.\nPay on the Track page (card, Apple Pay, Google Pay, and more), or in cash at the Commons.\n\nThe rest (${money(repairMoney(r).balance)}, the parts plus Indiana sales tax) is due when it's fixed.`],
     started:[`Repair ${r.number} started`, `Hi ${first},\n\nYou approved the price, so we've started on your ${r.model}. Most repairs take 1 to 5 school days.`],
-    ready:[`Your ${r.model} is ready`, `Hi ${first},\n\nYour ${r.model} is fixed.${repairMoney(r).lines.length ? `\nBalance due: ${money(r.balancePaid ? 0 : repairMoney(r).balance)}` : quoteLabel(r) ? "\nTotal: " + quoteLabel(r) : ""}\nPickup: ${where}\n\nPay the balance on the Track page or in cash at pickup. Per the repair agreement, we hold the device until it's paid.`],
+    ready:[`Your ${r.model} is ready`, `Hi ${first},\n\nYour ${r.model} is fixed.${repairMoney(r).lines.length ? `\nBalance due: ${money(r.balancePaid ? 0 : repairMoney(r).balance)}` : quoteLabel(r) ? "\nTotal: " + quoteLabel(r) : ""}\nHand-back: ${backWhere}\n\nPay the balance on the Track page or in cash at pickup. Per the repair agreement, we hold the device until it's paid.`],
     stock:[`A part for repair ${r.number} is out of stock`, `Hi ${first},\n\n${outOfStockText(r)}\n\nReply with the one you want, or tell us to wait for the one you picked. We'll update your price before any work starts.`],
-    returned:[`Repair ${r.number} complete`, `Hi ${first},\n\nYour ${r.model} is back with you. If anything acts up in the next 30 days, tell us and we'll check it again.`]
+    pickup:[`We'll grab your ${r.model} ${r.pickDay ? dayWord(r.pickDay).toLowerCase() : "soon"}`, `Hi ${first},\n\nReminder: we're picking up your ${r.model} from locker ${r.locker}${r.hall ? " (" + r.hall + ")" : ""} ${r.pickDay ? dayWord(r.pickDay).toLowerCase() + " at " + r.pickSlot : "soon"}.\n${howIn}\nPut it in a bag or case with ${r.number} on it.`],
+    missed:[`We missed your ${r.model}`, `Hi ${first},\n\nWe stopped by ${r.drop === "locker" ? "locker " + r.locker : "the Commons"} but couldn't get your ${r.model}. No problem. Reply with a time that works:\n${settings.slots.map(s => "- " + s).join("\n")}\n\nOr meet us in the Commons at one of those times.`],
+    returned:[`Repair ${r.number} complete`, `Hi ${first},\n\nYour ${r.model} is ${r.drop === "locker" && r.returnTo !== "commons" ? `back in locker ${r.locker}` : "back with you"}. If anything acts up in the next 30 days, tell us and we'll check it again.\n\nHow did we do? It takes 10 seconds and helps us get better: ${trackUrl(r.number)}`]
   };
   const [subject, body] = M[t] || M.received;
   return { subject, body: body + (t === "returned" ? "" : track) + sign };
@@ -2209,6 +2491,7 @@ function suggestTpl(kind, r){
   if(kind === "order") return r.status === "cancelled" ? "cancelled" : r.status === "delivered" ? "delivered" : r.rescheduled ? "date" : (!r.paid && r.pay === "online" && r.status === "prep") ? "pay" : "received";
   if(r.partsOut && Object.keys(r.partsOut).length) return "stock";
   if(r.status === "approved" && repairDue(r)) return "deposit";
+  if(r.status === "received" && r.drop === "locker" && !r.gotAt) return "pickup";
   return { quoted:"quote", approved:"started", repairing:"started", ready:"ready", returned:"returned" }[r.status] || "received";
 }
 function fillMsg(){
@@ -2223,12 +2506,12 @@ function linkMsg(){
   $("#msgEmail").href = "mailto:" + encodeURIComponent(to) + "?subject=" + encodeURIComponent(sub) + "&body=" + encodeURIComponent(body);
   $("#msgSms").href = "sms:" + digits + "?&body=" + encodeURIComponent(sub + "\n\n" + body);
 }
-function openMsg(kind, r){
+function openMsg(kind, r, tpl){
   if(!r) return;
   msgCtx = { kind, r };
   const T = kind === "order" ? ORDER_TPL : REPAIR_TPL;
   $("#msgTpl").innerHTML = Object.entries(T).map(([k, l]) => `<option value="${k}">${esc(l)}</option>`).join("");
-  $("#msgTpl").value = suggestTpl(kind, r);
+  $("#msgTpl").value = tpl && T[tpl] ? tpl : suggestTpl(kind, r);
   $("#msgTo").innerHTML = `To <span class="contact-line">${esc(r.contact || "no contact given")}</span> · ${esc(r.name || "")} · <span class="tnum">${esc(r.number)}</span>`;
   fillMsg();
   $("#msgDrawer").classList.add("on"); $("#scrim").classList.add("on"); $("#msgDrawer").setAttribute("aria-hidden","false"); $("#closeMsg").focus();
@@ -2445,7 +2728,8 @@ function renderTrack(code, t, press){
       ${planRows(t.plan) ? `<div class="tr-pay"><p class="meta">Payments</p>${planSchedHTML(t.plan, !cancelled)}</div>` : ""}
       ${orderDue(t) ? `<div class="tr-pay"><p class="meta">${planRows(t.plan) ? "Make a payment" : "Payment"}</p><div id="trOrderPay"></div></div>` : ""}
       ${trackBillsHTML()}
-      ${!cancelled ? `<div id="trPlan"></div>` : ""}`;
+      ${!cancelled ? `<div id="trPlan"></div>` : ""}
+      ${t.status === "delivered" ? `<div id="trRate"></div>` : ""}`;
     const op = $("#trOrderPay");
     const pd0 = op && planDue(t), ob = op && billSlot(curBills(), pd0 ? "plan" : "order", pd0 ? pd0.idx : -1);
     if(op && ob && ["open","overdue"].includes(ob.status) && safeUrl(ob.url)){ op.innerHTML = invPayHTML(ob); }
@@ -2459,10 +2743,13 @@ function renderTrack(code, t, press){
     const declined = t.status === "declined";
     el.innerHTML = head("Repair", `${esc(t.model)}, ${esc(String(t.issue).toLowerCase())}`, slot(repairStamp(t, "lg" + P), "Repair"))
       + (declined ? "" : progressHTML(REPAIR_STEPS, t.status))
+      + (t.status === "received" && t.handoff && !t.gotAt && t.handoff !== "Mail-in" ? `<p class="tr-next">We'll grab it: ${esc(t.handoff)}. Put it in a bag or case with ${esc(code)} on it.</p>` : "")
       + `<p class="tr-next">${esc(planRows(t.plan) && ["approved","repairing","ready","returned"].includes(t.status) ? (isHeld(t) ? "It's fixed. Make payment 1 of your plan and we'll hand it back." : t.status === "ready" ? "It's fixed and ready to hand back. The rest of your plan is due on the dates below." : t.status === "returned" ? "It's back with you. Finish your plan on the dates below." : NEXT.repair[t.status] || "") : NEXT.repair[t.status] || "")}</p>
       <div class="tr-cells">
         <div><span class="meta">Price</span><b class="tnum">${quoteLabel(t) ? esc(quoteLabel(t)) : "Pending"}</b>${quoteLabel(t) ? "" : "<small>Posted after we look at it</small>"}</div>
         <div><span class="meta">Your answer</span><b>${t.decision === "approved" ? "Approved" : t.decision === "declined" ? "Declined" : quoteLabel(t) ? "Waiting on you" : "—"}</b></div>
+        ${t.handoff ? (() => { const back = t.backAt ? (t.backTo === "locker" ? "Back in your locker" : t.backTo === "mail" ? "Mailed back" : "Handed back") : "";
+          return `<div><span class="meta">${back ? "Hand-back" : t.gotAt ? "Hand-off" : "Pickup"}</span><b>${esc(back || (t.gotAt ? "We have it" : t.handoff))}</b><small>${esc(back ? fmtStamp(t.backAt) : t.gotAt ? "Picked up " + fmtStamp(t.gotAt) : t.backTo === "commons" ? "When it's fixed, we'll meet you in the Commons" : t.backTo === "locker" ? "When it's fixed, it goes back in your locker" : "")}</small></div>`; })() : ""}
         ${planCellHTML(t)}
         <div><span class="meta">Last update</span><b>${esc(fmtStamp(t.updatedAt))}</b></div>
       </div>
@@ -2472,13 +2759,73 @@ function renderTrack(code, t, press){
       ${trackOutHTML(t)}
       ${trackBillsHTML()}
       ${t.status === "quoted" ? `<div id="trDecide" class="tr-decide"></div>` : ""}
-      ${!declined && t.status !== "returned" ? `<div id="trPlan"></div>` : ""}`;
+      ${!declined && t.status !== "returned" ? `<div id="trPlan"></div>` : ""}
+      ${["returned","declined"].includes(t.status) ? `<div id="trRate"></div>` : ""}`;
   }
   renderPlanAsk(code, t);
+  if($("#trRate")) renderRate(code, t);
   if($("#trDecide") || $("#trPayBox")) refreshTrackDecide();
   const pr = el.querySelector(".prog");
   if(pr){ const now = pr.style.getPropertyValue("--p"); if(press && trackPct !== null && trackPct !== now && !reduceMotion){ pr.style.setProperty("--p", trackPct); requestAnimationFrame(() => requestAnimationFrame(() => pr.style.setProperty("--p", now))); } trackPct = now; }
   const cc = $("#copyCode"); if(cc) cc.onclick = async () => { try { await navigator.clipboard.writeText(code); toast("Code copied"); } catch(e){ toast(code); } };
+}
+/* ---------- How did we do? Ratings and feedback from the Track page ----------
+   Saved to feedback/{code}: stars, what went well, what could be better, a comment, and whether they want us to reach
+   out. A declined repair asks why instead. Only staff read the whole list. */
+const FB_GOOD = [["fast","Fast"],["price","Fair price"],["updates","Clear updates"],["booking","Easy to book"],["handoff","Easy hand-off"],["friendly","Friendly"],["quality","Works like new"]];
+const FB_BAD = [["slow","Took too long"],["price","Price higher than expected"],["updates","Not enough updates"],["booking","Hard to book"],["handoff","Hand-off was a hassle"],["issue","Problem came back"],["other","Something else"]];
+const FB_DECLINE = [["price","Too expensive"],["elsewhere","Fixed it somewhere else"],["wait","Didn't want to wait"],["quote","Just wanted a price"],["new","Getting a new one"],["other","Something else"]];
+const STAR_WORDS = ["", "Not good", "Could be better", "Okay", "Good", "Great"];
+const fbCache = {}; let fbEdit = null, fbDraft = null;
+const tagsOf = v => String(v || "").split(",").filter(Boolean);
+async function renderRate(code, t){
+  const box = $("#trRate"); if(!box) return;
+  const declined = t.kind !== "order" && t.status === "declined", kind = t.kind === "order" ? "order" : "repair";
+  if(!(code in fbCache)){ fbCache[code] = undefined; try { const sn = await db.doc("feedback/" + code).get(); fbCache[code] = sn.exists ? sn.data() : null; } catch(e){ fbCache[code] = null; } if(!$("#trRate")) return; }
+  const fb = fbCache[code];
+  if(fb && fbEdit !== code){
+    box.innerHTML = `<div class="rate done"><p class="meta">${declined ? "Thanks for telling us" : "Your rating"}</p>
+      ${fb.rating ? `<p class="stars-static" aria-label="${fb.rating} of 5 stars">${"★".repeat(fb.rating)}<span>${"★".repeat(5 - fb.rating)}</span></p>` : ""}
+      <p>${fb.followUp ? "We'll reach out within a school day about what's not right." : declined ? "That helps us price and plan better. If you change your mind, book again any time." : fb.rating >= 4 ? "Thank you. Know someone with a cracked screen? Send them our way." : "Thank you for being honest. We read every one and use it to get better."}</p>
+      <div class="row" style="gap:10px">${fb.rating >= 4 && !fb.followUp ? `<button type="button" class="btn btn-bone btn-sm" data-rshare>Copy our link</button>` : ""}<button type="button" class="btn btn-ghost btn-sm" data-redit>Change my answer</button></div></div>`;
+    box.querySelector("[data-redit]").onclick = () => { fbEdit = code; fbDraft = null; renderRate(code, t); };
+    const sh = box.querySelector("[data-rshare]"); if(sh) sh.onclick = async () => { try { await navigator.clipboard.writeText(siteUrl()); toast("Link copied"); } catch(e){ toast(siteUrl()); } };
+    return;
+  }
+  const d = fbDraft && fbDraft.code === code ? fbDraft : (fbDraft = { code, rating: fb ? fb.rating || 0 : 0, good:new Set(tagsOf(fb && fb.good)), bad:new Set(tagsOf(fb && fb.bad)), comment: fb ? fb.comment || "" : "", followUp: !!(fb && fb.followUp), quoteOk: !!(fb && fb.quoteOk), name: fb ? fb.name || "" : "" });
+  const chips = (list, set, grp) => `<div class="rate-chips" role="group">${list.map(([k, l]) => `<button type="button" class="chipbtn ${set.has(k) ? "on" : ""}" aria-pressed="${set.has(k)}" data-rtag="${grp}" data-k="${k}">${esc(l)}</button>`).join("")}</div>`;
+  box.innerHTML = `<form class="rate" novalidate>
+    <p class="meta">${declined ? "Quick question" : "How did we do?"}</p>
+    <h4>${declined ? "What made you decide not to fix it?" : kind === "order" ? "Rate your laptop order" : "Rate your repair"}</h4>
+    ${declined ? chips(FB_DECLINE, d.bad, "bad") : `<div class="stars" role="radiogroup" aria-label="Rating, 1 to 5 stars">${[1,2,3,4,5].map(n => `<label class="${n <= d.rating ? "on" : ""}"><input type="radio" name="rstar" value="${n}" ${n === d.rating ? "checked" : ""}><span aria-hidden="true">★</span><span class="sr-only">${n} star${n > 1 ? "s" : ""}, ${STAR_WORDS[n]}</span></label>`).join("")}</div>
+      <p class="rate-word">${d.rating ? STAR_WORDS[d.rating] : "Tap a star"}</p>
+      ${d.rating ? `${d.rating >= 4 ? "" : `<p class="meta">What could be better?</p>${chips(FB_BAD, d.bad, "bad")}`}<p class="meta">What went well?</p>${chips(FB_GOOD, d.good, "good")}${d.rating >= 4 ? `<p class="meta">Anything we could do better?</p>${chips(FB_BAD, d.bad, "bad")}` : ""}` : ""}`}
+    ${declined || d.rating ? `<div class="field"><label for="rComment">${declined ? "Anything else? (optional)" : "Tell us more (optional)"}</label><textarea id="rComment" maxlength="600" rows="3" placeholder="${declined ? "What price or timing would have worked?" : "What should we keep doing, or change?"}">${esc(d.comment)}</textarea></div>
+    ${declined ? "" : `<label class="check"><input type="checkbox" id="rFollow" ${d.followUp ? "checked" : ""}> <span>Something's still not right with it. Please reach out to me.</span></label>
+    <label class="check"><input type="checkbox" id="rQuote" ${d.quoteOk ? "checked" : ""}> <span>You can show my review on the site</span></label>
+    <div class="field" id="rNameWrap" ${d.quoteOk ? "" : "hidden"}><label for="rName">First name to show</label><input id="rName" maxlength="30" autocomplete="given-name" value="${esc(d.name)}"></div>`}
+    <p class="err" id="rErr" hidden></p>
+    <div class="row" style="gap:10px"><button type="submit" class="btn btn-bone btn-sm">Send</button>${fb ? `<button type="button" class="btn btn-ghost btn-sm" data-rcancel>Cancel</button>` : ""}</div>` : ""}
+  </form>`;
+  const f = box.querySelector("form");
+  const keep = () => { const c = $("#rComment"); if(c) d.comment = c.value; const fu = $("#rFollow"); if(fu) d.followUp = fu.checked; const q = $("#rQuote"); if(q) d.quoteOk = q.checked; const nm = $("#rName"); if(nm) d.name = nm.value; };
+  f.querySelectorAll('input[name="rstar"]').forEach(i => i.onchange = () => { keep(); d.rating = +i.value; renderRate(code, t); f.isConnected || setTimeout(() => $("#trRate .rate-word")?.focus?.(), 0); });
+  f.querySelectorAll("[data-rtag]").forEach(b => b.onclick = () => { keep(); const set = d[b.dataset.rtag]; set.has(b.dataset.k) ? set.delete(b.dataset.k) : set.add(b.dataset.k); b.classList.toggle("on"); b.setAttribute("aria-pressed", String(set.has(b.dataset.k))); });
+  const q = $("#rQuote"); if(q) q.onchange = () => { $("#rNameWrap").hidden = !q.checked; };
+  const cx = f.querySelector("[data-rcancel]"); if(cx) cx.onclick = () => { fbEdit = null; fbDraft = null; renderRate(code, t); };
+  f.onsubmit = async e => {
+    e.preventDefault(); keep();
+    const err = $("#rErr");
+    if(declined && !d.bad.size && !d.comment.trim()){ err.textContent = "Pick a reason or tell us in a few words."; err.hidden = false; return; }
+    if(!declined && !d.rating){ err.textContent = "Tap a star first."; err.hidden = false; return; }
+    if(d.quoteOk && !d.name.trim()){ err.textContent = "Add a first name to show, or uncheck the box."; err.hidden = false; return; }
+    const rec = { kind, at:nowIso(), model:String(kind === "order" ? (t.items || []).join(", ") : t.model || "").slice(0, 80),
+      ...(declined ? { declined:true } : { rating:d.rating }), good:[...d.good].join(",").slice(0, 200), bad:[...d.bad].join(",").slice(0, 200), comment:d.comment.trim().slice(0, 600),
+      followUp: !declined && d.followUp, quoteOk: !declined && d.quoteOk, ...(d.quoteOk && !declined ? { name:d.name.trim().split(/\s+/)[0].slice(0, 30) } : {}) };
+    const btn = f.querySelector('button[type="submit"]'); btn.disabled = true;
+    try { await db.doc("feedback/" + code).set(rec); fbCache[code] = rec; fbEdit = null; fbDraft = null; toast(declined ? "Thanks for telling us" : "Thanks for rating us"); renderRate(code, t); }
+    catch(er){ btn.disabled = false; err.textContent = "Couldn't send that. Try again in a moment."; err.hidden = false; }
+  };
 }
 /* ---------- Pay over time: ask for a plan from the Track page ---------- */
 let planReq = null, planUnsub = null, planPick = 3, planOpen = false;
@@ -2731,12 +3078,13 @@ $("#lockOffice").addEventListener("click", () => { lockOffice(); toast("Back off
 function openOffice(){
   isOwner = true; setLayer(1,"ok"); setLayer(2,"ok"); setLayer(3,"ok");
   $("#officeLock").hidden = true; $("#officeApp").hidden = false; showOffice(false);
-  fillSettingsForm(); renderToolsPanel(); bumpIdle();
+  fillSettingsForm(); renderToolsPanel(true); bumpIdle();
   officeUnsubs.push(db.collection("orders").onSnapshot(renderOrders, () => { $("#ownerNote").textContent = "The database refused access. Check that this account is listed under PARADOSIS/admins."; }));
   officeUnsubs.push(db.collection("repairs").onSnapshot(renderRepairs, () => {}));
   officeUnsubs.push(db.collection("billing").onSnapshot(snap => { bills = {}; snap.docs.forEach(d => bills[d.id] = d.data() || {}); if(lastOrdersSnap) renderOrders(lastOrdersSnap); if(lastRepairsSnap) renderRepairs(lastRepairsSnap); if(invCtx && $("#invDrawer").classList.contains("on")){ renderInvHist(); renderInvPlan(); } }, () => {}));
   officeUnsubs.push(db.collection("planreq").onSnapshot(snap => { planReqs = {}; snap.docs.forEach(d => planReqs[d.id] = d.data()); if(lastOrdersSnap) renderOrders(lastOrdersSnap); if(lastRepairsSnap) renderRepairs(lastRepairsSnap); }, () => {}));
   officeUnsubs.push(db.collection("inventory").onSnapshot(renderStock, () => {}));
+  officeUnsubs.push(db.collection("feedback").onSnapshot(snap => { fbAll = {}; snap.docs.forEach(d => { const v = d.data(); if(v && typeof v === "object") fbAll[d.id] = v; }); renderFeedback(); renderKpis(); }, () => {}));
   officeUnsubs.push(db.collection("payments").onSnapshot(snap => { allPayments = {}; snap.docs.forEach(d => { allPayments[d.id] = d.data() || {}; }); if(lastOrdersSnap) renderOrders(lastOrdersSnap); }, () => {}));
 }
 

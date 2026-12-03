@@ -160,6 +160,36 @@
           "slot": {
             ".validate": "newData.isString() && newData.val().length <= 80"
           },
+          "hall": {
+            ".validate": "newData.isString() && newData.val().length <= 40"
+          },
+          "pickDay": {
+            ".validate": "newData.isString() && newData.val().matches(/^\\d{4}-\\d{2}-\\d{2}$/)"
+          },
+          "pickSlot": {
+            ".validate": "newData.isString() && newData.val().length <= 60"
+          },
+          "access": {
+            ".validate": "newData.val() === 'meet' || newData.val() === 'open' || newData.val() === 'combo'"
+          },
+          "returnTo": {
+            ".validate": "newData.val() === 'locker' || newData.val() === 'commons'"
+          },
+          "gotAt": {
+            ".validate": "root.child('PARADOSIS/admins').child(auth.uid).val() === true && newData.isString() && newData.val().length <= 40"
+          },
+          "backAt": {
+            ".validate": "root.child('PARADOSIS/admins').child(auth.uid).val() === true && newData.isString() && newData.val().length <= 40"
+          },
+          "missed": {
+            ".validate": "root.child('PARADOSIS/admins').child(auth.uid).val() === true && newData.isNumber() && newData.val() >= 0 && newData.val() < 100"
+          },
+          "qc": {
+            ".validate": "root.child('PARADOSIS/admins').child(auth.uid).val() === true",
+            "$k": {
+              ".validate": "newData.isBoolean()"
+            }
+          },
           "name": {
             ".validate": "newData.isString() && newData.val().length > 0 && newData.val().length <= 80"
           },
@@ -365,6 +395,18 @@
               ".validate": "$p.matches(/^[a-z-]{2,20}$/) && newData.isString() && newData.val().length <= 80"
             }
           },
+          "handoff": {
+            ".validate": "newData.isString() && newData.val().length <= 80"
+          },
+          "backTo": {
+            ".validate": "newData.val() === 'locker' || newData.val() === 'commons' || newData.val() === 'mail'"
+          },
+          "gotAt": {
+            ".validate": "newData.isString() && newData.val().length <= 40"
+          },
+          "backAt": {
+            ".validate": "newData.isString() && newData.val().length <= 40"
+          },
           "$other": {
             ".validate": false
           },
@@ -448,6 +490,53 @@
           ".read": true,
           ".write": "auth != null && root.child('PARADOSIS/admins').child(auth.uid).val() === true",
           ".validate": "$code.matches(/^(RX|PD)-[A-Z0-9]{4}-[A-Z0-9]{4}$/)"
+        }
+      },
+      "feedback": {
+        ".read": "auth != null && root.child('PARADOSIS/admins').child(auth.uid).val() === true",
+        "$code": {
+          ".read": true,
+          ".write": "auth != null && (root.child('PARADOSIS/admins').child(auth.uid).val() === true || (newData.exists() && root.child('PARADOSIS/track/'+$code).exists() && (root.child('PARADOSIS/track/'+$code).child('status').val() === 'returned' || root.child('PARADOSIS/track/'+$code).child('status').val() === 'declined' || root.child('PARADOSIS/track/'+$code).child('status').val() === 'delivered') && !newData.child('handled').exists()))",
+          ".validate": "newData.hasChildren(['kind', 'at']) && (newData.hasChild('rating') || newData.child('declined').val() === true) && $code.matches(/^(PD|RX)-[A-Z0-9]{4}-[A-Z0-9]{4}$/)",
+          "kind": {
+            ".validate": "newData.val() === 'repair' || newData.val() === 'order'"
+          },
+          "rating": {
+            ".validate": "newData.isNumber() && newData.val() >= 1 && newData.val() <= 5"
+          },
+          "declined": {
+            ".validate": "newData.isBoolean()"
+          },
+          "good": {
+            ".validate": "newData.isString() && newData.val().length <= 200"
+          },
+          "bad": {
+            ".validate": "newData.isString() && newData.val().length <= 200"
+          },
+          "comment": {
+            ".validate": "newData.isString() && newData.val().length <= 600"
+          },
+          "followUp": {
+            ".validate": "newData.isBoolean()"
+          },
+          "quoteOk": {
+            ".validate": "newData.isBoolean()"
+          },
+          "name": {
+            ".validate": "newData.isString() && newData.val().length <= 30"
+          },
+          "model": {
+            ".validate": "newData.isString() && newData.val().length <= 80"
+          },
+          "at": {
+            ".validate": "newData.isString() && newData.val().length <= 40"
+          },
+          "handled": {
+            ".validate": "newData.isBoolean()"
+          },
+          "$other": {
+            ".validate": false
+          }
         }
       }
     }
