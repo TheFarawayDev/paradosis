@@ -2613,3 +2613,6 @@ b span[data-fee],h3 span[data-fee],h2 span[data-fee]{font:inherit!important;colo
 .rate-chips .chipbtn,.promo-ideas .chipbtn{width:100%;min-height:38px;padding:8px 10px;border-radius:10px;text-align:center;line-height:1.25}
 .promo-ideas .meta{grid-column:1/-1;margin:0}
 .lockbox .tagset .tg{flex:none}
+/* Steps and the price bar read as one plate: no rounded corners or shadow where they meet */
+.flow:has(+ .promo-strip[hidden] + .pricebar){border-bottom-left-radius:0!important;border-bottom-right-radius:0!important;margin-bottom:0!important;clip-path:inset(-40px -40px 0 -40px)}
+.flow + .promo-strip[hidden] + .pricebar{border-top-left-radius:0!important;border-top-right-radius:0!important;border-top:0!important;margin-top:0!important}
