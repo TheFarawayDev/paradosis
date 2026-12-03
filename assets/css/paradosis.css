@@ -2663,3 +2663,23 @@ b span[data-fee],h3 span[data-fee],h2 span[data-fee]{font:inherit!important;colo
 #deviceTabs{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:4px;width:100%}
 #deviceTabs button{justify-content:center;white-space:nowrap;min-width:0}
 @media (max-width:560px){#deviceTabs{grid-template-columns:1fr 1fr}}
+
+/* Policies: the document list scrolls on its own when it's taller than the screen */
+@media (min-width:861px){.pol-nav{max-height:calc(100vh - 110px);overflow-y:auto;overscroll-behavior:contain}}
+.pol-nav a small{font-weight:400}
+/* Autopay on the Track page */
+.autopay{margin-top:14px;border:1px solid var(--line-strong);border-radius:var(--rad-sm);background:var(--sheet-2)}
+.autopay.on{padding:14px 16px;display:grid;gap:8px}
+.autopay.on.fail{border-color:var(--bad);box-shadow:inset 3px 0 0 var(--bad)}
+.autopay.on .ap-head{display:flex;flex-wrap:wrap;align-items:center;gap:8px 10px}
+.autopay>summary{list-style:none;display:grid;grid-template-columns:auto minmax(0,1fr);align-items:center;gap:12px;padding:14px 16px;cursor:pointer}
+.autopay>summary::-webkit-details-marker{display:none}
+.autopay>summary b{display:block;font-size:15.5px}
+.autopay>summary small{display:block;font-size:13px;color:var(--ink-soft);margin-top:2px}
+.autopay[open]>summary{border-bottom:1px solid var(--line)}
+.autopay [data-apform]{padding:14px 16px}
+.ap-body{display:grid;gap:12px}
+.ap-mandate{padding:12px 14px;border:1px dashed var(--line-strong);border-radius:var(--rad-sm);font-size:13.5px;line-height:1.55;max-height:220px;overflow:auto}
+.ap-mandate p{margin:0}
+.note.sm{font-size:12.5px}
+.autopay>summary::after,.autopay>summary::before{display:none!important;content:none!important}
