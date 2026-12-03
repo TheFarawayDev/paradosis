@@ -88,7 +88,7 @@ header.top{position:sticky;top:env(safe-area-inset-top,0px);z-index:20;backgroun
 .hero h1{font-size:clamp(40px,5.4vw,76px)}
 .hero h1 .bone{color:var(--bone)}
 .hero .lede{margin-top:20px;font-size:17.5px;color:var(--ink-soft);max-width:31em}
-.hero .row{margin-top:26px}
+.hero .row,.hero .btn-row{margin-top:28px}
 .facts{margin-top:30px;display:grid;grid-template-columns:repeat(3,1fr);border-top:1px solid var(--line)}
 .facts div{padding:14px 14px 0 0;display:grid;gap:4px;align-content:start}
 .facts div+div{padding-left:14px;border-left:1px solid var(--line)}
