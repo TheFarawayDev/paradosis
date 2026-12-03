@@ -2403,8 +2403,8 @@ b span[data-fee],h3 span[data-fee],h2 span[data-fee]{font:inherit!important;colo
 .kit-parts{display:flex;flex-direction:column;gap:8px;margin-top:14px;padding-top:12px;border-top:1px dashed var(--line-strong)}
 .kit-parts .note{margin:0}
 .kp-list{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:6px}
-.kp-list li{position:relative}
-.kp-list a{display:flex;flex-direction:column;gap:1px;padding:8px 12px;border:1px solid var(--line-strong);border-radius:var(--rad-sm);background:var(--sheet-2);color:var(--ink);text-decoration:none}
+.kp-list li{position:relative;display:flex;gap:6px;align-items:stretch}
+.kp-list a{position:relative;flex:1;min-width:0;display:flex;flex-direction:column;gap:1px;padding:8px 12px;border:1px solid var(--line-strong);border-radius:var(--rad-sm);background:var(--sheet-2);color:var(--ink);text-decoration:none}
 .kp-list a:hover{border-color:var(--bone)}
 .kp-list b{font-size:14px;font-weight:600}
 .kp-list small{font-size:12px;color:var(--ink-soft)}
@@ -2477,3 +2477,17 @@ b span[data-fee],h3 span[data-fee],h2 span[data-fee]{font:inherit!important;colo
 .kp-out{color:var(--bad);border-color:color-mix(in srgb,var(--bad) 45%,transparent)}
 .tr-out{display:flex;flex-direction:column;gap:6px;padding:14px 16px;border:1px solid var(--line-strong);border-left:4px solid var(--bad);border-radius:var(--rad-sm);background:var(--panel)}
 .tr-out p{margin:0}
+
+/* a store out of the part for this model */
+.kp-list a:has(.kp-best){padding-right:96px}
+.kp-sout{flex:none;align-self:stretch;min-width:64px;padding:0 10px;border:1px solid var(--line-strong);border-radius:var(--rad-sm);background:transparent;color:var(--ink-soft);font:600 12px var(--f-mono);letter-spacing:.04em;cursor:pointer}
+.kp-sout:hover{border-color:var(--bad);color:var(--bad)}
+.kp-sout:disabled{opacity:.5;cursor:wait}
+.kp-list li.is-out a{opacity:.62;border-style:dashed;box-shadow:none!important;border-color:var(--line-strong)!important}
+.kp-list li.is-out b{text-decoration:line-through;text-decoration-thickness:1px}
+.kp-list li.is-out small{color:var(--bad)}
+.kp-list li.is-out .kp-sout{color:var(--good);border-color:var(--good)}
+.gap-list span{display:flex;flex-direction:column;gap:2px;min-width:0}
+.gap-list small{font-size:12px;color:var(--ink-soft)}
+#gapList .meta{margin:10px 0 6px}
+#gapList .meta:first-child{margin-top:0}
