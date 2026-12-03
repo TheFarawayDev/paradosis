@@ -2616,3 +2616,28 @@ b span[data-fee],h3 span[data-fee],h2 span[data-fee]{font:inherit!important;colo
 /* Steps and the price bar read as one plate: no rounded corners or shadow where they meet */
 .flow:has(+ .promo-strip[hidden] + .pricebar){border-bottom-left-radius:0!important;border-bottom-right-radius:0!important;margin-bottom:0!important;clip-path:inset(-40px -40px 0 -40px)}
 .flow + .promo-strip[hidden] + .pricebar{border-top-left-radius:0!important;border-top-right-radius:0!important;border-top:0!important;margin-top:0!important}
+
+/* FAQ: each question is its own card. Two columns that stack independently, so opening one never leaves a hole beside it. */
+#faq .faq{display:block;columns:2 340px;column-gap:14px;padding:0!important;background:transparent!important;border:0!important;box-shadow:none!important;border-radius:0!important;-webkit-backdrop-filter:none!important;backdrop-filter:none!important;counter-reset:faq}
+#faq .faq details{break-inside:avoid;display:block;margin:0 0 12px;padding:0;border:1px solid var(--blk-line,var(--line-strong));border-radius:var(--blk-rad,10px);background:var(--sheet-1,var(--panel))!important;box-shadow:var(--lift,none);overflow:hidden;counter-increment:faq;transition:border-color .2s,box-shadow .2s}
+#faq .faq details:hover{border-color:var(--ink-faint)}
+#faq .faq details[open]{border-color:var(--ink-faint);box-shadow:inset 3px 0 0 var(--royal-hi,var(--ink)),var(--lift,none)}
+#faq .faq summary{display:grid;grid-template-columns:auto minmax(0,1fr) auto;align-items:center;gap:14px;padding:16px 16px 16px 18px;font:600 15.5px/1.35 var(--f-body);color:var(--ink-strong,var(--ink));border-radius:inherit}
+#faq .faq summary::before{content:counter(faq,decimal-leading-zero);font:500 11.5px var(--f-mono);letter-spacing:.06em;color:var(--ink-faint);min-width:20px}
+#faq .faq summary::after{content:"";width:28px;height:28px;border-radius:50%;border:1px solid var(--line-strong);background:
+  linear-gradient(var(--ink),var(--ink)) center/11px 1.5px no-repeat,
+  linear-gradient(var(--ink),var(--ink)) center/1.5px 11px no-repeat;transition:transform .25s,background-color .2s,border-color .2s}
+#faq .faq details[open] summary::after{transform:rotate(45deg);border-color:var(--ink);background-color:var(--sheet-3,transparent)}
+#faq .faq summary:hover::after{border-color:var(--ink-faint)}
+#faq .faq summary:focus-visible{outline:2px solid var(--royal-hi,var(--ink));outline-offset:-2px}
+#faq .faq details p{margin:0;padding:0 18px 18px 52px;font-size:15px;line-height:1.62;color:var(--ink-soft);max-width:none}
+#faq .faq details p b{color:var(--ink)}
+#faq .faq details[open] summary{padding-bottom:10px}
+@media (max-width:760px){#faq .faq{columns:1}#faq .faq details p{padding-left:18px}}
+/* open and close smoothly where the browser can */
+@supports (interpolate-size:allow-keywords){
+  #faq .faq{interpolate-size:allow-keywords}
+  #faq .faq details::details-content{block-size:0;overflow:hidden;transition:block-size .28s ease,content-visibility .28s allow-discrete}
+  #faq .faq details[open]::details-content{block-size:auto}
+}
+@media (prefers-reduced-motion:reduce){#faq .faq details::details-content,#faq .faq summary::after{transition:none}}
