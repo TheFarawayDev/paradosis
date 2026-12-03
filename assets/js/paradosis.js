@@ -1404,7 +1404,7 @@ function renderMyRepair(r){
 }
 function applySettings(s){
   if(s){
-    settings = { ...DEFAULTS, ...s, amazon:{ ...DEFAULTS.amazon, ...(s.amazon||{}) }, addonPrices:{ ...DEFAULTS.addonPrices, ...(s.addonPrices||{}) }, stock:{ ...(s.stock||{}) }, promos: Array.isArray(s.promos) ? s.promos : Object.values(s.promos || {}), partGaps: (Array.isArray(s.partGaps) ? s.partGaps : Object.values(s.partGaps || {})).filter(x => typeof x === "string"), outOfStock: (Array.isArray(s.outOfStock) ? s.outOfStock : Object.values(s.outOfStock || {})).filter(x => typeof x === "string"), fees:{ ...DEFAULTS.fees, ...(s.fees||{}) }, pay:{ ...DEFAULTS.pay, ...(s.pay||{}) }, repairPrices:{ ...(s.repairPrices||{}) }, tools:{ ...(s.tools||{}) } };
+    settings = { ...DEFAULTS, ...s, amazon:{ ...DEFAULTS.amazon, ...(s.amazon||{}) }, addonPrices:{ ...DEFAULTS.addonPrices, ...(s.addonPrices||{}) }, stock:{ ...(s.stock||{}) }, promos: Array.isArray(s.promos) ? s.promos : Object.values(s.promos || {}), partGaps: (Array.isArray(s.partGaps) ? s.partGaps : Object.values(s.partGaps || {})).filter(x => typeof x === "string"), outOfStock: (Array.isArray(s.outOfStock) ? s.outOfStock : Object.values(s.outOfStock || {})).filter(x => typeof x === "string"), storeOut: (Array.isArray(s.storeOut) ? s.storeOut : Object.values(s.storeOut || {})).filter(x => typeof x === "string"), fees:{ ...DEFAULTS.fees, ...(s.fees||{}) }, pay:{ ...DEFAULTS.pay, ...(s.pay||{}) }, repairPrices:{ ...(s.repairPrices||{}) }, tools:{ ...(s.tools||{}) } };
     if(!Array.isArray(settings.slots) || !settings.slots.length) settings.slots = DEFAULTS.slots.slice();
   }
   renderLineup(); renderMenu(); if(view==="cart") renderCart();
@@ -1489,7 +1489,7 @@ $("#settingsForm").addEventListener("submit", async e => {
   document.querySelectorAll("[data-rp]").forEach(i => { if(i.value.trim()) repairPrices[i.dataset.rp] = i.value.trim(); });
   const lo = Math.max(0, parseInt($("#s-min").value) || 0), hi = Math.max(lo+1, parseInt($("#s-max").value) || 7);
   const next = { amazon, addonPrices, stock, promos, fees, discount: Math.max(0, parseFloat($("#s-discount").value) || 0), kitSave: Math.max(0, parseFloat($("#s-kit").value) || 0), repairPrices, pay:{ cashapp:$("#s-cashapp").value.trim(), paypal:$("#s-paypal").value.trim() },
-    slots: $("#s-slots").value.split("\n").map(s=>s.trim()).filter(Boolean), contact: $("#s-contact").value.trim(), siteUrl: $("#s-site").value.trim() || DEFAULTS.siteUrl, tools: settings.tools || {}, partGaps: partGapList(), outOfStock: (settings.outOfStock || []).slice(0, 300), leadMin:lo, leadMax:hi };
+    slots: $("#s-slots").value.split("\n").map(s=>s.trim()).filter(Boolean), contact: $("#s-contact").value.trim(), siteUrl: $("#s-site").value.trim() || DEFAULTS.siteUrl, tools: settings.tools || {}, partGaps: partGapList(), storeOut: storeOutList(), outOfStock: (settings.outOfStock || []).slice(0, 300), leadMin:lo, leadMax:hi };
   try { await db.doc("settings").set(next); toast("Settings saved"); } catch(err){ toast("Couldn't save settings"); }
 });
 /* Settings: part options that are out of stock. Tap one to mark it out (saved right away); students see it greyed out. */
@@ -1515,12 +1515,19 @@ function renderOutList(){
 /* Settings: parts staff marked that iFixit didn't have */
 function renderGapList(){
   const box = $("#gapList"); if(!box) return;
-  const list = partGapList();
-  box.innerHTML = list.length ? `<ul class="gap-list">${list.map(k => { const [m, p] = k.split("|"); return `<li><span><b>${esc(p)}</b> for ${esc(m.replace(/\b\w/g, c => c.toUpperCase()))}</span><button type="button" class="qx" data-gapx="${esc(k)}" aria-label="Remove ${esc(p)} for ${esc(m)}">×</button></li>`; }).join("")}</ul>`
-    : `<p class="note">None yet. On a repair's References panel, tap <b>iFixit didn't have it</b> and that model and part goes here, so next time the other stores come first.</p>`;
+  const title = m => m.replace(/\b\w/g, c => c.toUpperCase()).replace(/\bI(phone|pad|mac)\b/g, (x, w) => "i" + w[0].toUpperCase() + w.slice(1)).replace(/\bMacbook\b/g, "MacBook");
+  const storeName = id => (STORES[id] || {}).name || id;
+  const outs = storeOutList().map(splitStoreOut), gaps = partGapList();
+  const outHTML = outs.length ? `<p class="meta">Out of stock at a store</p><ul class="gap-list">${outs.map(o => `<li><span><b>${esc(o.part)}</b> for ${esc(title(o.model))}<small>Out at ${esc(storeName(o.store))} since ${esc(ymdDay(o.day))}. Back on the list ${esc(ymdDay(plusDays(o.day, STORE_OUT_DAYS)))}.</small></span><button type="button" class="qx" data-soutx="${esc(o.key)}" aria-label="${esc(storeName(o.store))} has the ${esc(o.part)} again">×</button></li>`).join("")}</ul>` : "";
+  const gapHTML = gaps.length ? `<p class="meta">iFixit doesn't sell</p><ul class="gap-list">${gaps.map(k => { const [m, p] = k.split("|"); return `<li><span><b>${esc(p)}</b> for ${esc(title(m))}</span><button type="button" class="qx" data-gapx="${esc(k)}" aria-label="Remove ${esc(p)} for ${esc(m)}">×</button></li>`; }).join("")}</ul>` : "";
+  box.innerHTML = (outHTML + gapHTML) || `<p class="note">None yet. On a repair's References panel, tap <b>Out</b> next to a store that doesn't have the part. For that model and part, the store drops to the bottom for ${STORE_OUT_DAYS} days and the next one becomes Start here.</p>`;
   box.querySelectorAll("[data-gapx]").forEach(b => b.onclick = async () => {
     const partGaps = partGapList().filter(x => x !== b.dataset.gapx);
-    try { await db.doc("settings").set({ ...settings, partGaps }); settings.partGaps = partGaps; renderGapList(); toast("Removed"); } catch(e){ toast("Couldn't save. Try again."); }
+    try { await db.doc("settings").set({ ...settings, partGaps }); settings.partGaps = partGaps; renderGapList(); if(lastRepairsSnap) renderRepairs(lastRepairsSnap); toast("Removed"); } catch(e){ toast("Couldn't save. Try again."); }
+  });
+  box.querySelectorAll("[data-soutx]").forEach(b => b.onclick = async () => {
+    const storeOut = storeOutList().filter(x => splitStoreOut(x).key !== b.dataset.soutx);
+    try { await db.doc("settings").set({ ...settings, storeOut }); settings.storeOut = storeOut; renderGapList(); if(lastRepairsSnap) renderRepairs(lastRepairsSnap); toast("Back on the list"); } catch(e){ toast("Couldn't save. Try again."); }
   });
 }
 
@@ -1716,6 +1723,21 @@ const modelOf = r => (r.brand && r.brand !== "Other" && !String(r.model).toLower
 /* Staff can mark "iFixit didn't have it" for a model and part; next time the other stores come first. */
 const gapKey = r => `${modelOf(r).toLowerCase().replace(/\s+/g, " ").trim()}|${PART[r.issue] || String(r.issue || "").toLowerCase()}`;
 const partGapList = () => (settings.partGaps || []).filter(x => typeof x === "string").slice(0, 200);
+/* A store out of a part for one model: "model|part|store~YYYY-MM-DD". Stores restock, so a mark lapses after 30 days. */
+const STORE_OUT_DAYS = 30;
+const storeKey = (r, id) => gapKey(r) + "|" + id;
+function storeOutList(){
+  const cut = Date.now() - STORE_OUT_DAYS * 864e5;
+  return (settings.storeOut || []).filter(x => typeof x === "string" && /\|[a-z]+~\d{4}-\d{2}-\d{2}$/.test(x) && Date.parse(x.slice(-10) + "T23:59:59") >= cut).slice(0, 400);
+}
+function storeOutDate(r, id){ const k = storeKey(r, id) + "~"; const e = storeOutList().find(x => x.startsWith(k) && x.length === k.length + 10); return e ? e.slice(-10) : ""; }
+function splitStoreOut(x){
+  const day = x.slice(-10), rest = x.slice(0, -11), i = rest.lastIndexOf("|"), j = rest.lastIndexOf("|", i - 1);
+  return { model: rest.slice(0, j), part: rest.slice(j + 1, i), store: rest.slice(i + 1), day, key: rest };
+}
+const ymdDay = ymd => { const d = new Date(ymd + "T12:00:00"); return isNaN(d) ? ymd : shortDay(d); };
+const plusDays = (ymd, n) => { const d = new Date(ymd + "T12:00:00"); d.setDate(d.getDate() + n); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`; };
+const localYmd = () => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`; };
 function partSources(r){
   const part = PART[r.issue] || r.issue;
   const ch = r._ch || {};
@@ -1732,7 +1754,10 @@ function partSources(r){
   if((ch.grade === "aftermarket" || ch.grade === "refurb") && r.device !== "laptop") order = ["sentrix", "injured", ...order.filter(x => !["sentrix","injured"].includes(x))];
   if(ch.grade === "genuine" && apple) order = ["apple", ...order];
   if(ch.grade === "genuine" && isSamsung(r)) order = ["samsung", ...order.filter(x => x !== "samsung")];
-  return { part: what, q, level, marked, choice: r._ch ? choiceWords(r.device, r.issue, ch) : "", why: marked ? "You marked that iFixit didn't have this one." : rule ? rule.why : "", links:[...new Set(order)].map(id => ({ id, ...STORES[id], u:STORES[id].url(q) })) };
+  // Stores marked out of this part for this model drop to the bottom until the mark lapses.
+  const links = [...new Set(order)].map(id => ({ id, ...STORES[id], u:STORES[id].url(q), outOn: storeOutDate(r, id) }));
+  const sorted = [...links.filter(l => !l.outOn), ...links.filter(l => l.outOn)];
+  return { part: what, q, level, marked, choice: r._ch ? choiceWords(r.device, r.issue, ch) : "", why: marked ? "You marked that iFixit doesn't sell this one." : rule ? rule.why : "", links: sorted, first: sorted.find(l => !l.outOn) || null, allOut: sorted.every(l => l.outOn) };
 }
 function partsHTML(r){
   const list = partChoices(r);
@@ -1741,14 +1766,15 @@ function partsHTML(r){
 function partHTML(r){
   if(!PART[r.issue]) return "";
   const ps = partSources(r);
-  return `<div class="kit-parts kp-${ps.level}"><p class="meta">Where to buy the ${esc(ps.part)} <span class="slash">//</span> ${ps.links[0].id !== "ifixit" ? `start with ${esc(ps.links[0].name)}` : ps.level === "maybe" ? "check iFixit, then these" : "iFixit first"}</p>
+  return `<div class="kit-parts kp-${ps.level}"><p class="meta">Where to buy the ${esc(ps.part)} <span class="slash">//</span> ${!ps.first ? "every store is out" : ps.first.id !== "ifixit" ? `start with ${esc(ps.first.name)}` : ps.level === "maybe" ? "check iFixit, then these" : "iFixit first"}</p>
     ${r._out ? `<p class="note c-bad"><b>Out of stock for this order.</b> Message them with the options below, then change their pick when they answer.</p>` : ""}
     ${ps.choice ? `<p class="note">They chose <b>${esc(ps.choice)}</b>${/your recommendation/i.test(ps.choice) ? ". Pick the grade that fits and say why in the quote." : ". The searches look for that."}</p>` : ""}
     ${ps.why ? `<p class="note ${ps.level === "gap" ? "c-warn" : ""}">${esc(ps.why)}${ps.level === "gap" ? " Try these first." : ""}</p>` : ""}
-    <ol class="kp-list">${ps.links.map((l, i) => `<li><a href="${esc(l.u)}" target="_blank" rel="noopener noreferrer"><b>${esc(l.name)}${l.id === "ifixit" && ps.level === "gap" ? " (often out)" : ""} ↗</b><small>${esc(l.why)}</small></a>${i === 0 ? `<span class="kp-best">Start here</span>` : ""}</li>`).join("")}</ol>
+    ${ps.allOut ? `<p class="note c-bad"><b>Every store here is marked out.</b> Check again, or tap <b>Out of stock for this order</b> below to tell them and offer another part.</p>` : ""}
+    <ol class="kp-list">${ps.links.map(l => `<li class="${l.outOn ? "is-out" : ""}"><a href="${esc(l.u)}" target="_blank" rel="noopener noreferrer"><b>${esc(l.name)}${l.id === "ifixit" && ps.level === "gap" && !l.outOn ? " (often out)" : ""} ↗</b><small>${l.outOn ? `Out of stock since ${esc(ymdDay(l.outOn))}. Back on the list ${esc(ymdDay(plusDays(l.outOn, STORE_OUT_DAYS)))}.` : esc(l.why)}</small>${ps.first && l.id === ps.first.id ? `<span class="kp-best">Start here</span>` : ""}</a><button type="button" class="kp-sout" data-sout="${esc(r.id)}" data-sissue="${esc(r.issue)}" data-sstore="${esc(l.id)}" aria-label="${l.outOn ? `${esc(l.name)} has it again` : `${esc(l.name)} is out of stock`}">${l.outOn ? "Has it" : "Out"}</button></li>`).join("")}</ol>
     ${r._ch ? `<div class="kp-change"><span class="meta">Change their pick</span>${partQuestions(r.device, r.issue, r._ch).map(q => `<label class="kp-sel"><span>${esc(q.label)}</span><select data-pchg="${esc(r.id)}" data-pslug="${esc(partSlug(r.issue))}" data-pkey="${q.key}">${q.opts.map(o => `<option value="${o[0]}" ${o[0] === r._ch[q.key] ? "selected" : ""}>${esc(o[1])}${o.out ? " (out of stock)" : ""}</option>`).join("")}</select></label>`).join("")}</div>` : ""}
     <div class="row" style="gap:12px;flex-wrap:wrap"><button type="button" class="btn btn-ghost btn-sm ${r._out ? "" : "kp-out"}" data-pout="${esc(r.id)}" data-pslug="${esc(partSlug(r.issue))}">${r._out ? "Back in stock" : "Out of stock for this order"}</button>
-    <button type="button" class="linkbtn" data-gapmark="${esc(r.id)}" data-gapissue="${esc(r.issue)}">${ps.marked ? "iFixit has it after all" : "iFixit didn't have it"}</button></div></div>`;
+    <button type="button" class="linkbtn" data-gapmark="${esc(r.id)}" data-gapissue="${esc(r.issue)}">${ps.marked ? "iFixit sells it after all" : "iFixit doesn't sell this"}</button></div></div>`;
 }
 const PART = { "Cracked screen":"screen", "Screen":"screen", "Battery":"battery", "Charging port":"charging port", "Won't charge":"charging port", "Back glass":"back glass", "Camera":"camera", "Speaker or mic":"speaker", "Keyboard or trackpad":"keyboard", "Hinge":"hinges" };
 const KIT_INCLUDES = ["phillips","pentalobe","triwing","torx","spudger","suction","tweezers"];
@@ -1761,7 +1787,7 @@ function kitHTML(r){
   const model = (r.brand && r.brand !== "Other" && !String(r.model).toLowerCase().includes(r.brand.toLowerCase().split(" ")[0]) ? r.brand + " " : "") + (r.model || "");
   const kitCovers = missing.filter(t => KIT_INCLUDES.includes(t));
   const ps = part ? partSources({ ...r, issue:firstPart.issue, _ch:firstPart.choice }) : null;
-  const firstTime = part && missing.length && ps.level === "gap" ? `<div class="kit-tip"><b>First time doing this one?</b> iFixit usually doesn't have this ${esc(part)}, so buy the part from ${esc(ps.links[0].name)} and get the opening tools separately (links under Tools).</div>` : part && missing.length ? `<div class="kit-tip"><b>First time doing this one?</b> Buy the ${esc(part)} as a fix kit. It comes with the part plus the opening tools and drivers${kitCovers.length ? `, which covers ${kitCovers.length} of the ${missing.length} tools you're missing` : ""}.
+  const firstTime = part && missing.length && ps.level === "gap" ? `<div class="kit-tip"><b>First time doing this one?</b> iFixit usually doesn't have this ${esc(part)}, so buy the part from ${esc((ps.first || ps.links[0]).name)} and get the opening tools separately (links under Tools).</div>` : part && missing.length ? `<div class="kit-tip"><b>First time doing this one?</b> Buy the ${esc(part)} as a fix kit. It comes with the part plus the opening tools and drivers${kitCovers.length ? `, which covers ${kitCovers.length} of the ${missing.length} tools you're missing` : ""}.
       <span class="row" style="gap:8px;margin-top:8px"><a class="btn btn-bone btn-sm" href="https://www.ifixit.com/Search?query=${encodeURIComponent(model + " " + part + " fix kit")}" target="_blank" rel="noopener noreferrer">${esc(part[0].toUpperCase() + part.slice(1))} fix kit on iFixit ↗</a><a class="btn btn-ghost btn-sm" href="https://www.amazon.com/s?k=${encodeURIComponent(model + " " + part + " replacement kit with tools")}" target="_blank" rel="noopener noreferrer">With tools on Amazon ↗</a>${kitCovers.length ? `<button class="btn btn-ghost btn-sm" type="button" data-gotkit="${esc(kitCovers.join(","))}">I bought the kit</button>` : ""}</span></div>` : "";
   return `<div class="kit">
     <div><p class="meta">References <span class="slash">//</span> ${esc(r.model)}, ${esc(issuesOf(r).join(", "))}</p>
@@ -1937,6 +1963,16 @@ function renderRepairs(snap){
     const partGaps = on ? [k, ...list].slice(0, 200) : list.filter(x => x !== k);
     try { await db.doc("settings").set({ ...settings, partGaps }); settings.partGaps = partGaps; toast(on ? `Noted. Next ${modelOf(r)} ${PART[r.issue]}, the other stores come first.` : "OK, iFixit is back on top for this one"); renderRepairs(lastRepairsSnap); renderGapList(); }
     catch(e){ toast("Couldn't save that. Try again."); }
+  });
+  document.querySelectorAll("[data-sout]").forEach(b => b.onclick = async () => {
+    const r0 = byId[b.dataset.sout], st = STORES[b.dataset.sstore]; if(!r0 || !st) return;
+    const r = { ...r0, issue: b.dataset.sissue || r0.issue };
+    const k = storeKey(r, b.dataset.sstore), on = !storeOutDate(r, b.dataset.sstore);
+    const rest = storeOutList().filter(x => splitStoreOut(x).key !== k);
+    const storeOut = on ? [k + "~" + localYmd(), ...rest].slice(0, 400) : rest;
+    b.disabled = true;
+    try { await db.doc("settings").set({ ...settings, storeOut }); settings.storeOut = storeOut; toast(on ? `${st.name} marked out of the ${modelOf(r)} ${PART[r.issue] || r.issue}. It goes to the bottom for ${STORE_OUT_DAYS} days.` : `${st.name} is back on the list`); renderRepairs(lastRepairsSnap); renderGapList(); }
+    catch(e){ b.disabled = false; toast("Couldn't save that. Try again."); }
   });
   document.querySelectorAll("[data-gotkit]").forEach(b => b.onclick = async () => {
     const add = {}; b.dataset.gotkit.split(",").forEach(t => { add[t] = true; });
