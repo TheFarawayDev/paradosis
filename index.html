@@ -9,7 +9,7 @@
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='-60 -60 120 120'%3E%3Crect x='-60' y='-60' width='120' height='120' rx='18' fill='%23152a3f'/%3E%3Cg fill='none' stroke='%23ece7db' stroke-width='6' stroke-linecap='round'%3E%3Ccircle r='46'/%3E%3Cpath d='M0.00 -12.00L45.91 2.92 M7.05 -9.71L35.43 29.34 M11.41 -3.71L11.41 44.56 M11.41 3.71L-16.96 42.76 M7.05 9.71L-38.85 24.62 M0.00 12.00L-45.91 -2.92 M-7.05 9.71L-35.43 -29.34 M-11.41 3.71L-11.41 -44.56 M-11.41 -3.71L16.96 -42.76 M-7.05 -9.71L38.85 -24.62'/%3E%3C/g%3E%3C/svg%3E">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Archivo:wdth,wght@62..125,400..900&family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:wght@400;500;600&display=swap">
-<link rel="stylesheet" href="assets/css/paradosis.css?v=20261203k">
+<link rel="stylesheet" href="assets/css/paradosis.css?v=20261208a">
 </head>
 <body>
 <svg width="0" height="0" style="position:absolute" aria-hidden="true">
@@ -52,13 +52,13 @@
   <div class="wrap">
     <div class="hero rhero" data-noshop>
       <div>
-        <h1 class="x" style="margin-top:0">Repairs that come to you <span class="slash">//</span> <span class="bone">honest price, always.</span></h1>
+        <h1 class="x" style="margin-top:0">Repairs that come to you<span class="h1-sub"><span class="slash">//</span> Honest price, always</span></h1>
         <p class="lede">Phones, tablets, laptops, and game consoles for Fort Wayne students. We pick it up, fix it on our bench, and bring it back, or you mail it in. You pay what the part cost us plus a <span data-fee="base">$50</span> base fee, and Indiana sales tax on the part. No markup, no hidden fees.</p>
         <div class="btn-row hero-btns"><a class="btn btn-bone" href="#repairs">Book a repair</a><a class="btn btn-ghost" href="#track">Track a repair</a></div>
         <div class="promo-strip" data-promostrip hidden></div>
         <div class="facts">
-          <div><b class="tnum"><span data-fee="base">$50</span></b><span>Base fee, plus the part at what we paid</span></div>
           <div><b class="tnum">1–5 days</b><span>Typical turnaround, in school days</span></div>
+          <div><b>Free quote</b><span>Nothing is fixed until you approve the price</span></div>
           <div><b>30 days</b><span>Free re-fix if our repair fails</span></div>
         </div>
       </div>
@@ -85,7 +85,7 @@
     </div>
     <div class="hero" data-shop>
       <div>
-        <h1 class="x" style="margin-top:0">Your school laptop <span class="slash">//</span> <span class="bone">yours to keep.</span></h1>
+        <h1 class="x" style="margin-top:0">Your school laptop<span class="h1-sub"><span class="slash">//</span> Yours to keep</span></h1>
         <p class="lede">The same model your grade carries every day, reset and unlocked for personal use. Usually in your hands in about a week. We fix phones, tablets, laptops, and game consoles too.</p>
         <div class="btn-row hero-btns"><a class="btn btn-bone" href="#laptops">Shop laptops</a><a class="btn btn-ghost" href="#repairs">Book a repair</a></div>
         <div class="facts">
@@ -120,11 +120,6 @@
       <a class="tile" href="#laptops" data-shop><span class="meta">Shop</span><b>Laptops by grade</b><span id="tileFrom">HP, Dell, and Lenovo, reset and tested.</span><span class="go">Browse the lineup →</span></a>
       <a class="tile" href="#repairs"><span class="meta">Service</span><b>Phone, tablet, laptop &amp; console repair</b><span>Free quote first. Nothing is fixed until you approve the price.</span><span class="go">Book a repair →</span></a>
       <form class="tile tile-track" id="homeTrack" novalidate><span class="meta">Track</span><b>Have a code?</b><label class="sr" for="homeCode">Tracking code</label><input id="homeCode" placeholder="PD-XXXX-XXXX" autocomplete="off" spellcheck="false" autocapitalize="characters"><button class="btn btn-bone btn-sm" type="submit">Track</button></form>
-    </div>
-    <div class="guarantee home-g" data-noshop>
-      <div><b>Price first</b><p>We look for free and post an itemized price. Nothing is fixed until you approve it.</p></div>
-      <div><b>No markup</b><p>The part at exactly what we paid, plus the <span data-fee="base">$50</span> base fee. No rush or service fees. Indiana sales tax (7%) applies to the part only.</p></div>
-      <div><b>Backed for 30 days</b><p>If our repair fails, we fix it again for free.</p></div>
     </div>
     <div class="guarantee home-g" data-shop>
       <div><b>Reset clean</b><p>Factory reset and not enrolled in any school's device management.</p></div>
@@ -169,7 +164,7 @@
         <p>No markup on parts, and no rush or service fees. Hard or major jobs, like board-level work or a full rebuild, are <span data-fee="range">$60–70</span> for labor, and you see that before we start. We fix it on our own bench and bring it back.</p>
       </div>
       <div class="desk">
-        <div class="panel">
+        <div class="panel"><div class="desk-stick">
           <div class="seg" role="group" aria-label="Device type" id="deviceTabs"></div>
           <div class="menu-list" id="menuList"></div>
           <div class="prep"><p class="meta" id="prepTitle">Before you hand it over</p><ul id="prepList"></ul></div>
@@ -178,7 +173,7 @@
             <p><b>Bought a laptop from us?</b> Hardware defects in the first 30 days are fixed free.</p>
             <p><b>Turnaround:</b> usually 1 to 5 school days, depending on parts.</p>
           </div>
-        </div>
+        </div></div>
         <div class="panel">
           <h3>Book a repair</h3>
           <form id="repairForm" novalidate style="margin-top:14px">
@@ -197,7 +192,7 @@
               <div class="field" id="r-extra-wrap"><label for="r-extra" id="r-extra-lbl">Locker number</label><input id="r-extra"></div>
             </div>
             <div class="lockbox" id="r-lockbox">
-              <div class="row2">
+              <div class="row2 lock-row">
                 <div class="field"><label for="r-hall">Hallway or area <span class="lbl-opt">optional</span></label><input id="r-hall" list="hallList" maxlength="40" placeholder="e.g. B hall, by the gym"><datalist id="hallList"></datalist></div>
                 <div class="field"><label for="r-pick">When can we grab it?</label><select id="r-pick"></select></div>
               </div>
@@ -211,7 +206,7 @@
             <div class="field r-promo"><label for="r-promo">Promo code <span class="lbl-opt">Optional</span></label><input id="r-promo" autocomplete="off" autocapitalize="characters" spellcheck="false" maxlength="20" placeholder="e.g. WELCOME10"><span class="note" id="r-promo-note" aria-live="polite"></span></div>
             <label class="check" for="r-ours"><input type="checkbox" id="r-ours"> I bought this laptop from Paradosis</label>
             <div class="agree" id="repairAgree">
-              <div class="agree-head"><span class="meta">Repair agreement</span><span class="meta tnum">Rev 2026-12-02</span></div>
+              <div class="agree-head"><span class="meta">Repair agreement</span><span class="meta tnum">Rev 2026-12-03</span></div>
               <ol class="agree-keys">
                 <li><b>Price first.</b> Looking at it is free. Nothing is fixed until you approve the price.</li>
                 <li><b>Fees up front.</b> When you approve, the fees on your price (labor and similar) are due as a down payment.</li>
@@ -967,7 +962,7 @@
       </div>
       <div class="field"><label for="invEmail">Customer email</label><input id="invEmail" type="email" autocomplete="off" placeholder="name@example.com"><span class="note" id="invEmailNote"></span></div>
       <div class="field"><label for="invName">Name on the invoice</label><input id="invName" autocomplete="off" maxlength="80"></div>
-      <div class="field"><label for="invMemo">Note on the invoice <span class="lbl-opt">Optional</span></label><textarea id="invMemo" rows="2" maxlength="300" placeholder="Shows above the lines, like: Thanks for choosing Paradosis!"></textarea></div>
+      <div class="field"><label for="invMemo">Note on the invoice <span class="lbl-opt">Optional</span></label><textarea id="invMemo" rows="2" maxlength="300" placeholder="Shows above the lines, like: Thanks for choosing Paradosis"></textarea></div>
       <label class="check" for="invSend" id="invSendRow"><input type="checkbox" id="invSend" checked> Email it to them from Stripe</label>
       <p class="note" id="invWhenNote"></p>
       <p class="err" id="invErr" hidden></p>
@@ -994,6 +989,6 @@
 <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-app-compat.js"></script>
 <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-auth-compat.js"></script>
 <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-database-compat.js"></script>
-<script src="assets/js/paradosis.js?v=20261203k"></script>
+<script src="assets/js/paradosis.js?v=20261208a"></script>
 </body>
 </html>

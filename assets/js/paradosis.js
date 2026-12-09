@@ -288,7 +288,7 @@ function planTrackHTML(p){
     <div class="plt-top"><div><span class="meta">Plan progress</span><b class="tnum">${money(s.paid)} <small>of ${money(s.total)} paid</small></b></div>
       <div class="plt-count"><b class="tnum">${s.count}<small>/${s.n}</small></b><span>payments</span></div></div>
     <div class="plt-bar" role="progressbar" aria-valuemin="0" aria-valuemax="${s.n}" aria-valuenow="${s.count}" aria-label="${s.count} of ${s.n} payments made">${s.rows.map(x => `<i class="${x.paid ? "on" : s.next && s.next.i === x.i ? "next" : ""}"></i>`).join("")}</div>
-    <div class="plt-foot">${s.next ? `<span>Next: <b class="tnum">${money(s.next.amount)}</b> ${s.next.date ? `${s.late ? "was due" : "due"} <b>${esc(fmtDate(parseYmd(s.next.date)))}</b>` : ""}</span><span class="tnum">${money(s.left)} left</span>` : `<span><b>Paid in full.</b> Thanks!</span><span class="tnum">${money(s.total)}</span>`}</div>
+    <div class="plt-foot">${s.next ? `<span>Next: <b class="tnum">${money(s.next.amount)}</b> ${s.next.date ? `${s.late ? "was due" : "due"} <b>${esc(fmtDate(parseYmd(s.next.date)))}</b>` : ""}</span><span class="tnum">${money(s.left)} left</span>` : `<span><b>Paid in full.</b> Thanks</span><span class="tnum">${money(s.total)}</span>`}</div>
   </div>`;
 }
 function planCellHTML(t){
@@ -1014,7 +1014,7 @@ async function renderCardStripe(el, o){
     try { if(db && myId && ref) await db.doc("payments/" + myId + "/" + ref).set({ order:o.number, amount:Number(o.total), status:"complete", at:new Date().toISOString(), method:"stripe", ref }); } catch(e2){}
     dropStripeCheckout();
     el.innerHTML = `<div class="sq-done">${slot(stamp("Paid", "good", "lg press"), "Payment", "paper")}<p>Payment received. Stripe emails your receipt.${apOn ? " Autopay is on for the rest; your schedule updates here in a moment." : ""}</p></div>`;
-    const st = el.parentElement && el.parentElement.querySelector("[data-paystate]"); if(st) st.textContent = o.kind === "repair" ? "Thanks! Your repair updates as soon as Stripe confirms it." : "Thanks! Your order shows Paid as soon as Stripe confirms it.";
+    const st = el.parentElement && el.parentElement.querySelector("[data-paystate]"); if(st) st.textContent = o.kind === "repair" ? "Thanks. Your repair updates as soon as Stripe confirms it." : "Thanks. Your order shows Paid as soon as Stripe confirms it.";
     toast("Payment complete");
   };
   try {
@@ -1085,7 +1085,7 @@ async function renderCardStripe(el, o){
   try { const u = new URL(location.href); u.searchParams.delete("checkout"); history.replaceState(null, "", u.pathname + u.search + u.hash); } catch(e){}
   if(!stripeReady()) return;
   stripeApi("/session-status?session_id=" + encodeURIComponent(id)).then(j => {
-    if(j.status === "complete") toast(`Payment received: ${money(j.amount)}. Thank you!`);
+    if(j.status === "complete") toast(`Payment received: ${money(j.amount)}. Thank you`);
     else toast("That payment didn't finish. You can try again from your repair.");
   }).catch(() => {});
 })();

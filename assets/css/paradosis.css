@@ -2695,3 +2695,43 @@ b span[data-fee],h3 span[data-fee],h2 span[data-fee]{font:inherit!important;colo
 .sx-ap input:disabled,.sx-ap select:disabled{opacity:.75}
 .ap-off{display:grid;gap:4px;margin-top:12px;padding:10px 12px;border:1px dashed var(--line-strong);border-radius:var(--rad-sm)}
 .ap-off p{margin:0;font-size:13.5px;color:var(--ink-soft)}
+
+/* ---------- Polish pass (2026-12-08) ----------
+   Labels in sentence case, weights 500–600 outside the display headlines,
+   the hero headline in two deliberate lines, and the repair price list kept
+   in view beside the long form. Document numbers and codes stay uppercase. */
+
+/* Type: sentence-case labels */
+.meta,.pill,.seg button,.nav a,.cart-btn,.subnav a,.drag-hint,.mode,.hinge,thead th,tbody th,.sblock h4,.layers li,.foot h4,.legal,.step-lbl,.tile .go,.tdl dt,.paychips span,.otools .ocount,.rtable td::before,.compare tbody td::before,.rc-head span,.rc-code span,.rc-meta dt,.totop,.slot-l,.paytabs button b,.cfp-f span,.cf-flag,.hd-steps span,.qv-kind,.qv-total span,.qkind button,.qplus,.qfoot dt,.ps-wait,.qmark,.qpaid,.gradepick .gp-clear,.lu-top,.lu-match,.lu-specs dt,.rt-dev b,.rt-steps span,.pb-term small,.board-head h3,.lane .lane-h,.pc-safe,.sx-hint,.sx-or span,.mc-st,.ad-sum,.pbx-dim,.pm small,.qv-tot .qv-grand dt,.pls-tag,.pw-facts dt,.plt-count span,.lbl-opt,.qtier span,.ps-tag,.kp-best,.pp-opt em,.pp-card legend span,.pp-ql,.pp-chip.out span small,.tier,.kit-ups li span[class^="tier-"],.run-kind,.facts b,.panel h3,.guarantee b,.d-head h2,.tile b,.track-h{text-transform:none!important}
+.meta{font-size:12.5px;letter-spacing:.01em}
+.pill,.seg button,.cart-btn,.subnav a,.mode,.tier,.run-kind,.qkind button,.paytabs button b,.lane .lane-h,.board-head h3{letter-spacing:.01em!important}
+thead th,tbody th,.tdl dt,.rc-meta dt,.lu-specs dt,.qfoot dt,.pw-facts dt,.foot h4,.sblock h4,.step-lbl,.tile .go{letter-spacing:.01em!important}
+.nav a{font:500 14px var(--f-body)!important;letter-spacing:0!important}
+.seg button{font-family:var(--f-body)!important;font-size:13px!important}
+@media (max-width:480px){.seg button{font-size:12px!important}}
+
+/* Type: secondary headings at 600, normal width; display width stays on .x */
+.card h3,.panel h3,.panel>h3,.duo h3,.desk h3,.track-grid h3,.tile h3,.d-head h2,.guarantee b,.tile b,.track-h,.facts b,.pbx-term b{font-weight:600!important;font-stretch:100%!important;font-variation-settings:"wdth" 100!important;letter-spacing:-.01em!important;font-family:var(--f-body)}
+.facts b,.pbx-term b{font-family:var(--f-display);font-weight:600!important}
+.x{font-weight:800}
+
+/* Copy: the headline reads as one line plus a quieter second line */
+h1.x .h1-sub{display:block;margin-top:.28em;font-size:.5em;line-height:1.05;color:#1d4e89;text-transform:none;font-stretch:110%;font-variation-settings:"wdth" 110;letter-spacing:-.015em;font-weight:700}
+h1.x .h1-sub .slash{margin:0 .2em 0 0}
+.hero h1.x,.rhero h1.x{text-wrap:balance}
+
+/* Spacing: the price list stays in view while the form scrolls */
+.desk{overflow:clip!important}
+.desk-stick{position:sticky;top:84px}
+@media (max-width:920px){.desk-stick{position:static}}
+
+/* Spacing: locker pickup menu gets the full row, choice buttons share one height */
+.lock-row{grid-template-columns:1fr!important}
+.lockbox .tagset{grid-auto-rows:1fr}
+.lockbox .tagset .tg{height:100%}
+
+/* Details: a visible focus ring everywhere, inside the palette */
+:where(a,button,input,select,textarea,summary,[tabindex]):focus-visible{outline:2px solid #1d4e89;outline-offset:2px}
+.sh-cell>.meta,.spay-head .meta{letter-spacing:.01em!important;font-weight:500!important}
+.totop,.brand small{letter-spacing:.02em!important}
+.lockbox .tagset{grid-template-columns:repeat(auto-fit,minmax(min(100%,160px),1fr))}
