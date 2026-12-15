@@ -1799,6 +1799,7 @@ function renderKpis(){
   });
   const tc = (k, n) => { const e = document.querySelector(`[data-tcount="${k}"]`); if(e) e.textContent = n ? String(n) : ""; };
   tc("orders", open.length); tc("repairs", repairs.filter(r => !["returned","declined"].includes(r.status)).length); tc("stock", low);
+  refreshPlus();
 }
 function labelRows(tbody){
   const heads = [...tbody.closest("table").querySelectorAll("thead th")].map(th => th.textContent.trim());
@@ -2161,7 +2162,7 @@ function notesHTML(r){
       <div class="intake qc">${qcList(r).map(([k, l]) => `<label class="check"><input type="checkbox" data-qc="${id}" data-k="${k}" ${(r.qc || {})[k] ? "checked" : ""}> ${esc(l)}</label>`).join("")}</div>
       ${r.status === "ready" ? `<p class="note c-good">Marked fixed.</p>` : `<div class="btn-row" style="margin-top:8px"><button type="button" class="btn btn-bone btn-sm" data-qcfix="${id}" ${qcAll(r) ? "" : "disabled"}>Mark fixed</button>${qcAll(r) ? "" : `<button type="button" class="btn btn-ghost btn-sm" data-qcskip="${id}">Mark fixed anyway</button>`}</div>`}` : ""}
       <p class="sub">Tick what you see when it comes in. Only staff can see this.</p></div>
-    <div class="nt-col"><p class="meta">Bench time <span class="slash">//</span> <span class="tnum">${minsText(benchMins(r))}</span>${r.benchStart ? ` <span class="c-good">running</span>` : ""}</p>
+    <div class="nt-col">${ticketHTML(r)}<p class="meta">Bench time <span class="slash">//</span> <span class="tnum">${minsText(benchMins(r))}</span>${r.benchStart ? ` <span class="c-good">running</span>` : ""}</p>
       <div class="btn-row" style="margin-bottom:14px"><button type="button" class="btn ${r.benchStart ? "btn-ghost" : "btn-bone"} btn-sm" data-bench="${id}">${r.benchStart ? "Stop timer" : "Start timer"}</button><button type="button" class="btn btn-ghost btn-sm" data-baglabel="${id}">Print bag label</button></div>
       <p class="meta">Notes</p>
       <form class="nt-add" data-noteform="${id}"><input maxlength="300" placeholder="e.g. Ordered screen from iFixit, $54.99, arrives Thu" aria-label="New note"><button class="btn btn-bone btn-sm" type="submit">Add</button></form>
@@ -2242,7 +2243,7 @@ function renderBoard(rows){
         <b>${esc(r.model)}</b><span class="bc-issue">${esc(r.issue)}${k === "back" && repairDue(r) ? " · held" : ""}</span>
         ${r.partOrder && r.partOrder.at && !r.partIn && ["approved","repairing","quoted"].includes(r.status) ? `<span class="bc-flag ${r.partOrder.eta && r.partOrder.eta < ymd(new Date()) ? "c-bad" : "c-info"}">Part ${r.partOrder.eta ? (r.partOrder.eta < ymd(new Date()) ? "late, was due " : "due ") + esc(dayAbs(r.partOrder.eta)) : "ordered"}</span>` : r.partIn && ["approved","repairing"].includes(r.status) ? `<span class="bc-flag c-good">Part here</span>` : ""}
         ${r.benchStart || r.benchMin ? `<span class="bc-flag ${r.benchStart ? "c-good" : ""}">${r.benchStart ? "Timer running · " : "Bench "}${minsText(benchMins(r))}</span>` : ""}
-        <span class="bc-who">${esc(r.name)} · ${r.drop === "mail" ? "Mail" : r.drop === "locker" ? "Locker " + esc(r.locker || "") : "Commons"}${r.drop !== "mail" && !r.gotAt && ["received","quoted","approved"].includes(r.status) ? ` · <span class="c-warn">not picked up</span>` : ""}</span>
+        ${boardTags(r)}<span class="bc-who">${esc(r.name)} · ${r.drop === "mail" ? "Mail" : r.drop === "locker" ? "Locker " + esc(r.locker || "") : "Commons"}${r.drop !== "mail" && !r.gotAt && ["received","quoted","approved"].includes(r.status) ? ` · <span class="c-warn">not picked up</span>` : ""}</span>
         <div class="bc-acts"><button class="btn btn-sm ${k === "back" || k === "bench" ? "btn-bone" : "btn-ghost"}" type="button" data-bact="${l[2]}" data-bid="${esc(r.id)}">${l[1]}</button>${repairDue(r) && r.tracked !== false && STRIPE_CFG().endpoint ? `<button class="btn btn-sm btn-ghost" type="button" data-binv="${esc(r.id)}" title="Create a Stripe invoice the customer can pay by card">Card invoice</button>` : ""}</div></div>`).join("") : `<p class="lane-empty">—</p>`}
     </div>`;
   }).join("");
@@ -2464,7 +2465,7 @@ function renderRepairs(snap){
     upd(id, { status:"ready", log }, "Marked fixed").then(() => setTimeout(() => openMsg("repair", { ...r, status:"ready" }), 200)); };
   document.querySelectorAll("[data-qcfix]").forEach(b => b.onclick = () => markFixed(b.dataset.qcfix));
   document.querySelectorAll("[data-qcskip]").forEach(b => b.onclick = () => { const r = byId[b.dataset.qcskip]; markFixed(b.dataset.qcskip, `Marked fixed with ${qcDone(r)} of ${qcList(r).length} tests ticked.`); });
-  wireRun(byId, upd);
+  wireRun(byId, upd); wireTicket(byId, upd);
   document.querySelectorAll("[data-porder]").forEach(f => f.onsubmit = e => {
     e.preventDefault(); const r = byId[f.dataset.porder]; if(!r) return;
     const store = f.elements.store.value, eta = f.elements.eta.value, ref = f.elements.ref.value.trim().slice(0, 40);
@@ -3433,6 +3434,7 @@ function openOffice(){
   officeUnsubs.push(db.collection("autopay").onSnapshot(snap => { autopays = {}; snap.docs.forEach(d => { const v = d.data(); if(v && typeof v === "object") autopays[d.id] = v; }); if(lastRepairsSnap) renderRepairs(lastRepairsSnap); if(lastOrdersSnap) renderOrders(lastOrdersSnap); }, () => {}));
   officeUnsubs.push(db.collection("feedback").onSnapshot(snap => { fbAll = {}; snap.docs.forEach(d => { const v = d.data(); if(v && typeof v === "object") fbAll[d.id] = v; }); renderFeedback(); renderKpis(); }, () => {}));
   officeUnsubs.push(db.collection("payments").onSnapshot(snap => { allPayments = {}; snap.docs.forEach(d => { allPayments[d.id] = d.data() || {}; }); if(lastOrdersSnap) renderOrders(lastOrdersSnap); }, () => {}));
+  startPlus();
 }
 
 $("#lockForm").addEventListener("submit", async e => {
@@ -3539,3 +3541,285 @@ if(ARTIFACT){
 }
 route();
 { const qp = new URLSearchParams(location.search).get("track"); if(qp){ if(location.hash !== "#track") location.hash = "#track"; const go = () => db ? lookupTrack(qp) : setTimeout(go, 400); setTimeout(go, 300); } }
+
+/* ================= back office: customers, money, team, tickets ================= */
+/* Two people run the bench. Tickets, shifts, and expenses name one of them. */
+const TEAM = ["Marshall", "Alan"];
+const EXP_CATS = ["Parts", "Laptops", "Tools", "Supplies", "Shipping", "Marketing", "Fees", "Other"];
+let expRows = [], hourRows = [], teamGoal = 0, moneyRange = "week", custFilter = "";
+const plusId = p => p + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
+const dayOf = iso => { const d = new Date(iso); return isNaN(d) ? "" : ymd(d); };
+const weekStart = d => { const x = new Date(d); x.setHours(0, 0, 0, 0); x.setDate(x.getDate() - (x.getDay() + 6) % 7); return x; };
+const addD = (d, n) => { const x = new Date(d); x.setDate(x.getDate() + n); return x; };
+const quoteNum = q => Number(String(q || "").replace(/[^0-9.]/g, "")) || 0;
+const r2p = n => Math.round((Number(n) || 0) * 100) / 100;
+function rangeOf(k){
+  const now = new Date(), t = ymd(now);
+  if(k === "today") return [t, t, "Today"];
+  if(k === "week") return [ymd(weekStart(now)), t, "This week"];
+  if(k === "month") return [ymd(new Date(now.getFullYear(), now.getMonth(), 1)), t, now.toLocaleDateString("en-US", { month:"long" })];
+  if(k === "last30") return [ymd(addD(now, -29)), t, "Last 30 days"];
+  return ["0000-00-00", "9999-99-99", "All time"];
+}
+const inRange = (day, [a, b]) => !!day && day >= a && day <= b;
+const myLastRepairs = () => lastRepairsSnap ? sortNew(lastRepairsSnap) : [];
+const myLastOrders = () => lastOrdersSnap ? sortNew(lastOrdersSnap) : [];
+
+/* Every finished job, with what it earned and anything still owed on it. */
+function finishedJobs(){
+  const out = [];
+  myLastRepairs().filter(r => r.status === "returned").forEach(r => {
+    const m = repairMoney(r), rows = planRows(r.plan), lined = m.lines.length > 0;
+    const labor = lined ? m.fees : quoteNum(r.quote), parts = lined ? m.items : 0, tax = lined ? m.tax : 0;
+    const owed = rows ? r2p(rows.filter(x => !x.paid).reduce((s, x) => s + x.amount, 0)) : lined ? r2p((r.depositPaid ? 0 : m.fees) + (r.balancePaid ? 0 : m.balance)) : 0;
+    const days = r.placedAt && r.backAt ? Math.max(0, (new Date(r.backAt) - new Date(r.placedAt)) / 864e5) : null;
+    out.push({ kind:"repair", r, day: dayOf(r.backAt || r.placedAt), name:r.name, contact:r.contact, labor, parts, laptops:0, tax, owed, total: r2p(labor + parts + tax), days, tech:r.tech || "", what: issuesOf(r)[0] || r.issue || "Repair" });
+  });
+  myLastOrders().filter(o => o.status === "delivered").forEach(o => {
+    const rows = planRows(o.plan), total = Number(o.total) || 0;
+    const owed = rows ? r2p(rows.filter(x => !x.paid).reduce((s, x) => s + x.amount, 0)) : o.paid ? 0 : total;
+    out.push({ kind:"order", r:o, day: o.date || dayOf(o.placedAt), name:o.name, contact:o.contact, labor:0, parts:0, laptops:total, tax:0, owed, total, days:null, tech:"", what:"Laptop order" });
+  });
+  return out;
+}
+function moneyFor(range){
+  const jobs = finishedJobs().filter(j => inRange(j.day, range)), exps = expRows.filter(e => inRange(e.at, range));
+  const sum = (arr, k) => r2p(arr.reduce((s, x) => s + (Number(x[k]) || 0), 0));
+  const labor = sum(jobs, "labor"), parts = sum(jobs, "parts"), laptops = sum(jobs, "laptops"), spent = sum(exps, "amount");
+  return { jobs, exps, labor, parts, laptops, tax: sum(jobs, "tax"), owed: sum(jobs, "owed"), spent, income: r2p(labor + parts + laptops), profit: r2p(labor + parts + laptops - spent),
+    repairs: jobs.filter(j => j.kind === "repair").length, orders: jobs.filter(j => j.kind === "order").length };
+}
+
+/* ---- Money: reports, expenses, day-end ---- */
+function renderMoney(){
+  const el = $("#mxSum"); if(!el) return;
+  const range = rangeOf(moneyRange), m = moneyFor(range), turn = m.jobs.filter(j => j.days !== null);
+  const cell = (k, v, note, cls) => `<div><span class="meta">${k}</span><b class="tnum ${cls || ""}">${v}</b>${note ? `<small class="sub">${note}</small>` : ""}</div>`;
+  el.innerHTML = cell("Repairs done", m.repairs, turn.length ? `${(turn.reduce((s, j) => s + j.days, 0) / turn.length).toFixed(1)} days on average` : "")
+    + cell("Labor earned", money(m.labor), "What we keep from repairs")
+    + cell("Parts charged", money(m.parts), "Paid back at cost")
+    + cell("Laptop sales", money(m.laptops), `${m.orders} order${m.orders === 1 ? "" : "s"} delivered`)
+    + cell("Spent", money(m.spent), `${m.exps.length} expense${m.exps.length === 1 ? "" : "s"}`)
+    + cell("Profit", money(m.profit), "Income minus spending", m.profit < 0 ? "c-bad" : m.profit > 0 ? "c-good" : "")
+    + cell("Sales tax collected", money(m.tax), "Owed to Indiana")
+    + cell("Still owed to us", money(m.owed), "On finished jobs", m.owed ? "c-warn" : "");
+  $("#mxRangeName").textContent = range[2];
+  /* Startup payback: labor earned so far against what the tools cost */
+  const all = moneyFor(rangeOf("all")), tools = r2p(expRows.filter(e => e.cat === "Tools").reduce((s, e) => s + (Number(e.amount) || 0), 0));
+  $("#mxPayback").innerHTML = tools ? (() => { const pct = Math.min(100, Math.round(all.labor / tools * 100)); return `<div class="row" style="justify-content:space-between"><span class="meta">Tools paid back</span><span class="tnum">${money(all.labor)} of ${money(tools)}</span></div>
+    <div class="mx-bar"><i style="width:${pct}%"></i></div><p class="sub">${pct >= 100 ? "The tools have paid for themselves." : `${money(r2p(tools - all.labor))} more in labor and the tools are paid off.`}</p>`; })()
+    : `<p class="sub">Log the tools you buy as <b>Tools</b> expenses and this tracks when labor pays them back.</p>`;
+  /* What we fix most */
+  const kinds = {}; m.jobs.filter(j => j.kind === "repair").forEach(j => { kinds[j.what] = (kinds[j.what] || 0) + 1; });
+  const top = Object.entries(kinds).sort((a, b) => b[1] - a[1]).slice(0, 6), mx = top.length ? top[0][1] : 1;
+  $("#mxTop").innerHTML = top.length ? top.map(([k, n]) => `<li><span>${esc(k)}</span><span class="mx-bar sm"><i style="width:${Math.round(n / mx * 100)}%"></i></span><b class="tnum">${n}</b></li>`).join("") : `<li class="empty-n">No repairs finished in this range.</li>`;
+  /* Expenses list */
+  const ex = m.exps.slice().sort((a, b) => String(b.at).localeCompare(String(a.at)) || String(b.createdAt).localeCompare(String(a.createdAt)));
+  $("#expBody").innerHTML = ex.length ? ex.map(e => `<tr><td class="tnum">${esc(fmtDate(parseYmd(e.at)))}</td><td>${esc(e.what)}${e.note ? `<div class="sub">${esc(e.note)}</div>` : ""}</td><td>${esc(e.cat)}</td><td>${esc(e.how || "")}</td><td>${esc(e.by || "")}</td><td class="tnum">${money(e.amount)}</td>
+    <td class="acts-cell"><div class="acts"><button class="del" type="button" data-xdel="${esc(e.id)}">Delete</button></div></td></tr>`).join("")
+    : `<tr><td colspan="7" class="empty">${expRows.length ? "No expenses in this range." : "Nothing logged yet. Add parts, tools, and supplies as you buy them."}</td></tr>`;
+  labelRows($("#expBody"));
+  armDelete("[data-xdel]", b => db.doc("expenses/" + b.dataset.xdel).delete(), "Expense removed");
+  const byCat = {}; m.exps.forEach(e => { byCat[e.cat] = r2p((byCat[e.cat] || 0) + (Number(e.amount) || 0)); });
+  $("#expCats").innerHTML = Object.keys(byCat).length ? Object.entries(byCat).sort((a, b) => b[1] - a[1]).map(([c, v]) => `<span class="chipbtn" style="cursor:default">${esc(c)} <b class="tnum">${money(v)}</b></span>`).join("") : "";
+}
+function dayEndText(){
+  const t = rangeOf("today"), m = moneyFor(t), reps = myLastRepairs(), ords = myLastOrders();
+  const open = reps.filter(r => !["returned","declined"].includes(r.status)), late = open.filter(r => r.due && r.due < t[0]);
+  const lines = [`Paradosis day-end · ${fmtDate(new Date())}`, "",
+    `Repairs handed back: ${m.repairs} (labor ${money(m.labor)}, parts ${money(m.parts)})`,
+    `Laptops delivered: ${m.orders} (${money(m.laptops)})`,
+    `Spent today: ${money(m.spent)}${m.exps.length ? " · " + m.exps.map(e => `${e.what} ${money(e.amount)}`).join(", ") : ""}`,
+    `Profit today: ${money(m.profit)}`,
+    `Sales tax collected: ${money(m.tax)}`,
+    `Still owed on finished jobs: ${money(moneyFor(rangeOf("all")).owed)}`, "",
+    `Open repairs: ${open.length} (${open.filter(r => r.status === "repairing").length} on the bench, ${open.filter(r => r.status === "ready").length} ready to go back)`,
+    `Open orders: ${ords.filter(o => !["delivered","cancelled"].includes(o.status)).length}`,
+    `Past their due date: ${late.length}${late.length ? " · " + late.map(r => r.number).join(", ") : ""}`,
+    `Hours today: ${TEAM.map(p => `${p} ${minsText(shiftMins(p, t))}`).join(", ")}`];
+  return lines.join("\n");
+}
+function csvOf(rows){ return rows.map(r => r.map(v => { const s = String(v ?? ""); return /[",\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s; }).join(",")).join("\n"); }
+function exportMoney(){
+  const range = rangeOf(moneyRange), m = moneyFor(range);
+  const rows = [["Date", "Type", "Customer or item", "Category", "Labor", "Parts", "Laptops", "Sales tax", "Spent", "Still owed"]];
+  m.jobs.forEach(j => rows.push([j.day, j.kind === "repair" ? "Repair" : "Order", j.kind === "repair" ? `${j.r.number} ${j.name} · ${j.what}` : `${j.r.number} ${j.name}`, j.tech, j.labor, j.parts, j.laptops, j.tax, "", j.owed]));
+  m.exps.forEach(e => rows.push([e.at, "Expense", e.what, e.cat, "", "", "", "", e.amount, ""]));
+  rows.sort((a, b) => a === rows[0] ? -1 : b === rows[0] ? 1 : String(a[0]).localeCompare(String(b[0])));
+  const blob = new Blob([csvOf(rows)], { type:"text/csv" }), a = document.createElement("a");
+  a.href = URL.createObjectURL(blob); a.download = `paradosis-${moneyRange}-${ymd(new Date())}.csv`; document.body.appendChild(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(a.href), 4000);
+}
+
+/* ---- Customers: everyone who has booked or bought, built from repairs and orders ---- */
+const custKey = (contact, name) => { const c = String(contact || "").trim().toLowerCase(), d = c.replace(/\D/g, ""); return c.includes("@") ? c : d.length >= 7 ? d.slice(-10) : String(name || "").trim().toLowerCase(); };
+function customerList(){
+  const map = {}, fin = finishedJobs();
+  const touch = (x, kind) => { const k = custKey(x.contact, x.name); if(!k) return null;
+    const c = map[k] || (map[k] = { key:k, name:x.name, contact:x.contact, repairs:0, orders:0, open:0, spent:0, owed:0, last:"" });
+    if(String(x.placedAt) > c.last){ c.last = String(x.placedAt); c.name = x.name || c.name; c.contact = x.contact || c.contact; }
+    c[kind]++; return c; };
+  myLastRepairs().forEach(r => { const c = touch(r, "repairs"); if(c && !["returned","declined"].includes(r.status)) c.open++; });
+  myLastOrders().filter(o => o.status !== "cancelled").forEach(o => { const c = touch(o, "orders"); if(c && o.status !== "delivered") c.open++; });
+  fin.forEach(j => { const c = map[custKey(j.contact, j.name)]; if(c){ c.spent = r2p(c.spent + j.total); c.owed = r2p(c.owed + j.owed); } });
+  return Object.values(map).map(c => ({ ...c, visits: c.repairs + c.orders, vip: c.repairs + c.orders >= 3 || c.spent >= 300 }));
+}
+function renderCustomers(){
+  const el = $("#custBody"); if(!el) return;
+  const all = customerList(), q = ($("#cu-q").value || "").trim().toLowerCase();
+  const list = all.filter(c => (!custFilter || (custFilter === "vip" ? c.vip : custFilter === "owes" ? c.owed > 0 : custFilter === "open" ? c.open > 0 : custFilter === "back" ? c.visits >= 2 : true))
+    && (!q || [c.name, c.contact].join(" ").toLowerCase().includes(q))).sort((a, b) => b.last.localeCompare(a.last));
+  const back = all.filter(c => c.visits >= 2).length;
+  $("#custSum").innerHTML = `<div><span class="meta">Customers</span><b class="tnum">${all.length}</b></div><div><span class="meta">Came back</span><b class="tnum">${back}</b><small class="sub">${all.length ? Math.round(back / all.length * 100) : 0}% of everyone</small></div>
+    <div><span class="meta">Regulars</span><b class="tnum">${all.filter(c => c.vip).length}</b><small class="sub">3+ visits or $300+</small></div><div><span class="meta">Owe us</span><b class="tnum ${all.some(c => c.owed) ? "c-warn" : ""}">${money(all.reduce((s, c) => s + c.owed, 0))}</b></div>`;
+  $("#cu-count").textContent = list.length === all.length ? `${all.length} total` : `Showing ${list.length} of ${all.length}`;
+  el.innerHTML = list.length ? list.map(c => { const k = esc(c.key); return `<tr>
+    <td>${esc(c.name)}${c.vip ? ` <span class="cu-tag">Regular</span>` : c.visits === 1 ? ` <span class="cu-tag new">New</span>` : ""}</td>
+    <td>${esc(c.contact)}</td>
+    <td class="tnum">${c.repairs ? `${c.repairs} repair${c.repairs === 1 ? "" : "s"}` : ""}${c.repairs && c.orders ? "<br>" : ""}${c.orders ? `${c.orders} order${c.orders === 1 ? "" : "s"}` : ""}</td>
+    <td class="tnum">${money(c.spent)}${c.owed ? `<div class="sub c-warn">Owes ${money(c.owed)}</div>` : ""}</td>
+    <td class="tnum">${c.last ? esc(fmtDate(new Date(c.last))) : ""}${c.open ? `<div class="sub c-info">${c.open} open</div>` : ""}</td>
+    <td class="acts-cell"><div class="acts">${c.repairs ? `<button class="del" type="button" data-cugo="repairs" data-k="${k}">Repairs</button>` : ""}${c.orders ? `<button class="del" type="button" data-cugo="orders" data-k="${k}">Orders</button>` : ""}<button class="del" type="button" data-cucopy="${esc(c.contact)}">Copy contact</button></div></td></tr>`; }).join("")
+    : `<tr><td colspan="6" class="empty">${all.length ? "Nobody matches that." : "Customers show up here after their first repair or order."}</td></tr>`;
+  labelRows(el);
+  el.querySelectorAll("[data-cugo]").forEach(b => b.onclick = () => {
+    const c = all.find(x => x.key === b.dataset.k); if(!c) return;
+    if(b.dataset.cugo === "repairs"){ $("#rf-q").value = c.contact || c.name; $("#rf-status").value = ""; if(lastRepairsSnap) renderRepairs(lastRepairsSnap); }
+    else { $("#of-q").value = c.contact || c.name; $("#of-status").value = ""; $("#of-unpaid").checked = false; if(lastOrdersSnap) renderOrders(lastOrdersSnap); }
+    showOtab(b.dataset.cugo);
+    document.querySelector(`[data-opanel="${b.dataset.cugo}"]`)?.scrollIntoView({ behavior: reduceMotion ? "auto" : "smooth", block:"start" });
+  });
+  el.querySelectorAll("[data-cucopy]").forEach(b => b.onclick = async () => { try { await navigator.clipboard.writeText(b.dataset.cucopy); toast("Contact copied"); } catch(e){ toast(b.dataset.cucopy); } });
+}
+
+/* ---- Team: time clock, who did what, weekly goal ---- */
+const openShift = p => hourRows.find(h => h.who === p && h.in && !h.out);
+function shiftMins(p, day){
+  return Math.round(hourRows.filter(h => h.who === p && dayOf(h.in) === day).reduce((s, h) => s + Math.max(0, ((h.out ? new Date(h.out) : new Date()) - new Date(h.in)) / 6e4), 0));
+}
+function weekMins(p, start){
+  const a = start.getTime(), b = addD(start, 7).getTime();
+  return Math.round(hourRows.filter(h => h.who === p && new Date(h.in).getTime() >= a && new Date(h.in).getTime() < b).reduce((s, h) => s + Math.max(0, ((h.out ? new Date(h.out) : new Date()) - new Date(h.in)) / 6e4), 0));
+}
+const doneInWeek = (start, who) => { const a = ymd(start), b = ymd(addD(start, 6)); return finishedJobs().filter(j => j.kind === "repair" && j.day >= a && j.day <= b && (who === undefined || j.tech === who)).length; };
+function renderTeam(){
+  const el = $("#clockCards"); if(!el) return;
+  const ws = weekStart(new Date());
+  el.innerHTML = TEAM.map(p => { const s = openShift(p), mins = s ? Math.round((Date.now() - new Date(s.in)) / 6e4) : 0;
+    const open = myLastRepairs().filter(r => r.tech === p && !["returned","declined"].includes(r.status)).length;
+    return `<div class="panel clock ${s ? "on" : ""}"><div class="row" style="justify-content:space-between;align-items:center"><h3>${esc(p)}</h3><span class="meta ${s ? "c-good" : ""}">${s ? "On the clock" : "Off"}</span></div>
+      <p class="sub">${s ? `Since ${esc(new Date(s.in).toLocaleTimeString("en-US", { hour:"numeric", minute:"2-digit" }))} · ${minsText(mins)}` : "Not clocked in"}</p>
+      <dl class="clock-dl"><div><dt>This week</dt><dd class="tnum">${minsText(weekMins(p, ws))}</dd></div><div><dt>Fixed this week</dt><dd class="tnum">${doneInWeek(ws, p)}</dd></div><div><dt>Assigned, open</dt><dd class="tnum">${open}</dd></div></dl>
+      <button type="button" class="btn ${s ? "btn-ghost" : "btn-bone"} btn-sm" data-clock="${esc(p)}">${s ? "Clock out" : "Clock in"}</button></div>`; }).join("");
+  el.querySelectorAll("[data-clock]").forEach(b => b.onclick = async () => {
+    const p = b.dataset.clock, s = openShift(p); b.disabled = true;
+    try { if(s){ await db.doc("hours/" + s.id).update({ out:nowIso() }); toast(`${p} clocked out`); } else { await db.doc("hours/" + plusId("h")).set({ who:p, in:nowIso() }); toast(`${p} clocked in`); } }
+    catch(e){ b.disabled = false; toast("Couldn't save that. Check your connection."); }
+  });
+  /* Weekly goal: green when met, red when a past week missed it */
+  const goal = Number(teamGoal) || 0, now = doneInWeek(ws);
+  if(document.activeElement !== $("#tm-goal")) $("#tm-goal").value = goal || "";
+  const weeks = [3, 2, 1].map(n => { const s = addD(ws, -7 * n), d = doneInWeek(s); return `<span class="goal-wk ${!goal ? "" : d >= goal ? "met" : "miss"}"><b class="tnum">${d}</b><small>${esc(shortDay(s))}</small></span>`; }).join("");
+  $("#goalBox").innerHTML = goal ? `<div class="row" style="justify-content:space-between"><span class="meta">This week</span><span class="tnum ${now >= goal ? "c-good" : "c-warn"}">${now} of ${goal} repairs</span></div>
+    <div class="mx-bar"><i style="width:${Math.min(100, Math.round(now / goal * 100))}%"></i></div><div class="goal-wks"><span class="meta">Last 3 weeks</span>${weeks}</div>`
+    : `<p class="sub">Set how many repairs you want to hand back each week. ${now} so far this week.</p>`;
+  /* Shift log */
+  const recent = hourRows.slice().sort((a, b) => String(b.in).localeCompare(String(a.in))).slice(0, 30);
+  $("#hoursBody").innerHTML = recent.length ? recent.map(h => { const mins = Math.round(((h.out ? new Date(h.out) : new Date()) - new Date(h.in)) / 6e4), t = d => new Date(d).toLocaleTimeString("en-US", { hour:"numeric", minute:"2-digit" });
+    return `<tr><td>${esc(h.who)}</td><td class="tnum">${esc(fmtDate(new Date(h.in)))}</td><td class="tnum">${esc(t(h.in))}</td><td class="tnum">${h.out ? esc(t(h.out)) : `<span class="c-good">Now</span>`}</td><td class="tnum">${minsText(Math.max(0, mins))}${h.note ? `<div class="sub">${esc(h.note)}</div>` : ""}</td>
+      <td class="acts-cell"><div class="acts"><button class="del" type="button" data-hdel="${esc(h.id)}">Delete</button></div></td></tr>`; }).join("")
+    : `<tr><td colspan="6" class="empty">No shifts yet. Clock in above when you start on the bench.</td></tr>`;
+  labelRows($("#hoursBody"));
+  armDelete("[data-hdel]", b => db.doc("hours/" + b.dataset.hdel).delete(), "Shift removed");
+}
+
+/* ---- Repair tickets: tech, due date, serial, printable intake ticket ---- */
+const TICKET_POLICY = ["Parts are charged at exactly what we paid. Labor is a flat fee you approve before we start.", "We don't open your photos, messages, or apps. Back up your device before you hand it over.",
+  "If our repair fails within 30 days, we fix it again for free.", "The device stays with us until any balance is paid."];
+function ticketHTML(r){
+  const id = esc(r.id), done = ["returned","declined"].includes(r.status), late = !done && r.due && r.due < ymd(new Date());
+  return `<p class="meta">Ticket${late ? ` <span class="slash">//</span> <span class="c-bad">past due</span>` : ""}</p>
+    <div class="tk-fields">
+      <div class="field"><label for="tt-${id}">Tech</label><select id="tt-${id}" data-ttech="${id}"><option value="">Not assigned</option>${TEAM.map(p => `<option ${r.tech === p ? "selected" : ""}>${esc(p)}</option>`).join("")}</select></div>
+      <div class="field"><label for="td-${id}">Due back</label><input id="td-${id}" type="date" data-tdue="${id}" value="${esc(r.due || "")}"></div>
+      <div class="field tk-wide"><label for="ts-${id}">Serial or IMEI</label><input id="ts-${id}" data-tserial="${id}" maxlength="40" autocomplete="off" spellcheck="false" value="${esc(r.serial || "")}" placeholder="Settings › General › About"></div>
+    </div>
+    <div class="btn-row" style="margin:8px 0 14px"><button type="button" class="btn btn-ghost btn-sm" data-tprint="${id}">Print ticket</button><a class="btn btn-ghost btn-sm" href="https://stolenphonechecker.org/" target="_blank" rel="noopener">Lost or stolen check</a></div>`;
+}
+function boardTags(r){
+  const late = r.due && r.due < ymd(new Date()), soon = r.due && !late && r.due <= ymd(addD(new Date(), 1));
+  return `${r.tech ? `<span class="bc-flag">${esc(r.tech)}</span>` : ""}${r.due ? `<span class="bc-flag ${late ? "c-bad" : soon ? "c-warn" : ""}">${late ? "Past due · " : "Due "}${esc(shortDay(parseYmd(r.due)))}</span>` : ""}`;
+}
+function wireTicket(byId, upd){
+  document.querySelectorAll("[data-ttech]").forEach(s => s.onchange = () => upd(s.dataset.ttech, { tech:s.value }, s.value ? `Assigned to ${s.value}` : "Unassigned"));
+  document.querySelectorAll("[data-tdue]").forEach(s => s.onchange = () => upd(s.dataset.tdue, { due:s.value }, s.value ? "Due date set" : "Due date cleared"));
+  document.querySelectorAll("[data-tserial]").forEach(s => s.onchange = () => upd(s.dataset.tserial, { serial:s.value.trim().slice(0, 40) }, "Serial saved"));
+  document.querySelectorAll("[data-tprint]").forEach(b => b.onclick = () => printTicket(byId[b.dataset.tprint]));
+}
+function printTicket(r){
+  if(!r) return;
+  const m = repairMoney(r), it = r.intake || {}, back = r.drop === "locker" && r.returnTo !== "commons" ? `Locker ${r.locker || ""}${r.hall ? ", " + r.hall : ""}` : r.drop === "mail" ? "Mail back" : "The Commons";
+  const row = (k, v) => v ? `<tr><th>${esc(k)}</th><td>${esc(v)}</td></tr>` : "";
+  const lines = m.lines.length ? `<table class="q">${m.lines.map(l => `<tr><td>${esc(l.name)}</td><td class="n">${l.kind === "discount" ? "−" : ""}${money(l.amount)}</td></tr>`).join("")}
+      ${m.items ? `<tr><td>Indiana sales tax (7% of parts)</td><td class="n">${money(m.tax)}</td></tr>` : ""}<tr class="t"><td>Total</td><td class="n">${money(m.total)}</td></tr></table>`
+    : `<p>${r.quote ? "Price: " + esc(r.quote) : "Price: free quote, sent before we start."}</p>`;
+  const html = `<!doctype html><html><head><meta charset="utf-8"><title>${esc(r.number)} ticket</title><style>@page{size:letter;margin:.5in}body{font:13px/1.45 -apple-system,Segoe UI,Arial,sans-serif;color:#000;margin:0}
+    h1{font:800 22px/1 Arial;letter-spacing:.06em;margin:0}.top{display:flex;justify-content:space-between;align-items:flex-end;border-bottom:2px solid #000;padding-bottom:8px;margin-bottom:14px}
+    .code{font:800 24px/1 ui-monospace,Menlo,Consolas,monospace}h2{font-size:11px;text-transform:uppercase;letter-spacing:.12em;margin:16px 0 6px;color:#333}
+    table{border-collapse:collapse;width:100%}th{text-align:left;width:150px;font-weight:600;color:#333;vertical-align:top;padding:3px 0}td{padding:3px 0;vertical-align:top}
+    .q td{border-bottom:1px solid #ccc;padding:5px 0}.q .n{text-align:right;font-variant-numeric:tabular-nums}.q .t td{font-weight:800;border-bottom:0;border-top:2px solid #000}
+    .ck{columns:2;margin:0;padding:0;list-style:none}.ck li{margin:2px 0}ol{margin:0;padding-left:18px}.sig{display:flex;gap:32px;margin-top:36px}.sig div{flex:1;border-top:1px solid #000;padding-top:4px;font-size:11px}</style></head><body>
+    <div class="top"><div><h1>PARADOSIS</h1><p style="margin:4px 0 0">Repair ticket · Faros Technologies</p></div><div style="text-align:right"><p class="code">${esc(r.number)}</p><p style="margin:4px 0 0">${esc(fmtDate(new Date(r.placedAt || Date.now())))}</p></div></div>
+    <h2>Customer</h2><table>${row("Name", r.name)}${row("Contact", r.contact)}${row("Goes back to", back)}</table>
+    <h2>Device</h2><table>${row("Device", `${DEVICES[r.device]?.one || ""} ${r.brand && !String(r.model).includes(r.brand) ? r.brand + " " : ""}${r.model || ""}`.trim())}${row("Serial or IMEI", r.serial)}${row("Problem", issuesOf(r).join(", "))}${row("Details", r.details)}${row("Part choice", partChoiceText(r))}${row("Tech", r.tech)}${row("Due back", r.due ? fmtDate(parseYmd(r.due)) : "")}</table>
+    <h2>Condition when we got it</h2><ul class="ck">${INTAKE.map(([k, l]) => `<li>${it[k] ? "☑" : "☐"} ${esc(l)}</li>`).join("")}</ul>
+    <h2>Price</h2>${lines}
+    <h2>Our terms</h2><ol>${TICKET_POLICY.map(p => `<li>${esc(p)}</li>`).join("")}</ol><p style="margin-top:6px">Full repair agreement: ${esc(settings.siteUrl || "paradosis.farostechnologiesinc.com")}</p>
+    <div class="sig"><div>Customer signature and date</div><div>Paradosis staff</div></div>
+    <script>window.onload=()=>{window.print()}<\/script></body></html>`;
+  const w = window.open("", "_blank", "width=820,height=900");
+  if(!w){ toast("Your browser blocked the ticket window. Allow pop-ups for this site."); return; }
+  w.document.open(); w.document.write(html); w.document.close();
+}
+
+/* ---- wiring ---- */
+function refreshPlus(){ if(!isOwner) return; try { renderMoney(); renderCustomers(); renderTeam(); } catch(e){} }
+function startPlus(){
+  const exp = $("#ex-at"); if(exp && !exp.value) exp.value = ymd(new Date());
+  officeUnsubs.push(db.collection("expenses").onSnapshot(snap => { expRows = snap.docs.map(d => ({ id:d.id, ...d.data() })).filter(e => e && e.at); refreshPlus(); }, () => {}));
+  officeUnsubs.push(db.collection("hours").onSnapshot(snap => { hourRows = snap.docs.map(d => ({ id:d.id, ...d.data() })).filter(h => h && h.in && h.who); refreshPlus(); }, () => {}));
+  officeUnsubs.push(db.doc("team/goal").onSnapshot(s => { teamGoal = s.exists ? Number((s.data() || {}).weekly) || 0 : 0; refreshPlus(); }, () => {}));
+}
+$("#ex-cat").innerHTML = EXP_CATS.map(c => `<option>${esc(c)}</option>`).join("");
+$("#ex-by").innerHTML = TEAM.map(p => `<option>${esc(p)}</option>`).join("");
+try { const who = localStorage.getItem("paradosis-who"); if(who && TEAM.includes(who)) $("#ex-by").value = who; } catch(e){}
+$("#ex-by").addEventListener("change", () => { try { localStorage.setItem("paradosis-who", $("#ex-by").value); } catch(e){} });
+$("#expForm").addEventListener("submit", async e => {
+  e.preventDefault();
+  const err = $("#expErr"), what = $("#ex-what").value.trim(), amount = r2p(parseFloat($("#ex-amt").value)), at = $("#ex-at").value;
+  if(!what || !(amount > 0) || !at){ err.textContent = !what ? "Say what it was for." : !(amount > 0) ? "Enter what it cost." : "Pick a date."; err.hidden = false; return; }
+  err.hidden = true;
+  const item = { at, what:what.slice(0, 120), cat:$("#ex-cat").value, amount, how:$("#ex-how").value, by:$("#ex-by").value, note:$("#ex-note").value.trim().slice(0, 200), createdAt:nowIso() };
+  try { await db.doc("expenses/" + plusId("x")).set(item); toast("Expense logged"); ["ex-what","ex-amt","ex-note"].forEach(k => $("#" + k).value = ""); }
+  catch(e2){ toast("Couldn't log that. Publish the updated database rules if this keeps happening."); }
+});
+document.querySelectorAll("[data-mxrange]").forEach(b => b.onclick = () => { moneyRange = b.dataset.mxrange; document.querySelectorAll("[data-mxrange]").forEach(x => x.setAttribute("aria-pressed", String(x === b))); renderMoney(); });
+$("#dayEnd").addEventListener("click", async () => { const t = dayEndText(); $("#dayEndOut").textContent = t; $("#dayEndOut").hidden = false; try { await navigator.clipboard.writeText(t); toast("Day-end summary copied"); } catch(e){ toast("Summary is below. Select it to copy."); } });
+$("#mxCsv").addEventListener("click", exportMoney);
+if(ARTIFACT) $("#mxCsv").hidden = true; /* the artifact viewer can't hand out files */
+$("#cu-q").addEventListener("input", renderCustomers);
+document.querySelectorAll("[data-cufilter]").forEach(b => b.onclick = () => { custFilter = b.dataset.cufilter; document.querySelectorAll("[data-cufilter]").forEach(x => x.setAttribute("aria-pressed", String(x === b))); renderCustomers(); });
+$("#goalForm").addEventListener("submit", async e => {
+  e.preventDefault(); const n = Math.max(0, Math.min(200, parseInt($("#tm-goal").value) || 0));
+  try { await db.doc("team/goal").set({ weekly:n, at:nowIso() }); toast(n ? `Goal set: ${n} a week` : "Goal cleared"); } catch(e2){ toast("Couldn't save the goal"); }
+});
+$("#shiftForm").addEventListener("submit", async e => {
+  e.preventDefault(); const f = e.target, err = $("#shiftErr"), day = f.elements.day.value, a = f.elements.from.value, b = f.elements.to.value;
+  const start = new Date(`${day}T${a}`), end = new Date(`${day}T${b}`);
+  if(!day || !a || !b || isNaN(start) || isNaN(end) || end <= start){ err.textContent = "Pick a day, and an end time after the start."; err.hidden = false; return; }
+  err.hidden = true;
+  try { await db.doc("hours/" + plusId("h")).set({ who:f.elements.who.value, in:start.toISOString(), out:end.toISOString(), note:"Added by hand" }); toast("Shift added"); f.reset(); }
+  catch(e2){ toast("Couldn't add that shift"); }
+});
+$("#sh-who").innerHTML = TEAM.map(p => `<option>${esc(p)}</option>`).join("");
+setInterval(() => { if(isOwner && !document.hidden && TEAM.some(openShift)) renderTeam(); }, 60000);

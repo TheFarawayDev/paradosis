@@ -9,7 +9,7 @@
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='-60 -60 120 120'%3E%3Crect x='-60' y='-60' width='120' height='120' rx='18' fill='%23152a3f'/%3E%3Cg fill='none' stroke='%23ece7db' stroke-width='6' stroke-linecap='round'%3E%3Ccircle r='46'/%3E%3Cpath d='M0.00 -12.00L45.91 2.92 M7.05 -9.71L35.43 29.34 M11.41 -3.71L11.41 44.56 M11.41 3.71L-16.96 42.76 M7.05 9.71L-38.85 24.62 M0.00 12.00L-45.91 -2.92 M-7.05 9.71L-35.43 -29.34 M-11.41 3.71L-11.41 -44.56 M-11.41 -3.71L16.96 -42.76 M-7.05 -9.71L38.85 -24.62'/%3E%3C/g%3E%3C/svg%3E">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Archivo:wdth,wght@62..125,400..900&family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:wght@400;500;600&display=swap">
-<link rel="stylesheet" href="assets/css/paradosis.css?v=20261210a">
+<link rel="stylesheet" href="assets/css/paradosis.css?v=20261214a">
 </head>
 <body>
 <svg width="0" height="0" style="position:absolute" aria-hidden="true">
@@ -765,7 +765,10 @@
       <div class="seg otabs-bar" role="group" aria-label="Back office views">
         <button type="button" data-otab="orders" aria-pressed="true">Orders<span class="tcount" data-tcount="orders"></span></button>
         <button type="button" data-otab="repairs" aria-pressed="false">Repairs<span class="tcount" data-tcount="repairs"></span></button>
+        <button type="button" data-otab="customers" aria-pressed="false">Customers</button>
         <button type="button" data-otab="stock" aria-pressed="false">Stock list<span class="tcount" data-tcount="stock"></span></button>
+        <button type="button" data-otab="money" aria-pressed="false">Money</button>
+        <button type="button" data-otab="team" aria-pressed="false">Team</button>
         <button type="button" data-otab="feedback" aria-pressed="false">Feedback<span class="tcount" data-tcount="feedback"></span></button>
         <button type="button" data-otab="tools" aria-pressed="false">Tools</button>
         <button type="button" data-otab="settings" aria-pressed="false">Settings</button>
@@ -817,6 +820,64 @@
         <div class="otable"><table class="rtable">
           <thead><tr><th>Item</th><th>Category</th><th>Fits</th><th>Qty</th><th>Low at</th><th>Cost</th><th>Value</th><th>Where</th><th>Actions</th></tr></thead>
           <tbody id="stockBody"><tr><td colspan="9" class="empty">Nothing on the list yet. Add your laptops, parts, and supplies above.</td></tr></tbody></table></div>
+      </div>
+      <div data-opanel="customers" hidden>
+        <div class="stock-sum" id="custSum"></div>
+        <div class="otools" style="margin-top:14px">
+          <div class="field grow"><label for="cu-q">Search customers</label><input id="cu-q" type="search" placeholder="Name, email, or phone"></div>
+          <div class="seg" role="group" aria-label="Show" style="flex:0 1 auto;align-self:end"><button type="button" data-cufilter="" aria-pressed="true">All</button><button type="button" data-cufilter="open" aria-pressed="false">Open job</button><button type="button" data-cufilter="back" aria-pressed="false">Came back</button><button type="button" data-cufilter="vip" aria-pressed="false">Regulars</button><button type="button" data-cufilter="owes" aria-pressed="false">Owe us</button></div>
+          <span class="ocount" id="cu-count"></span>
+        </div>
+        <div class="otable"><table class="rtable">
+          <thead><tr><th>Customer</th><th>Contact</th><th>History</th><th>Spent</th><th>Last seen</th><th>Actions</th></tr></thead>
+          <tbody id="custBody"><tr><td colspan="6" class="empty">Customers show up here after their first repair or order.</td></tr></tbody></table></div>
+        <p class="note" style="margin-top:10px">Built from repairs and orders, matched by email or phone. Spent counts finished jobs, including parts and tax.</p>
+      </div>
+      <div data-opanel="money" hidden>
+        <div class="row mx-head"><div class="seg" role="group" aria-label="Range" style="flex:0 1 auto"><button type="button" data-mxrange="today" aria-pressed="false">Today</button><button type="button" data-mxrange="week" aria-pressed="true">This week</button><button type="button" data-mxrange="month" aria-pressed="false">This month</button><button type="button" data-mxrange="last30" aria-pressed="false">30 days</button><button type="button" data-mxrange="all" aria-pressed="false">All time</button></div>
+          <div class="btn-row mx-acts"><button type="button" class="btn btn-bone btn-sm" id="dayEnd">Copy day-end summary</button><button type="button" class="btn btn-ghost btn-sm" id="mxCsv">Download CSV</button></div></div>
+        <p class="meta" style="margin:14px 0 8px"><span id="mxRangeName">This week</span> <span class="slash">//</span> jobs count on the day they were handed back or delivered</p>
+        <div class="stock-sum mx-sum" id="mxSum"></div>
+        <pre class="dayend" id="dayEndOut" hidden></pre>
+        <div class="mx-two">
+          <div class="panel"><h3>What we fix most</h3><ul class="mx-top" id="mxTop"></ul></div>
+          <div class="panel"><h3>Startup payback</h3><div id="mxPayback" style="display:grid;gap:8px;margin-top:10px"></div></div>
+        </div>
+        <form class="panel stock-add" id="expForm" novalidate style="margin-top:14px">
+          <h3>Log an expense</h3>
+          <div class="stock-fields">
+            <div class="field sf-wide"><label for="ex-what">What for</label><input id="ex-what" maxlength="120" placeholder="e.g. iPhone 13 screen, iFixit"></div>
+            <div class="field"><label for="ex-amt">Cost ($)</label><input id="ex-amt" type="number" min="0" step="0.01" placeholder="0.00"></div>
+            <div class="field"><label for="ex-at">Date</label><input id="ex-at" type="date"></div>
+            <div class="field"><label for="ex-cat">Category</label><select id="ex-cat"></select></div>
+            <div class="field"><label for="ex-how">Paid with</label><select id="ex-how"><option>Card</option><option>Cash</option><option>Other</option></select></div>
+            <div class="field"><label for="ex-by">Paid by</label><select id="ex-by"></select></div>
+            <div class="field"><label for="ex-note">Note</label><input id="ex-note" maxlength="200" placeholder="Optional"></div>
+            <div class="field sf-go"><button class="btn btn-bone" type="submit">Log expense</button></div>
+          </div>
+          <p class="err" id="expErr" hidden></p>
+          <p class="note">Log every part, laptop, and tool you buy. Profit is labor, parts, and laptop sales minus everything logged here. Sales tax is kept apart because it goes to Indiana.</p>
+        </form>
+        <div class="stock-tools"><span class="meta" style="align-self:center">Spent in this range</span><div class="mx-cats" id="expCats"></div></div>
+        <div class="otable"><table class="rtable">
+          <thead><tr><th>Date</th><th>What for</th><th>Category</th><th>Paid with</th><th>By</th><th>Cost</th><th>Actions</th></tr></thead>
+          <tbody id="expBody"><tr><td colspan="7" class="empty">Nothing logged yet.</td></tr></tbody></table></div>
+      </div>
+      <div data-opanel="team" hidden>
+        <div class="clock-cards" id="clockCards"></div>
+        <div class="mx-two" style="margin-top:14px">
+          <form class="panel" id="goalForm" novalidate><h3>Weekly goal</h3>
+            <div class="row" style="gap:12px;align-items:end;margin:10px 0 12px"><div class="field" style="flex:1"><label for="tm-goal">Repairs handed back each week</label><input id="tm-goal" type="number" min="0" max="200" step="1" placeholder="e.g. 5"></div><button class="btn btn-bone btn-sm" type="submit">Save goal</button></div>
+            <div id="goalBox" style="display:grid;gap:8px"></div></form>
+          <form class="panel" id="shiftForm" novalidate><h3>Forgot to clock in?</h3>
+            <div class="sgrid" style="margin-top:10px"><div class="field"><label for="sh-who">Who</label><select id="sh-who" name="who"></select></div><div class="field"><label for="sh-day">Day</label><input id="sh-day" name="day" type="date"></div><div class="field"><label for="sh-from">From</label><input id="sh-from" name="from" type="time"></div><div class="field"><label for="sh-to">To</label><input id="sh-to" name="to" type="time"></div></div>
+            <p class="err" id="shiftErr" hidden></p>
+            <button class="btn btn-ghost btn-sm" type="submit" style="justify-self:start;margin-top:10px">Add shift</button></form>
+        </div>
+        <div class="otable" style="margin-top:14px"><table class="rtable">
+          <thead><tr><th>Who</th><th>Day</th><th>In</th><th>Out</th><th>Length</th><th>Actions</th></tr></thead>
+          <tbody id="hoursBody"><tr><td colspan="6" class="empty">No shifts yet.</td></tr></tbody></table></div>
+        <p class="note" style="margin-top:10px">Assign a tech on each repair's ticket (open Notes on the repair) to count who fixed what.</p>
       </div>
       <div data-opanel="feedback" hidden><div class="panel">
         <div class="row" style="justify-content:space-between"><h3>What customers told us</h3></div>
@@ -992,6 +1053,6 @@
 <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-app-compat.js"></script>
 <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-auth-compat.js"></script>
 <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-database-compat.js"></script>
-<script src="assets/js/paradosis.js?v=20261210a"></script>
+<script src="assets/js/paradosis.js?v=20261214a"></script>
 </body>
 </html>

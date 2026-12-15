@@ -317,6 +317,15 @@
               ".validate": "$k.matches(/^(n|total|every|at|by|[adp][0-3])$/) && (root.child('PARADOSIS/admins').child(auth.uid).val() === true || newData.val() === data.val())"
             },
             ".validate": "newData.hasChildren(['n'])"
+          },
+          "tech": {
+            ".validate": "newData.isString() && newData.val().length <= 40"
+          },
+          "due": {
+            ".validate": "newData.isString() && (newData.val() === '' || newData.val().matches(/^[0-9]{4}-[0-9]{2}-[0-9]{2}$/))"
+          },
+          "serial": {
+            ".validate": "newData.isString() && newData.val().length <= 40"
           }
         }
       },
@@ -592,6 +601,81 @@
       "autopayx": {
         ".read": false,
         ".write": false
+      },
+      "expenses": {
+        ".read": "auth != null && root.child('PARADOSIS/admins').child(auth.uid).val() === true",
+        ".write": "auth != null && root.child('PARADOSIS/admins').child(auth.uid).val() === true",
+        "$id": {
+          ".validate": "newData.hasChildren(['at', 'what', 'cat', 'amount'])",
+          "at": {
+            ".validate": "newData.isString() && newData.val().matches(/^[0-9]{4}-[0-9]{2}-[0-9]{2}$/)"
+          },
+          "what": {
+            ".validate": "newData.isString() && newData.val().length > 0 && newData.val().length <= 120"
+          },
+          "cat": {
+            ".validate": "newData.isString() && newData.val().length > 0 && newData.val().length <= 30"
+          },
+          "amount": {
+            ".validate": "newData.isNumber() && newData.val() > 0 && newData.val() < 100000"
+          },
+          "how": {
+            ".validate": "newData.isString() && newData.val().length <= 20"
+          },
+          "by": {
+            ".validate": "newData.isString() && newData.val().length <= 40"
+          },
+          "note": {
+            ".validate": "newData.isString() && newData.val().length <= 200"
+          },
+          "createdAt": {
+            ".validate": "newData.isString() && newData.val().length <= 40"
+          },
+          "$other": {
+            ".validate": false
+          }
+        }
+      },
+      "hours": {
+        ".read": "auth != null && root.child('PARADOSIS/admins').child(auth.uid).val() === true",
+        ".write": "auth != null && root.child('PARADOSIS/admins').child(auth.uid).val() === true",
+        "$id": {
+          ".validate": "newData.hasChildren(['who', 'in'])",
+          "who": {
+            ".validate": "newData.isString() && newData.val().length > 0 && newData.val().length <= 40"
+          },
+          "in": {
+            ".validate": "newData.isString() && newData.val().length > 0 && newData.val().length <= 40"
+          },
+          "out": {
+            ".validate": "newData.isString() && newData.val().length <= 40"
+          },
+          "note": {
+            ".validate": "newData.isString() && newData.val().length <= 120"
+          },
+          "$other": {
+            ".validate": false
+          }
+        }
+      },
+      "team": {
+        ".read": "auth != null && root.child('PARADOSIS/admins').child(auth.uid).val() === true",
+        ".write": "auth != null && root.child('PARADOSIS/admins').child(auth.uid).val() === true",
+        "goal": {
+          ".validate": "newData.hasChildren(['weekly'])",
+          "weekly": {
+            ".validate": "newData.isNumber() && newData.val() >= 0 && newData.val() <= 200"
+          },
+          "at": {
+            ".validate": "newData.isString() && newData.val().length <= 40"
+          },
+          "$other": {
+            ".validate": false
+          }
+        },
+        "$other": {
+          ".validate": false
+        }
       }
     }
   }
